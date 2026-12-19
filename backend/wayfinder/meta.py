@@ -81,6 +81,30 @@ CREATE TABLE IF NOT EXISTS transform_runs (
     created_at TEXT,
     finished_at TEXT
 );
+CREATE TABLE IF NOT EXISTS projects (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    created_at TEXT,
+    updated_at TEXT,
+    views INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS project_datasets (
+    project_id INTEGER NOT NULL,
+    dataset_id TEXT NOT NULL,
+    position INTEGER DEFAULT 0,
+    PRIMARY KEY (project_id, dataset_id)
+);
+CREATE TABLE IF NOT EXISTS pages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    position INTEGER DEFAULT 0,
+    columns INTEGER DEFAULT 2,        -- layout: 1, 2 or 3 columns
+    components TEXT DEFAULT '[]',     -- JSON list of page components
+    created_at TEXT,
+    updated_at TEXT
+);
 CREATE TABLE IF NOT EXISTS tags (
     dataset_id TEXT NOT NULL,
     tag TEXT NOT NULL,
@@ -160,7 +184,7 @@ class MetaStore:
         return out
 
     def delete_dataset(self, dataset_id: str) -> None:
-        for table in ("attributes", "tags", "attribute_prefs", "saved_charts"):
+        for table in ("attributes", "tags", "attribute_prefs", "saved_charts", "project_datasets"):
             self._exec(f"DELETE FROM {table} WHERE dataset_id = ?", (dataset_id,))
         self._exec("DELETE FROM datasets WHERE id = ?", (dataset_id,))
 
@@ -278,3 +302,111 @@ class MetaStore:
         rows = self._exec("SELECT * FROM transform_runs WHERE dataset_id = ? ORDER BY id DESC",
                           (dataset_id,))
         return [dict(r) for r in rows]
+
+    # Discover: projects and pages
+
+    def create_project(self, name: str, description: str = "") -> int:
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO projects (name, description, created_at, updated_at) VALUES (?, ?, ?, ?)",
+                (name, description, _now(), _now()))
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def touch_project(self, project_id: int) -> None:
+        self._exec("UPDATE projects SET updated_at = ? WHERE id = ?", (_now(), project_id))
+
+    def update_project(self, project_id: int, **fields: Any) -> None:
+        fields["updated_at"] = _now()
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        self._exec(f"UPDATE projects SET {sets} WHERE id = ?", (*fields.values(), project_id))
+
+    def record_project_view(self, project_id: int) -> None:
+        self._exec("UPDATE projects SET views = views + 1 WHERE id = ?", (project_id,))
+
+    def list_projects(self) -> list[dict[str, Any]]:
+        datasets: dict[int, list[str]] = {}
+        for r in self._exec("SELECT project_id, dataset_id FROM project_datasets ORDER BY position"):
+            datasets.setdefault(r["project_id"], []).append(r["dataset_id"])
+        pages: dict[int, int] = {r["project_id"]: r["n"] for r in self._exec(
+            "SELECT project_id, COUNT(*) AS n FROM pages GROUP BY project_id")}
+        out = []
+        for r in self._exec("SELECT * FROM projects ORDER BY updated_at DESC, id DESC"):
+            d = dict(r)
+            d["dataset_ids"] = datasets.get(d["id"], [])
+            d["page_count"] = pages.get(d["id"], 0)
+            out.append(d)
+        return out
+
+    def get_project(self, project_id: int) -> dict[str, Any] | None:
+        rows = self._exec("SELECT * FROM projects WHERE id = ?", (project_id,))
+        if not rows:
+            return None
+        p = dict(rows[0])
+        p["dataset_ids"] = [r["dataset_id"] for r in self._exec(
+            "SELECT dataset_id FROM project_datasets WHERE project_id = ? ORDER BY position", (project_id,))]
+        p["pages"] = self.list_pages(project_id)
+        return p
+
+    def delete_project(self, project_id: int) -> None:
+        self._exec("DELETE FROM pages WHERE project_id = ?", (project_id,))
+        self._exec("DELETE FROM project_datasets WHERE project_id = ?", (project_id,))
+        self._exec("DELETE FROM projects WHERE id = ?", (project_id,))
+
+    def add_project_dataset(self, project_id: int, dataset_id: str) -> None:
+        pos = self._exec("SELECT COUNT(*) AS n FROM project_datasets WHERE project_id = ?", (project_id,))[0]["n"]
+        self._exec("INSERT OR IGNORE INTO project_datasets (project_id, dataset_id, position) VALUES (?, ?, ?)",
+                   (project_id, dataset_id, pos))
+        self.touch_project(project_id)
+
+    def remove_project_dataset(self, project_id: int, dataset_id: str) -> None:
+        self._exec("DELETE FROM project_datasets WHERE project_id = ? AND dataset_id = ?",
+                   (project_id, dataset_id))
+        self.touch_project(project_id)
+
+    def projects_for_dataset(self, dataset_id: str) -> list[dict[str, Any]]:
+        rows = self._exec(
+            "SELECT p.id, p.name FROM projects p JOIN project_datasets d ON d.project_id = p.id "
+            "WHERE d.dataset_id = ? ORDER BY p.name", (dataset_id,))
+        return [dict(r) for r in rows]
+
+    @staticmethod
+    def _page(row: sqlite3.Row) -> dict[str, Any]:
+        d = dict(row)
+        d["components"] = json.loads(d["components"] or "[]")
+        return d
+
+    def list_pages(self, project_id: int) -> list[dict[str, Any]]:
+        return [self._page(r) for r in self._exec(
+            "SELECT * FROM pages WHERE project_id = ? ORDER BY position, id", (project_id,))]
+
+    def get_page(self, page_id: int) -> dict[str, Any] | None:
+        rows = self._exec("SELECT * FROM pages WHERE id = ?", (page_id,))
+        return self._page(rows[0]) if rows else None
+
+    def create_page(self, project_id: int, title: str, columns: int = 2,
+                    components: list[dict[str, Any]] | None = None) -> int:
+        pos = self._exec("SELECT COALESCE(MAX(position) + 1, 0) AS n FROM pages WHERE project_id = ?",
+                         (project_id,))[0]["n"]
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO pages (project_id, title, position, columns, components, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (project_id, title, pos, columns, json.dumps(components or []), _now(), _now()))
+            self._conn.commit()
+            page_id = int(cur.lastrowid)
+        self.touch_project(project_id)
+        return page_id
+
+    def update_page(self, page_id: int, **fields: Any) -> None:
+        if "components" in fields:
+            fields["components"] = json.dumps(fields["components"])
+        fields["updated_at"] = _now()
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        self._exec(f"UPDATE pages SET {sets} WHERE id = ?", (*fields.values(), page_id))
+        page = self.get_page(page_id)
+        if page:
+            self.touch_project(page["project_id"])
+
+    def delete_page(self, page_id: int) -> None:
+        self._exec("DELETE FROM pages WHERE id = ?", (page_id,))

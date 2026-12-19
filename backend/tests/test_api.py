@@ -74,3 +74,40 @@ def test_transform_routes(client):
                       json={"steps": steps, "name": "orders_upper"}).json()
     assert run["state"] == "running"
     assert client.get(f"/api/transform-runs/{run['id']}").json()["state"] == "running"
+
+
+def test_projects_and_pages(client):
+    client.post("/api/sources/scan", json={"dataset": "p.sales"})
+    assert client.post("/api/projects", json={"name": "X", "dataset_ids": ["nope"]}).status_code == 400
+    p = client.post("/api/projects", json={"name": "Sales", "dataset_ids": ["p.sales.orders"]}).json()
+    assert p["dataset_ids"] == ["p.sales.orders"] and p["datasets"][0]["status"] == "ready"
+    page = p["pages"][0]
+    assert page["title"] == "Page 1" and [c["type"] for c in page["components"]] == ["summary", "table"]
+    listed = client.get("/api/projects").json()
+    assert listed[0]["page_count"] == 1 and listed[0]["datasets"][0]["id"] == "p.sales.orders"
+    assert client.get("/api/datasets/p.sales.orders").json()["projects"] == [{"id": p["id"], "name": "Sales"}]
+
+    # Components must use a data set in the project.
+    comp = {"id": "c1", "type": "chart", "dataset_id": "p.sales.customers", "config": {}}
+    assert client.patch(f"/api/pages/{page['id']}", json={"components": [comp]}).status_code == 400
+    assert client.post(f"/api/projects/{p['id']}/datasets", json={"dataset_id": "p.sales.customers"}).status_code == 200
+    upd = client.patch(f"/api/pages/{page['id']}", json={"components": [comp], "columns": 2, "title": "Overview"}).json()
+    assert upd["columns"] == 2 and upd["title"] == "Overview" and upd["components"][0]["span"] == 1
+    bad = {**comp, "type": "pie"}
+    assert client.patch(f"/api/pages/{page['id']}", json={"components": [bad]}).status_code == 422
+
+    # A data set used on a page cannot be removed from the project.
+    assert client.delete(f"/api/projects/{p['id']}/datasets/p.sales.customers").status_code == 400
+    page2 = client.post(f"/api/projects/{p['id']}/pages", json={"title": "Two"}).json()
+    assert page2["position"] == 1
+    assert client.delete(f"/api/pages/{page2['id']}").json() == {"status": "deleted"}
+    assert client.patch(f"/api/projects/{p['id']}", json={"name": "Renamed"}).json()["name"] == "Renamed"
+    assert client.delete(f"/api/projects/{p['id']}").json() == {"status": "deleted"}
+    assert client.get(f"/api/projects/{p['id']}").status_code == 404
+
+
+def test_records_route(client):
+    client.post("/api/sources/scan", json={"dataset": "p.sales"})
+    r = client.post("/api/datasets/p.sales.orders/records", json={"columns": ["country"], "limit": 5})
+    assert r.status_code == 200 and r.json()["columns"] == ["country"]
+    assert client.post("/api/datasets/p.sales.orders/records", json={"limit": 999}).status_code == 422

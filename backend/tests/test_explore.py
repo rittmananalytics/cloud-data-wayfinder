@@ -113,6 +113,10 @@ class FakeWarehouse:
                     {"attribute": "price", "t": "~other", "v": "2", "n": 10}]
         if "AS d0" in sql:
             return [{"d0": "UberX", "m0": 40}]
+        if "_total" in sql and "OFFSET 100" not in sql:
+            return [{"car": "UberX", "price": 2.5, "_total": 40}]
+        if sql.startswith("SELECT COUNT(*) AS n"):
+            return [{"n": 40}]
         return []
 
 
@@ -186,3 +190,39 @@ def test_high_cardinality_strings_are_left_out_of_relationships():
     col = Column("email", "STRING")
     assert E.bucket_expr(col, {"distinct": 5000, "top_values": [{"value": "a", "count": 1}]}) is None
     assert E.bucket_expr(col, {"distinct": 50, "top_values": [{"value": "a", "count": 1}]}) is not None
+
+
+def test_contains_refinement_matches_any_word():
+    sql = E.where_sql([E.Refinement("car", "contains", ["Fast", "o'k"])], COLS)
+    assert sql == "(STRPOS(LOWER(CAST(`car` AS STRING)), 'fast') > 0 OR STRPOS(LOWER(CAST(`car` AS STRING)), 'o\\'k') > 0)"
+    with pytest.raises(E.ExploreError):
+        E.where_sql([E.Refinement("tags", "contains", ["x"])], COLS)
+
+
+def test_records_sql():
+    sql = E.records_sql("p.w.s", COLS, ["car", "price"], "(`ok`)", "price", True, 25, 50)
+    assert sql == ("SELECT `car`, `price`, COUNT(*) OVER () AS _total FROM `p.w.s` WHERE (`ok`) "
+                   "ORDER BY `price` DESC NULLS LAST LIMIT 25 OFFSET 50")
+    with pytest.raises(E.ExploreError):
+        E.records_sql("p.w.s", COLS, ["nope"])
+    with pytest.raises(E.ExploreError):
+        E.records_sql("p.w.s", COLS, ["car"], sort="tags")
+
+
+def test_dimension_info():
+    profiles = {"price": {"histogram": [{"from": 0.0, "to": 5.0}, {"from": 5.0, "to": 10.0}]},
+                "start": {"min": "2024-01-01", "max": "2024-01-20"}}
+    info = E.dimension_info(COLS, profiles, [E.Dimension("price"), E.Dimension("start"),
+                                             E.Dimension("car"), E.Dimension("start", "year")])
+    assert info[0] == {"attribute": "price", "kind": "number", "from": 0.0, "step": 5.0, "to": 10.0}
+    assert info[1]["grain"] == "DAY" and info[1]["bq_type"] == "TIMESTAMP"
+    assert info[2]["kind"] == "value" and info[3]["grain"] == "YEAR"
+
+
+def test_records_and_chart_dimensions(explorer):
+    out = explorer.records("p.d.t", ["car", "price"], [], "price", False, 10, 0)
+    assert out["rows"] == [["UberX", 2.5]] and out["total"] == 40
+    empty = explorer.records("p.d.t", [], [], None, False, 10, 100)
+    assert empty["rows"] == [] and empty["total"] == 40 and empty["columns"] == ["car", "price"]
+    chart = explorer.chart("p.d.t", [E.Dimension("price")], [E.Measure()], "bar", [])
+    assert chart["dimensions"][0]["kind"] == "number"

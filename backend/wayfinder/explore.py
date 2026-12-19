@@ -46,7 +46,8 @@ class ExploreError(ValueError):
 @dataclass
 class Refinement:
     attribute: str
-    # in: value is one of ``values``; range: lo <= value < hi (<= hi if inclusive);
+    # in: value is one of ``values``; contains: text contains one of ``values``;
+    # range: lo <= value < hi (<= hi if inclusive);
     # null / not_null: value is or is not missing.
     op: str = "in"
     values: list[Any] = field(default_factory=list)
@@ -102,6 +103,15 @@ def where_sql(refinements: list[Refinement], columns: dict[str, prof.Column]) ->
                 vals = ", ".join(literal(str(v).lower() if isinstance(v, bool) else str(v))
                                  for v in r.values)
                 parts.append(f"CAST({c} AS STRING) IN ({vals})")
+        elif r.op == "contains":
+            # Records whose text contains any of the words (used by tag clouds).
+            words = [str(v).lower() for v in r.values if str(v).strip()]
+            if not words:
+                continue
+            if col.repeated:
+                raise ExploreError(f"Cannot refine on list attribute {col.name}")
+            text = f"LOWER(CAST({c} AS STRING))"
+            parts.append(" OR ".join(f"STRPOS({text}, {literal(w)}) > 0" for w in words))
         elif r.op == "range":
             if not (col.is_numeric or col.is_date):
                 raise ExploreError(f"Range refinements need a number or date: {col.name}")
@@ -218,6 +228,60 @@ class Measure:
     attribute: str | None = None
 
 
+def dimension_grain(col: prof.Column, dim: Dimension, profiles: dict[str, dict[str, Any]]) -> str:
+    grain = (dim.grain or "").upper()
+    if grain in ("DAY", "WEEK", "MONTH", "QUARTER", "YEAR"):
+        return grain
+    p = profiles.get(col.name, {})
+    return date_grain(_as_date(p.get("min")), _as_date(p.get("max")))
+
+
+def numeric_bins(profile: dict[str, Any]) -> tuple[float, float, int] | None:
+    """Start, width and count of the bins a number is grouped into on a chart."""
+    h = profile.get("histogram")
+    if not h:
+        return None
+    lo, hi = h[0]["from"], h[-1]["to"]
+    return lo, ((hi - lo) / len(h) or 1), len(h)
+
+
+def dimension_info(columns: dict[str, prof.Column], profiles: dict[str, dict[str, Any]],
+                   dims: list[Dimension]) -> list[dict[str, Any]]:
+    """How each chart dimension groups its values, so a click on a group can become a refinement."""
+    out: list[dict[str, Any]] = []
+    for d in dims:
+        c = columns.get(d.attribute)
+        if c is None:
+            raise ExploreError(f"Unknown attribute: {d.attribute}")
+        if c.is_date:
+            out.append({"attribute": d.attribute, "kind": "date", "bq_type": c.bq_type,
+                        "grain": dimension_grain(c, d, profiles)})
+        elif c.is_numeric and numeric_bins(profiles.get(c.name, {})):
+            lo, step, n = numeric_bins(profiles[c.name])  # type: ignore[misc]
+            out.append({"attribute": d.attribute, "kind": "number", "from": lo, "step": step,
+                        "to": lo + step * n})
+        else:
+            out.append({"attribute": d.attribute, "kind": "value"})
+    return out
+
+
+def records_sql(table: str, columns: dict[str, prof.Column], names: list[str], where: str = "",
+                sort: str | None = None, descending: bool = False, limit: int = 50, offset: int = 0) -> str:
+    """Records for a results table, with the total count of matching records on every row."""
+    for n in [*names, *([sort] if sort else [])]:
+        if n not in columns:
+            raise ExploreError(f"Unknown attribute: {n}")
+    if sort and columns[sort].repeated:
+        raise ExploreError(f"Cannot sort by list attribute {sort}")
+    cols = ", ".join(prof.quote(n) for n in names) if names else "*"
+    sql = f"SELECT {cols}, COUNT(*) OVER () AS _total FROM {prof.quote(table)}"
+    if where:
+        sql += f" WHERE {where}"
+    if sort:
+        sql += f" ORDER BY {prof.quote(sort)} {'DESC' if descending else 'ASC'} NULLS LAST"
+    return sql + f" LIMIT {int(limit)} OFFSET {int(offset)}"
+
+
 def chart_sql(table: str, columns: dict[str, prof.Column], profiles: dict[str, dict[str, Any]],
               dims: list[Dimension], measures: list[Measure], chart_type: str,
               where: str = "") -> tuple[str, list[str]]:
@@ -249,16 +313,10 @@ def chart_sql(table: str, columns: dict[str, prof.Column], profiles: dict[str, d
         c = col(d.attribute)
         q = prof.quote(c.name)
         if c.is_date:
-            grain = (d.grain or "").upper()
-            if grain not in ("DAY", "WEEK", "MONTH", "QUARTER", "YEAR"):
-                p = profiles.get(c.name, {})
-                grain = date_grain(_as_date(p.get("min")), _as_date(p.get("max")))
-            expr = f"DATE_TRUNC(DATE({q}), {grain})"
-        elif c.is_numeric and profiles.get(c.name, {}).get("histogram"):
-            h = profiles[c.name]["histogram"]
-            lo, hi = h[0]["from"], h[-1]["to"]
-            step = (hi - lo) / len(h) or 1
-            expr = (f"{lo!r} + {step!r} * LEAST({len(h) - 1}, GREATEST(0, "
+            expr = f"DATE_TRUNC(DATE({q}), {dimension_grain(c, d, profiles)})"
+        elif c.is_numeric and numeric_bins(profiles.get(c.name, {})):
+            lo, step, n = numeric_bins(profiles[c.name])  # type: ignore[misc]
+            expr = (f"{lo!r} + {step!r} * LEAST({n - 1}, GREATEST(0, "
                     f"CAST(FLOOR((CAST({q} AS FLOAT64) - {lo!r}) / {step!r}) AS INT64)))")
         elif c.is_groupable:
             expr = f"CAST({q} AS STRING)"
@@ -506,4 +564,25 @@ class Explorer:
                                dims, measures, chart_type, where_sql(refinements, columns))
         key = ["chart", dataset_id, ds.get("profiled_at"), sql]
         rows = self._cached(key, lambda: self._q(ds, sql))
-        return {"columns": names, "rows": [list(r.values()) for r in rows], "sql": sql}
+        info = [] if chart_type == "scatter" else dimension_info(
+            columns, {p["name"]: p for p in profiles}, dims)
+        return {"columns": names, "rows": [list(r.values()) for r in rows], "sql": sql,
+                "dimensions": info}
+
+    def records(self, dataset_id: str, names: list[str], refinements: list[Refinement],
+                sort: str | None = None, descending: bool = False,
+                limit: int = 50, offset: int = 0) -> dict[str, Any]:
+        """A page of records from the sample, for results tables."""
+        ds, _, columns = self._context(dataset_id)
+        names = names or list(columns)
+        where = where_sql(refinements, columns)
+        sql = records_sql(ds["sample_table"], columns, names, where, sort, descending, limit, offset)
+        key = ["records", dataset_id, ds.get("profiled_at"), sql]
+        rows = self._cached(key, lambda: self._q(ds, sql))
+        if rows:
+            total = int(rows[0]["_total"])
+        else:
+            count = f"SELECT COUNT(*) AS n FROM {prof.quote(ds['sample_table'])}" + (f" WHERE {where}" if where else "")
+            total = int(self._q(ds, count)[0]["n"])
+        return {"columns": names, "rows": [[r[n] for n in names] for r in rows], "total": total,
+                "offset": offset, "sql": sql}

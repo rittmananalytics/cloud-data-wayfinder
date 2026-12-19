@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import logging
 from functools import lru_cache
-from typing import Any
+import uuid
+from typing import Any, Literal
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import __version__
 from .catalog import Catalog, CatalogError
@@ -258,6 +259,22 @@ def chart(dataset_id: str, body: ChartQuery,
                                                 _refinements(body)))
 
 
+class RecordsQuery(ExploreQuery):
+    columns: list[str] = []
+    sort: str | None = None
+    descending: bool = False
+    limit: int = Field(50, ge=1, le=500)
+    offset: int = Field(0, ge=0)
+
+
+@app.post("/api/datasets/{dataset_id}/records")
+def records(dataset_id: str, body: RecordsQuery,
+            explorer: Explorer = Depends(get_explorer)) -> dict[str, Any]:
+    return _explore_call(lambda: explorer.records(
+        dataset_id, body.columns, _refinements(body), body.sort, body.descending,
+        body.limit, body.offset))
+
+
 @app.put("/api/datasets/{dataset_id}/attributes/{name}/prefs")
 def set_pref(dataset_id: str, name: str, body: PrefIn,
              catalog: Catalog = Depends(get_catalog)) -> dict[str, dict[str, bool]]:
@@ -396,3 +413,172 @@ def transform_run(run_id: int, tasks: BackgroundTasks,
     if run.pop("profile_needed", False):
         tasks.add_task(_run_profile, t.catalog, run["target_table"])
     return run
+
+
+# Discover: projects and pages
+
+class ComponentIn(BaseModel):
+    id: str = Field(min_length=1, max_length=40)
+    type: Literal["chart", "summary", "table", "pivot", "tagcloud", "map"]
+    title: str = ""
+    dataset_id: str
+    span: int = Field(1, ge=1, le=3)
+    config: dict[str, Any] = {}
+
+
+class ProjectIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    description: str = ""
+    dataset_ids: list[str] = []
+
+
+class ProjectPatch(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=200)
+    description: str | None = None
+
+
+class ProjectDatasetIn(BaseModel):
+    dataset_id: str
+
+
+class PageIn(BaseModel):
+    title: str = Field("New page", min_length=1, max_length=200)
+    columns: int = Field(2, ge=1, le=3)
+    components: list[ComponentIn] = []
+
+
+class PagePatch(BaseModel):
+    title: str | None = Field(None, min_length=1, max_length=200)
+    columns: int | None = Field(None, ge=1, le=3)
+    position: int | None = None
+    components: list[ComponentIn] | None = None
+
+
+def _project(store: MetaStore, project_id: int) -> dict[str, Any]:
+    p = store.get_project(project_id)
+    if not p:
+        raise HTTPException(404, "Project not found")
+    return p
+
+
+def _dataset_summary(store: MetaStore, dataset_id: str) -> dict[str, Any]:
+    ds = store.get_dataset(dataset_id) or {"id": dataset_id, "name": dataset_id, "status": "missing"}
+    keys = ("id", "name", "status", "location", "sample_rows", "num_rows", "num_attributes")
+    return {k: ds.get(k) for k in keys}
+
+
+def starter_components(dataset_id: str) -> list[dict[str, Any]]:
+    """Components on a new project's first page: record count and a results table."""
+    return [
+        {"id": uuid.uuid4().hex[:12], "type": "summary", "title": "Summary", "dataset_id": dataset_id,
+         "span": 3, "config": {"metrics": [{"agg": "count", "attribute": None}]}},
+        {"id": uuid.uuid4().hex[:12], "type": "table", "title": "Records", "dataset_id": dataset_id,
+         "span": 3, "config": {"columns": [], "page_size": 25}},
+    ]
+
+
+def _check_components(store: MetaStore, project_id: int, components: list[ComponentIn]) -> None:
+    allowed = set(_project(store, project_id)["dataset_ids"])
+    for c in components:
+        if c.dataset_id not in allowed:
+            raise HTTPException(400, f"Data set {c.dataset_id} is not in this project")
+
+
+@app.get("/api/projects")
+def list_projects(catalog: Catalog = Depends(get_catalog)) -> list[dict[str, Any]]:
+    out = []
+    for p in catalog.store.list_projects():
+        p["datasets"] = [_dataset_summary(catalog.store, d) for d in p["dataset_ids"]]
+        out.append(p)
+    return out
+
+
+@app.post("/api/projects")
+def create_project(body: ProjectIn, catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    for d in body.dataset_ids:
+        if not catalog.store.get_dataset(d):
+            raise HTTPException(400, f"Unknown data set: {d}")
+    store = catalog.store
+    pid = store.create_project(body.name.strip(), body.description)
+    for d in body.dataset_ids:
+        store.add_project_dataset(pid, d)
+    store.create_page(pid, "Page 1", 3, starter_components(body.dataset_ids[0]) if body.dataset_ids else [])
+    return project_detail(pid, catalog, record=False)
+
+
+@app.get("/api/projects/{project_id}")
+def project_detail(project_id: int, catalog: Catalog = Depends(get_catalog),
+                   record: bool = True) -> dict[str, Any]:
+    p = _project(catalog.store, project_id)
+    if record:
+        catalog.store.record_project_view(project_id)
+    p["datasets"] = [_dataset_summary(catalog.store, d) for d in p["dataset_ids"]]
+    return p
+
+
+@app.patch("/api/projects/{project_id}")
+def update_project(project_id: int, body: ProjectPatch,
+                   catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    _project(catalog.store, project_id)
+    fields = {k: v for k, v in body.model_dump().items() if v is not None}
+    if fields:
+        catalog.store.update_project(project_id, **fields)
+    return project_detail(project_id, catalog, record=False)
+
+
+@app.delete("/api/projects/{project_id}")
+def delete_project(project_id: int, catalog: Catalog = Depends(get_catalog)) -> dict[str, str]:
+    _project(catalog.store, project_id)
+    catalog.store.delete_project(project_id)
+    return {"status": "deleted"}
+
+
+@app.post("/api/projects/{project_id}/datasets")
+def add_project_dataset(project_id: int, body: ProjectDatasetIn,
+                        catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    _project(catalog.store, project_id)
+    if not catalog.store.get_dataset(body.dataset_id):
+        raise HTTPException(400, f"Unknown data set: {body.dataset_id}")
+    catalog.store.add_project_dataset(project_id, body.dataset_id)
+    return project_detail(project_id, catalog, record=False)
+
+
+@app.delete("/api/projects/{project_id}/datasets/{dataset_id}")
+def remove_project_dataset(project_id: int, dataset_id: str,
+                           catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    p = _project(catalog.store, project_id)
+    used = [pg["title"] for pg in p["pages"] if any(c["dataset_id"] == dataset_id for c in pg["components"])]
+    if used:
+        raise HTTPException(400, f"Remove the components that use this data set first (pages: {', '.join(used)})")
+    catalog.store.remove_project_dataset(project_id, dataset_id)
+    return project_detail(project_id, catalog, record=False)
+
+
+@app.post("/api/projects/{project_id}/pages")
+def create_page(project_id: int, body: PageIn, catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    _check_components(catalog.store, project_id, body.components)
+    page_id = catalog.store.create_page(project_id, body.title, body.columns,
+                                        [c.model_dump() for c in body.components])
+    return catalog.store.get_page(page_id)  # type: ignore[return-value]
+
+
+@app.patch("/api/pages/{page_id}")
+def update_page(page_id: int, body: PagePatch, catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    page = catalog.store.get_page(page_id)
+    if not page:
+        raise HTTPException(404, "Page not found")
+    fields = body.model_dump(exclude_none=True)
+    if body.components is not None:
+        _check_components(catalog.store, page["project_id"], body.components)
+        fields["components"] = [c.model_dump() for c in body.components]
+    if fields:
+        catalog.store.update_page(page_id, **fields)
+    return catalog.store.get_page(page_id)  # type: ignore[return-value]
+
+
+@app.delete("/api/pages/{page_id}")
+def delete_page(page_id: int, catalog: Catalog = Depends(get_catalog)) -> dict[str, str]:
+    if not catalog.store.get_page(page_id):
+        raise HTTPException(404, "Page not found")
+    catalog.store.delete_page(page_id)
+    return {"status": "deleted"}

@@ -258,6 +258,7 @@ class Catalog:
             raise KeyError(dataset_id)
         ds["attributes"] = self.store.get_profiles(dataset_id)
         ds["related"] = self.related(dataset_id)
+        ds["projects"] = self.store.projects_for_dataset(dataset_id)
         return ds
 
     def related(self, dataset_id: str, limit: int = 5) -> list[dict[str, Any]]:
