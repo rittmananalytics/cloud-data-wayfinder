@@ -5,6 +5,8 @@ type Fixtures = {
   api: APIRequestContext;
   /** Console errors seen so far. A test fails if any remain at the end, unless it clears them. */
   consoleErrors: string[];
+  /** Answers for the next browser prompts, in order. Otherwise prompts get their default. */
+  promptAnswers: string[];
 };
 
 export const test = base.extend<Fixtures>({
@@ -16,7 +18,10 @@ export const test = base.extend<Fixtures>({
   consoleErrors: async ({}, use) => {
     await use([]);
   },
-  page: async ({ page, consoleErrors }, use) => {
+  promptAnswers: async ({}, use) => {
+    await use([]);
+  },
+  page: async ({ page, consoleErrors, promptAnswers }, use) => {
     page.on("pageerror", (e) => consoleErrors.push(`page error: ${e.message}`));
     page.on("console", (m) => {
       // Failed requests are checked by the tests that expect them.
@@ -24,7 +29,7 @@ export const test = base.extend<Fixtures>({
         consoleErrors.push(`console: ${m.text()}`);
       }
     });
-    page.on("dialog", (d) => d.accept(d.defaultValue() || undefined));
+    page.on("dialog", (d) => d.accept(promptAnswers.length ? promptAnswers.shift() : d.defaultValue() || undefined));
     await use(page);
     expect(consoleErrors, "no JavaScript errors in the browser").toEqual([]);
   },

@@ -109,6 +109,12 @@ Open http://localhost:5173, choose **+ Data set**, and register a BigQuery datas
 cd backend && pytest
 ```
 
+End-to-end acceptance tests drive the app in a browser with Playwright. They run in local mode with no Google Cloud account, or against your own BigQuery project as a least-privilege service account. See [e2e/README.md](e2e/README.md) and the criteria in [e2e/ACCEPTANCE.md](e2e/ACCEPTANCE.md).
+
+## Local mode
+
+Set `WAYFINDER_WAREHOUSE=local` to run Wayfinder on DuckDB instead of BigQuery (`pip install -e "backend[local]"`). BigQuery SQL is translated with sqlglot, `gs://bucket/path` is read from `WAYFINDER_LOCAL_GCS_DIR/bucket/path`, and Create data set runs in DuckDB instead of Dataform. `WAYFINDER_LOCAL_SEED` names a BigQuery SQL script to load at start-up, for example `e2e/seed/seed.sql`. Local mode is for tests and for trying Wayfinder out. It is not a full BigQuery emulator.
+
 ## Licence
 
 Apache 2.0. See [LICENSE](LICENSE).

@@ -1,0 +1,88 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  unit:
+    name: Backend unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -e "backend[dev]"
+      - run: python -m pytest -q
+        working-directory: backend
+
+  e2e-local:
+    name: E2E (local mode, no Google Cloud)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: pip install -e "backend[local]"
+      - run: npm ci
+        working-directory: frontend
+      - run: npm ci
+        working-directory: e2e
+      - run: npx playwright install --with-deps chromium
+        working-directory: e2e
+      - run: npm run test:local
+        working-directory: e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-local-report
+          path: e2e/playwright-report
+          retention-days: 14
+
+  e2e-bigquery:
+    name: E2E (BigQuery, GCS and Dataform)
+    # Runs only where the repository has the variables from e2e/setup/gcp-setup.sh,
+    # and never for pull requests from forks (they get no access to the project).
+    if: >-
+      vars.E2E_PROJECT != '' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    needs: e2e-local
+    concurrency: e2e-bigquery
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      E2E_PROJECT: ${{ vars.E2E_PROJECT }}
+      E2E_LOCATION: ${{ vars.E2E_LOCATION }}
+      E2E_BUCKET: ${{ vars.E2E_BUCKET }}
+      E2E_DATAFORM_SERVICE_ACCOUNT: ${{ vars.E2E_DATAFORM_SERVICE_ACCOUNT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: pip install -e backend
+      - run: npm ci
+        working-directory: frontend
+      - run: npm ci
+        working-directory: e2e
+      - run: npx playwright install --with-deps chromium
+        working-directory: e2e
+      - run: npm run test:bq
+        working-directory: e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-bigquery-report
+          path: e2e/playwright-report
+          retention-days: 14

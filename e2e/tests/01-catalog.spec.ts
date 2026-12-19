@@ -12,7 +12,7 @@ test.describe("Catalog", () => {
     await expect(rides).toContainText("1,200 made-up taxi rides");
     await expect(rides).toContainText(`${seed.rides.toLocaleString("en-GB")} records`);
     await expect(rides).toContainText(`${seed.ridesAttributes} attributes`);
-    await expect(card(page, "cities")).toContainText("5 records");
+    await expect(card(page, "cities")).toContainText(`${seed.cities} records`);
   });
 
   test("CAT-02 the Source facet filters the cards to one source type", async ({ page }) => {
@@ -100,7 +100,7 @@ test.describe("Catalog", () => {
     await expect(dialog).toHaveCount(0);
     await waitReady(api, citiesId);
     await page.reload();
-    await expect(card(page, "cities")).toContainText("5 records");
+    await expect(card(page, "cities")).toContainText(`${seed.cities} records`);
   });
 
   test("CAT-09 a CSV file on Cloud Storage is registered with its header names", async ({ page, api }) => {

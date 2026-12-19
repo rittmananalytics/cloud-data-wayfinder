@@ -49,9 +49,14 @@ class BigQueryWarehouse:
         self.client = bigquery.Client(project=project or None)
 
     def list_datasets(self, project: str) -> list[dict[str, str]]:
+        from google.api_core.exceptions import Forbidden
+
         out = []
         for d in self.client.list_datasets(project):
-            ds = self.client.get_dataset(d.reference)
+            try:
+                ds = self.client.get_dataset(d.reference)
+            except Forbidden:
+                continue  # listed but not readable by this account
             out.append({"id": f"{project}.{d.dataset_id}", "location": ds.location or ""})
         return out
 
@@ -99,6 +104,15 @@ class BigQueryWarehouse:
         return resp.content[:nbytes]
 
     def ensure_dataset(self, dataset_id: str, location: str) -> None:
+        from google.api_core.exceptions import NotFound
+
+        # Check first: an account with access to an existing dataset may not be
+        # allowed to create datasets, and create_dataset asks for that permission.
+        try:
+            self.client.get_dataset(dataset_id)
+            return
+        except NotFound:
+            pass
         ds = self._bq.Dataset(dataset_id)
         ds.location = location
         ds.description = "Wayfinder working dataset: samples and external tables."

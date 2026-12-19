@@ -28,7 +28,9 @@ SELECT * FROM UNNEST([
   STRUCT('Manchester' AS city, 'England' AS nation, 568000 AS population),
   STRUCT('Leeds' AS city, 'England' AS nation, 812000 AS population),
   STRUCT('Bristol' AS city, 'England' AS nation, 479000 AS population),
-  STRUCT('Edinburgh' AS city, 'Scotland' AS nation, 514000 AS population)
+  STRUCT('Edinburgh' AS city, 'Scotland' AS nation, 514000 AS population),
+  STRUCT('Cardiff' AS city, 'Wales' AS nation, 372000 AS population),
+  STRUCT('Belfast' AS city, 'Northern Ireland' AS nation, 345000 AS population)
 ]);
 
 CREATE OR REPLACE VIEW `@PROJECT@.wayfinder_e2e.london_rides`

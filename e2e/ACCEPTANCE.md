@@ -1,0 +1,81 @@
+# Acceptance criteria
+
+Each criterion is checked by the end-to-end test whose title starts with its ID. A criterion is met when its test passes. Unless marked, a test runs in both local and BigQuery mode.
+
+Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.cities` (7 rows), the view `wayfinder_e2e.london_rides` (480 rows) and `gs://<bucket>/e2e/talks.csv` (6 rows, text with quoted line breaks). See `seed/seed.sql`.
+
+## Catalog
+
+| ID | Criterion | Test file |
+|---|---|---|
+| CAT-01 | Lists registered data sets with description, records and attributes | `01-catalog.spec.ts` |
+| CAT-02 | The Source facet filters the cards to one source type | `01-catalog.spec.ts` |
+| CAT-03 | Search finds data sets by attribute name | `01-catalog.spec.ts` |
+| CAT-04 | Preview shows the first 10 rows with every column | `01-catalog.spec.ts` |
+| CAT-05 | Quick look shows data set info, attribute profiles and related data sets | `01-catalog.spec.ts` |
+| CAT-06 | Tags can be added, used as a facet and removed | `01-catalog.spec.ts` |
+| CAT-07 | The records range filter and sort order work | `01-catalog.spec.ts` |
+| CAT-08 | A data set can be removed and added again as a BigQuery table | `01-catalog.spec.ts` |
+| CAT-09 | A CSV file on Cloud Storage is registered with its header names | `01-catalog.spec.ts` |
+| CAT-10 | A missing Cloud Storage file gives a readable error | `01-catalog.spec.ts` |
+| CAT-11 | The BigQuery dataset picker lists the seed dataset | `01-catalog.spec.ts` |
+
+## Explore
+
+| ID | Criterion | Test file |
+|---|---|---|
+| EXP-01 | Shows record and attribute counts and a tile for every attribute | `02-explore.spec.ts` |
+| EXP-02 | Tiles chart each attribute by type | `02-explore.spec.ts` |
+| EXP-03 | Clicking a value refines every tile and can be undone | `02-explore.spec.ts` |
+| EXP-04 | Clicking a histogram bar refines by a range | `02-explore.spec.ts` |
+| EXP-05 | The detail panel shows statistics, a box plot and the value list | `02-explore.spec.ts` |
+| EXP-06 | The toolbar filters by name and type, and hidden and favourite attributes work | `02-explore.spec.ts` |
+| EXP-07 | Attributes can be sorted by their relationship to one attribute | `02-explore.spec.ts` |
+| EXP-08 | The scratchpad builds, changes and saves a chart | `02-explore.spec.ts` |
+| EXP-09 | The table view lists every attribute with its statistics | `02-explore.spec.ts` |
+
+## Transform
+
+| ID | Criterion | Test file |
+|---|---|---|
+| TRN-01 | The grid shows the sample with each attribute's type | `03-transform.spec.ts` |
+| TRN-02 | A quick transform changes values and Undo removes it | `03-transform.spec.ts` |
+| TRN-03 | Add attribute previews and adds a SQL expression | `03-transform.spec.ts` |
+| TRN-04 | A bad SQL expression shows the warehouse error and adds no step | `03-transform.spec.ts` |
+| TRN-05 | The find and replace editor changes text values | `03-transform.spec.ts` |
+| TRN-06 | Refining on a grid value then Delete records removes those records | `03-transform.spec.ts` |
+| TRN-07 | Steps can be reordered and deleted, and the SQL is shown | `03-transform.spec.ts` |
+| TRN-08 | Commit to project applies the script to the sample used by Explore | `03-transform.spec.ts` |
+| TRN-09 | Create data set runs the script on the full table and adds it to the Catalog | `03-transform.spec.ts` |
+
+## Discover
+
+| ID | Criterion | Test file |
+|---|---|---|
+| DSC-01 | A new project from the Catalog starts with a summary and a results table | `04-discover.spec.ts` |
+| DSC-02 | The project is listed in the Catalog and in the data set's quick look | `04-discover.spec.ts` |
+| DSC-03 | A chart component is added and clicking a bar refines the whole page | `04-discover.spec.ts` |
+| DSC-04 | The Refine By panel refines by a value | `04-discover.spec.ts` |
+| DSC-05 | The results table sorts and pages | `04-discover.spec.ts` |
+| DSC-06 | A pivot table cell refines the page | `04-discover.spec.ts` |
+| DSC-07 | Clicking a tag cloud entry refines the page | `04-discover.spec.ts` |
+| DSC-08 | Components can be edited, moved, maximised and removed | `04-discover.spec.ts` |
+| DSC-09 | The page layout and pages can be changed | `04-discover.spec.ts` |
+| DSC-10 | A second data set gets its own components and refinements | `04-discover.spec.ts` |
+| DSC-11 | Explore's Add to Discover page puts the scratchpad chart on a project page | `04-discover.spec.ts` |
+
+## Permissions (BigQuery mode only)
+
+| ID | Criterion | Test file |
+|---|---|---|
+| PRM-01 | The account sees the seed dataset but not the private one | `05-permissions.spec.ts` |
+| PRM-02 | Registering a table the account cannot read shows Access Denied | `05-permissions.spec.ts` |
+| PRM-03 | Registering a file in a bucket the account cannot read names the missing permission | `05-permissions.spec.ts` |
+| PRM-04 | A query against the private dataset is refused, not run | `05-permissions.spec.ts` |
+
+## Not covered yet
+
+- Map points from latitude and longitude, and thematic maps in Explore tiles (the seed has no coordinates).
+- Parquet, JSON, ORC, Avro and Iceberg files (only CSV is tested).
+- Dataform failure paths, such as a missing service account permission (these need a second backend configuration).
+- Share features and the LLM layer, which are not built yet.
