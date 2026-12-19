@@ -42,10 +42,19 @@ def google_error(_request: Any, exc: google_exceptions.GoogleAPICallError) -> JS
 
 @lru_cache
 def get_catalog() -> Catalog:
-    from .bq import BigQueryWarehouse
-
     settings = get_settings()
-    return Catalog(settings, MetaStore(settings.meta_db), BigQueryWarehouse(settings.gcp_project))
+    if settings.warehouse == "local":
+        from .local import LocalWarehouse
+
+        wh: Any = LocalWarehouse(settings.gcp_project, settings.local_db, settings.local_gcs_dir)
+        if settings.local_seed:
+            with open(settings.local_seed) as f:
+                wh.run_script(f.read(), settings.gcp_project or "local")
+    else:
+        from .bq import BigQueryWarehouse
+
+        wh = BigQueryWarehouse(settings.gcp_project)
+    return Catalog(settings, MetaStore(settings.meta_db), wh)
 
 
 @lru_cache
@@ -318,7 +327,11 @@ def get_transformer() -> Transformer:
     catalog = get_catalog()
     settings = catalog.settings
 
-    def runner() -> GoogleDataformRunner:
+    def runner() -> Any:
+        if settings.warehouse == "local":
+            from .local import LocalDataformRunner
+
+            return LocalDataformRunner(catalog.wh)
         return GoogleDataformRunner(settings.gcp_project or settings.projects[0],
                                     settings.dataform_region, settings.dataform_repository,
                                     settings.dataform_service_account)

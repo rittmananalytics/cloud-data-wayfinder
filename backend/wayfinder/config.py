@@ -57,6 +57,14 @@ class Settings:
         default_factory=lambda: os.getenv("WAYFINDER_OUTPUT_DATASET_PREFIX", "wayfinder_out")
     )
 
+    # Warehouse: "bigquery" (default) or "local" (DuckDB, for tests and trying Wayfinder out).
+    warehouse: str = field(default_factory=lambda: os.getenv("WAYFINDER_WAREHOUSE", "bigquery"))
+    # Local mode: DuckDB file, folder standing in for GCS (gs://bucket/x is <dir>/bucket/x),
+    # and an optional BigQuery SQL script run at start-up to load data.
+    local_db: str = field(default_factory=lambda: os.getenv("WAYFINDER_LOCAL_DB", ":memory:"))
+    local_gcs_dir: str = field(default_factory=lambda: os.getenv("WAYFINDER_LOCAL_GCS_DIR", ""))
+    local_seed: str = field(default_factory=lambda: os.getenv("WAYFINDER_LOCAL_SEED", ""))
+
     @property
     def projects(self) -> list[str]:
         return self.source_projects or ([self.gcp_project] if self.gcp_project else [])
