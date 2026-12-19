@@ -17,6 +17,8 @@ Status: early development. The Catalog works. Explore, Transform (with Dataform)
 
 Wayfinder creates one working dataset per BigQuery location, named `wayfinder_work_<location>`, in the query project. It holds sample tables and external tables. You can delete it at any time; re-profiling recreates what is needed.
 
+Screen mockups are in [docs/ui-feature-reference.md](docs/ui-feature-reference.md#screen-mockups).
+
 ## Requirements
 
 - Python 3.11 or later
