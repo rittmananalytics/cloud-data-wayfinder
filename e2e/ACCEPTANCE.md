@@ -73,7 +73,7 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | SHP-03 | Split into records makes a record for each part | `06-transform-shape.spec.ts` |
 | SHP-04 | A validation rule keeps passing records and counts the failures | `06-transform-shape.spec.ts` |
 | SHP-05 | JSON text is suggested for flattening and becomes one attribute per field | `06-transform-shape.spec.ts` |
-| SHP-06 | A text column of dates in a CSV file gets a type suggestion | `06-transform-shape.spec.ts` |
+| SHP-06 | A text attribute that holds numbers gets a type suggestion | `06-transform-shape.spec.ts` |
 | SHP-07 | Predict fills missing values with BigQuery AI.PREDICT (local mode: the option is hidden) | `06-transform-shape.spec.ts` |
 
 The errors table that Create data set writes for validation rules is checked by the backend tests (`test_local.py`).

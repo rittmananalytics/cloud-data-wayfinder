@@ -205,7 +205,8 @@ class Transformer:
                 f"COUNT({v}) AS s{i}_n",
                 f"COUNTIF({q} != TRIM({q})) AS s{i}_space",
                 f"COUNTIF(LOWER({v}) IN ({words})) AS s{i}_bool",
-                f"COUNTIF(SAFE_CAST(REGEXP_REPLACE({v}, r'[,£$€]', '') AS INT64) IS NOT NULL) AS s{i}_int",
+                # A pattern, not a cast: DuckDB rounds '14.25' to a whole number.
+                f"COUNTIF(REGEXP_CONTAINS(REGEXP_REPLACE({v}, r'[,£$€]', ''), r'^[+-]?[0-9]+$')) AS s{i}_int",
                 f"COUNTIF(SAFE_CAST(REGEXP_REPLACE({v}, r'[,£$€]', '') AS FLOAT64) IS NOT NULL) AS s{i}_float",
                 f"COUNTIF(SAFE_CAST({v} AS DATE) IS NOT NULL) AS s{i}_date",
                 f"COUNTIF(SAFE_CAST({v} AS TIMESTAMP) IS NOT NULL) AS s{i}_ts",

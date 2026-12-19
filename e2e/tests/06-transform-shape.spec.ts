@@ -1,11 +1,10 @@
 import type { APIRequestContext, Page } from "@playwright/test";
-import { isBigQuery, ridesId, seed, workDataset } from "../env";
+import { isBigQuery, ridesId, seed } from "../env";
 import { enc, expect, open, test } from "../fixtures";
 
 // Steps that change the shape of the data, and suggested steps. These run on
 // the rides table after the Discover tests, and leave its script empty.
 const url = `/datasets/${enc(ridesId)}/transform`;
-const talksId = `${workDataset}.ext_podcast_talks`;
 const total = (page: Page) =>
   page.locator(".explore-counts strong").innerText().then((t) => Number(t.replace(/,/g, "")));
 const heads = (page: Page) => page.locator(".data-grid thead .col-name").allInnerTexts();
@@ -20,7 +19,6 @@ test.describe.serial("Transform: shape and suggestions", () => {
   });
   test.afterAll(async ({ api }) => {
     await clearScript(api, ridesId);
-    await clearScript(api, talksId);
   });
 
   test("SHP-01 Remove duplicates keeps one record per key and reports how many went", async ({ page }) => {
@@ -113,14 +111,20 @@ test.describe.serial("Transform: shape and suggestions", () => {
     await expect(london.first()).toBeVisible();
   });
 
-  test("SHP-06 a text column of dates in a CSV file gets a type suggestion", async ({ page }) => {
-    await open(page, `/datasets/${enc(talksId)}/transform`);
-    const suggestion = page.locator(".suggestion-card", { hasText: "Change published to a date" });
+  test("SHP-06 a text attribute that holds numbers gets a type suggestion", async ({ page, api }) => {
+    // CSV files often load every column as text. A text copy of price stands in for one,
+    // because BigQuery and DuckDB detect CSV types differently.
+    await api.put(`/api/datasets/${enc(ridesId)}/transform`, { data: { steps: [
+      { kind: "custom", new_attribute: "price_text", params: { expression: "CAST(price AS STRING)", type: "STRING" } },
+    ] } });
+    await open(page, url);
+    const suggestion = page.locator(".suggestion-card", { hasText: "Change price_text to a number" });
     await expect(suggestion).toBeVisible();
     await suggestion.getByRole("button", { name: /^Apply/ }).click();
-    await expect(steps(page)).toHaveCount(1);
-    await expect(page.locator(".data-grid thead th", { hasText: "published" })).toContainText("date");
-    await expect(page.locator(".suggestion-card", { hasText: "Change published to a date" })).toHaveCount(0);
+    await expect(steps(page)).toHaveCount(2);
+    await expect(page.locator(".data-grid thead th", { hasText: "price_text" })).toContainText("#");
+    await expect(page.locator(".suggestion-card", { hasText: "Change price_text to a number" })).toHaveCount(0);
+    await clearScript(api, ridesId);
   });
 
   test("SHP-07 Predict fills missing values with BigQuery AI.PREDICT", async ({ page, api }) => {

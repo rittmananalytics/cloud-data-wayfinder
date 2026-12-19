@@ -56,7 +56,8 @@ test.describe("Explore", () => {
     await open(page, url);
     await tile(page, "price").locator(".tile-title").click();
     const detail = page.locator(".detail");
-    await expect(detail.locator(".stats-table")).toContainText("29.88");
+    // The mean is 29.875. BigQuery adds floats in any order, so it can show as 29.87 or 29.88.
+    await expect(detail.locator(".stats-table")).toContainText(/Mean29\.8[78]/);
     await detail.getByRole("button", { name: "Box plot" }).click();
     await expect(detail.getByRole("img", { name: "Box plot of price" })).toBeVisible();
     await detail.getByRole("button", { name: "Details" }).click();
