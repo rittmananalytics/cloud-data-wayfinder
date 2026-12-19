@@ -77,6 +77,22 @@ class BigQueryWarehouse:
         job = self.client.query(sql, location=location or None)
         return [dict(row.items()) for row in job.result()]
 
+    def read_head(self, uri: str, nbytes: int = 65536) -> bytes:
+        """Read the first bytes of a GCS object with the application's credentials."""
+        import google.auth
+        from google.auth.transport.requests import AuthorizedSession
+        from urllib.parse import quote as urlquote
+
+        bucket, _, name = uri[len("gs://"):].partition("/")
+        creds, _ = google.auth.default(
+            scopes=["https://www.googleapis.com/auth/devstorage.read_only"])
+        url = (f"https://storage.googleapis.com/storage/v1/b/{urlquote(bucket, safe='')}"
+               f"/o/{urlquote(name, safe='')}?alt=media")
+        resp = AuthorizedSession(creds).get(url, headers={"Range": f"bytes=0-{nbytes - 1}"},
+                                            timeout=30)
+        resp.raise_for_status()
+        return resp.content[:nbytes]
+
     def ensure_dataset(self, dataset_id: str, location: str) -> None:
         ds = self._bq.Dataset(dataset_id)
         ds.location = location

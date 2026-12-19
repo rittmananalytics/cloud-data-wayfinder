@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import re
 from typing import Any
 
@@ -38,6 +40,32 @@ def _display_name(table_id: str) -> str:
 
 class CatalogError(Exception):
     pass
+
+
+GENERIC_COLUMN = re.compile(r"^[a-z0-9]+_field_\d+$")
+
+
+def csv_header(head: bytes) -> list[str]:
+    """Return the first CSV record in ``head`` as column names, or [] if incomplete."""
+    text = head.decode("utf-8-sig", errors="replace")
+    rows = csv.reader(io.StringIO(text))
+    try:
+        first = next(rows)
+        next(rows)  # the header must end inside the bytes read
+    except (StopIteration, csv.Error):
+        return []
+    names, seen = [], set()
+    for i, raw in enumerate(first):
+        name = re.sub(r"[^A-Za-z0-9_]+", "_", raw.strip()).strip("_") or f"column_{i + 1}"
+        if name[0].isdigit():
+            name = f"_{name}"
+        base, n = name[:300], 2
+        name = base
+        while name.lower() in seen:
+            name, n = f"{base}_{n}", n + 1
+        seen.add(name.lower())
+        names.append(name)
+    return names
 
 
 class Catalog:
@@ -119,17 +147,38 @@ class Catalog:
         connection = ""
         if self.settings.biglake_connection:
             connection = f" WITH CONNECTION `{self.settings.biglake_connection}`"
-        self.wh.query(
-            f"CREATE OR REPLACE EXTERNAL TABLE {prof.quote(table_id)}{connection}\n"
-            f"OPTIONS ({', '.join(options)})",
-            location=location,
-        )
+        create = (f"CREATE OR REPLACE EXTERNAL TABLE {prof.quote(table_id)}@COLUMNS@"
+                  f"{connection}\nOPTIONS ({', '.join(options)})")
+        self.wh.query(create.replace("@COLUMNS@", ""), location=location)
+        if fmt == "CSV" and csv_skip_header:
+            self._name_csv_columns(table_id, uri, create, location)
         ds = self.register_table(table_id, profile=False, name=name,
                                  description=description, created_by=created_by)
         self.store.update_dataset(table_id, source_type="gcs", source_uri=uri, file_format=fmt)
         if profile:
             self.profile(table_id)
         return self.store.get_dataset(table_id) or ds
+
+    def _name_csv_columns(self, table_id: str, uri: str, create: str, location: str) -> None:
+        """Use the CSV header for column names when BigQuery could not detect it.
+
+        BigQuery names columns string_field_0, string_field_1 and so on when every
+        column is text, because it cannot tell the header row from the data.
+        """
+        read_head = getattr(self.wh, "read_head", None)
+        if read_head is None or "*" in uri:
+            return
+        columns = self.wh.get_table(table_id).columns
+        if not columns or not all(GENERIC_COLUMN.match(c.name) for c in columns):
+            return
+        try:
+            names = csv_header(read_head(uri))
+        except Exception:  # noqa: BLE001 - keep BigQuery's names if the file can't be read
+            return
+        if len(names) != len(columns):
+            return
+        cols = ", ".join(f"{prof.quote(n)} {c.bq_type}" for n, c in zip(names, columns))
+        self.wh.query(create.replace("@COLUMNS@", f" ({cols})"), location=location)
 
     # Profiling
 

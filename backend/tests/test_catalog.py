@@ -102,3 +102,23 @@ def test_preview(catalog):
     catalog.scan_dataset("p.sales")
     res = catalog.preview("p.sales.orders")
     assert res["columns"] == ["order_id", "country"]
+
+
+def test_register_csv_uses_header_names(catalog):
+    from wayfinder.catalog import csv_header
+
+    wh = catalog.wh
+    table_id = "p.wayfinder_work_eu.ext_talks"
+    wh.tables[table_id] = TableInfo(table_id, "EXTERNAL", "EU", None, "",
+                                    [Column("string_field_0", "STRING"),
+                                     Column("string_field_1", "STRING")],
+                                    ["gs://b/talks.csv"], "CSV")
+    wh.read_head = lambda uri, nbytes=65536: b'title,"transcript text"\n"A","line one\nline two"\n'
+    catalog.register_gcs("gs://b/talks.csv", "csv", "talks", "EU", profile=False)
+    creates = [q for q in wh.queries if q.startswith("CREATE OR REPLACE EXTERNAL TABLE")]
+    assert len(creates) == 2
+    assert "(`title` STRING, `transcript_text` STRING)" in creates[1]
+    assert "allow_quoted_newlines = true" in creates[1]
+    # Duplicates and blanks get unique names; a header cut off mid-record gives none.
+    assert csv_header(b"a,a,,1x\n1,2,3,4\n") == ["a", "a_2", "column_3", "_1x"]
+    assert csv_header(b'a,"b') == []
