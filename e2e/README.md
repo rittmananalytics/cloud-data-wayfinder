@@ -55,6 +55,7 @@ The suite writes only to its own datasets (`wayfinder_e2e_work_*` and `wayfinder
 | `E2E_BUCKET` | `wayfinder-e2e-local` | Bucket holding `e2e/talks.csv` |
 | `E2E_DATAFORM_SERVICE_ACCOUNT` | | Service account Dataform runs as (BigQuery mode) |
 | `E2E_DATAFORM_REGION` | `europe-west2` | Region of the Dataform repository |
+| `E2E_PYTHON` | `backend/.venv/bin/python` | Python that runs the backend |
 | `E2E_API_PORT`, `E2E_WEB_PORT` | `8100`, `5180` | Ports for the test servers |
 
 ## In GitHub Actions

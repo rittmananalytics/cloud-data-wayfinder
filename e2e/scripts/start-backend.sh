@@ -30,4 +30,9 @@ else
   export WAYFINDER_DATAFORM_SERVICE_ACCOUNT="${E2E_DATAFORM_SERVICE_ACCOUNT:-}"
 fi
 cd "$HERE/../backend"
-exec python -m uvicorn wayfinder.api:app --port "${E2E_API_PORT:-8100}"
+# Use the backend virtual environment when there is one (macOS has no plain "python").
+if [ -n "${E2E_PYTHON:-}" ]; then PY="$E2E_PYTHON"
+elif [ -x .venv/bin/python ]; then PY=.venv/bin/python
+elif command -v python >/dev/null; then PY=python
+else PY=python3; fi
+exec "$PY" -m uvicorn wayfinder.api:app --port "${E2E_API_PORT:-8100}"
