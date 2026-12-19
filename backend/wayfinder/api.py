@@ -9,6 +9,8 @@ from typing import Any, Literal
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from google.api_core import exceptions as google_exceptions
 from pydantic import BaseModel, Field
 
 from . import __version__
@@ -29,6 +31,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(google_exceptions.GoogleAPICallError)
+def google_error(_request: Any, exc: google_exceptions.GoogleAPICallError) -> JSONResponse:
+    """Show BigQuery and Cloud Storage errors (bad file, no access, wrong location) to the user."""
+    log.warning("Google API error: %s", exc)
+    return JSONResponse(status_code=400, content={"detail": str(exc.message or exc)})
 
 
 @lru_cache

@@ -111,8 +111,11 @@ class Catalog:
         work = self._work_dataset(location)
         table_id = f"{work}.ext_{_safe_name(name).lower()}"
         options = [f"format = '{fmt}'", f"uris = ['{uri}']"]
-        if fmt == "CSV" and csv_skip_header:
-            options.append("skip_leading_rows = 1")
+        if fmt == "CSV":
+            # Text fields such as transcripts often hold line breaks inside quotes.
+            options.append("allow_quoted_newlines = true")
+            if csv_skip_header:
+                options.append("skip_leading_rows = 1")
         connection = ""
         if self.settings.biglake_connection:
             connection = f" WITH CONNECTION `{self.settings.biglake_connection}`"

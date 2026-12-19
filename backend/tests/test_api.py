@@ -111,3 +111,17 @@ def test_records_route(client):
     r = client.post("/api/datasets/p.sales.orders/records", json={"columns": ["country"], "limit": 5})
     assert r.status_code == 200 and r.json()["columns"] == ["country"]
     assert client.post("/api/datasets/p.sales.orders/records", json={"limit": 999}).status_code == 422
+
+
+def test_google_errors_become_400(client):
+    from google.api_core.exceptions import Forbidden
+
+    catalog = api.app.dependency_overrides[api.get_catalog]()
+
+    def deny(sql, location=None):
+        raise Forbidden("Access Denied: BigQuery: Permission denied while getting Drive credentials")
+
+    catalog.wh.query = deny
+    r = client.post("/api/datasets/files", json={"uri": "gs://b/x.csv", "format": "csv",
+                                                 "name": "x", "location": "EU"})
+    assert r.status_code == 400 and "Permission denied" in r.json()["detail"]
