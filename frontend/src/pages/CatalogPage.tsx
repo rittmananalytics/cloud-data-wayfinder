@@ -1,0 +1,187 @@
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { api, Dataset, formatCount, SearchResult } from "../api";
+import AddDataDialog from "../components/AddDataDialog";
+import Icon from "../components/Icon";
+import PreviewModal from "../components/PreviewModal";
+import QuickLook from "../components/QuickLook";
+import RefinePanel, { Filters } from "../components/RefinePanel";
+
+const FILTER_KEYS = ["q", "source_type", "tag", "has_dates", "has_geo", "min_rows", "max_rows", "min_attributes", "max_attributes", "sort"];
+const CARD_MIN_WIDTH = 250;
+const NEW_DAYS = 7;
+
+const CHIP_LABELS: Record<string, string> = {
+  q: "Search",
+  source_type: "Source",
+  tag: "Tag",
+  has_dates: "Contains dates",
+  has_geo: "Contains locations",
+  min_rows: "Records ≥",
+  max_rows: "Records ≤",
+  min_attributes: "Attributes ≥",
+  max_attributes: "Attributes ≤",
+};
+
+function sourceIcon(t: string) {
+  return t === "gcs" ? "file" : t === "view" ? "view" : "table";
+}
+
+function isNew(d: Dataset) {
+  return Date.now() - new Date(d.created_at).getTime() < NEW_DAYS * 86400_000;
+}
+
+export default function CatalogPage() {
+  const [params, setParams] = useSearchParams();
+  const filters: Filters = useMemo(() => {
+    const f: Filters = {};
+    FILTER_KEYS.forEach((k) => {
+      const v = params.get(k);
+      if (v) f[k] = v;
+    });
+    return f;
+  }, [params]);
+  const [result, setResult] = useState<SearchResult | null>(null);
+  const [error, setError] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Dataset | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [columns, setColumns] = useState(4);
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(() => {
+    api.search(filters).then(setResult).catch((e) => setError(String(e.message ?? e)));
+  }, [filters]);
+
+  useEffect(load, [load]);
+
+  // Poll while any data set is still being profiled.
+  useEffect(() => {
+    if (!result?.items.some((d) => d.status === "profiling" || d.status === "registered")) return;
+    const t = window.setTimeout(load, 3000);
+    return () => window.clearTimeout(t);
+  }, [result, load]);
+
+  // The Quick Look panel opens under the row of the selected card, so track the column count.
+  useLayoutEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setColumns(Math.max(1, Math.floor(el.clientWidth / CARD_MIN_WIDTH))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  function update(patch: Filters) {
+    const next = new URLSearchParams(params);
+    Object.entries(patch).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
+    setParams(next);
+    setSelected(null);
+  }
+
+  const items = result?.items ?? [];
+  const selectedIndex = items.findIndex((d) => d.id === selected);
+  const rowEnd = selectedIndex < 0 ? -1 : Math.min(items.length - 1, Math.floor(selectedIndex / columns) * columns + columns - 1);
+  const chips = Object.entries(filters).filter(([k]) => k !== "sort");
+
+  return (
+    <div className="catalog">
+      <RefinePanel facets={result?.facets ?? {}} filters={filters} onChange={update} />
+      <section className="catalog-main">
+        <div className="catalog-tabs">
+          <button className="catalog-tab" disabled title="Projects arrive with the Discover step">
+            <span className="big">0</span> Projects
+          </button>
+          <button className="catalog-tab active">
+            <span className="big">{result?.total ?? "…"}</span> Data Sets
+          </button>
+          <button className="btn primary add" onClick={() => setAdding(true)}>
+            <Icon name="plus" size={14} /> Data set
+          </button>
+          <label className="sort">
+            Sort
+            <select value={filters.sort ?? "name"} onChange={(e) => update({ sort: e.target.value })}>
+              <option value="name">Name</option>
+              <option value="updated">Last updated</option>
+              <option value="views">Most viewed</option>
+              <option value="rows">Most records</option>
+            </select>
+          </label>
+        </div>
+
+        {chips.length > 0 && (
+          <div className="chip-bar">
+            {chips.map(([k, v]) => (
+              <span key={k} className="chip">
+                {CHIP_LABELS[k] ?? k}
+                {k.startsWith("has_") ? "" : `: ${v}`}
+                <button onClick={() => update({ [k]: "" })} aria-label={`Remove ${CHIP_LABELS[k] ?? k}`}>×</button>
+              </span>
+            ))}
+            <button className="link" onClick={() => setParams(new URLSearchParams())}>Clear all</button>
+          </div>
+        )}
+
+        {error && <p className="error">{error}</p>}
+        {result && items.length === 0 && (
+          <div className="empty">
+            <p>No data sets match.</p>
+            {chips.length === 0 && (
+              <button className="btn primary" onClick={() => setAdding(true)}>Add your first data set</button>
+            )}
+          </div>
+        )}
+
+        <div className="card-grid" ref={gridRef} style={{ gridTemplateColumns: `repeat(${columns}, 1fr)` }}>
+          {items.map((d, i) => (
+            <Fragment key={d.id}>
+              <article
+                className={`card ${selected === d.id ? "selected" : ""}`}
+                onClick={() => setSelected(selected === d.id ? null : d.id)}
+                tabIndex={0}
+                onKeyDown={(e) => e.key === "Enter" && setSelected(selected === d.id ? null : d.id)}
+              >
+                <h3 title={d.name}>{d.name}</h3>
+                <p className="desc">{d.description}</p>
+                <p className="meta">
+                  <Icon name={sourceIcon(d.source_type)} size={14} /> {d.id.split(".").slice(-2).join(".")}
+                </p>
+                <p className="meta">
+                  {formatCount(d.num_rows)} records · {d.num_attributes ?? "?"} attributes
+                  {d.has_dates ? <Icon name="calendar" size={13} className="hint" /> : null}
+                  {d.has_geo ? <Icon name="pin" size={13} className="hint" /> : null}
+                </p>
+                <div className="card-foot">
+                  <button
+                    className="link"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPreview(d);
+                    }}
+                  >
+                    Preview
+                  </button>
+                  {d.status !== "ready" && <span className={`status ${d.status}`}>{d.status}</span>}
+                  {d.status === "ready" && isNew(d) && <span className="badge">New</span>}
+                </div>
+              </article>
+              {i === rowEnd && selected && (
+                <div className="quicklook-row">
+                  <QuickLook
+                    id={selected}
+                    onClose={() => setSelected(null)}
+                    onPrev={selectedIndex > 0 ? () => setSelected(items[selectedIndex - 1].id) : undefined}
+                    onNext={selectedIndex < items.length - 1 ? () => setSelected(items[selectedIndex + 1].id) : undefined}
+                    onChanged={load}
+                    onPreview={() => setPreview(items[selectedIndex])}
+                  />
+                </div>
+              )}
+            </Fragment>
+          ))}
+        </div>
+      </section>
+      {preview && <PreviewModal id={preview.id} name={preview.name} onClose={() => setPreview(null)} />}
+      {adding && <AddDataDialog onClose={() => setAdding(false)} onAdded={load} />}
+    </div>
+  );
+}

@@ -1,0 +1,159 @@
+"""Catalog metadata store (SQLite).
+
+Holds registered datasets, their attribute profiles, tags and view counts.
+The data itself stays in BigQuery and GCS.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from dataclasses import asdict
+from datetime import datetime, timezone
+from typing import Any
+
+from .profiling import AttributeProfile
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS datasets (
+    id TEXT PRIMARY KEY,              -- project.dataset.table of the source
+    name TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    source_type TEXT NOT NULL,        -- table, view, external, gcs
+    source_uri TEXT DEFAULT '',       -- GCS URI for file-based datasets
+    file_format TEXT DEFAULT '',
+    location TEXT DEFAULT '',
+    sample_table TEXT DEFAULT '',     -- project.dataset.table of the sample
+    num_rows INTEGER,
+    sample_rows INTEGER,
+    num_attributes INTEGER,
+    has_dates INTEGER DEFAULT 0,
+    has_geo INTEGER DEFAULT 0,
+    status TEXT DEFAULT 'registered', -- registered, profiling, ready, error
+    error TEXT DEFAULT '',
+    created_by TEXT DEFAULT '',
+    created_at TEXT,
+    updated_at TEXT,
+    profiled_at TEXT,
+    views INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS attributes (
+    dataset_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    profile TEXT NOT NULL,            -- JSON AttributeProfile
+    PRIMARY KEY (dataset_id, name)
+);
+CREATE TABLE IF NOT EXISTS tags (
+    dataset_id TEXT NOT NULL,
+    tag TEXT NOT NULL,
+    PRIMARY KEY (dataset_id, tag)
+);
+"""
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _json_default(value: Any) -> Any:
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return str(value)
+
+
+class MetaStore:
+    def __init__(self, path: str) -> None:
+        self._conn = sqlite3.connect(path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._lock = threading.Lock()
+        with self._lock:
+            self._conn.executescript(SCHEMA)
+
+    def _exec(self, sql: str, params: tuple | dict = ()) -> list[sqlite3.Row]:
+        with self._lock:
+            cur = self._conn.execute(sql, params)
+            rows = cur.fetchall()
+            self._conn.commit()
+            return rows
+
+    # Datasets
+
+    def upsert_dataset(self, **fields: Any) -> None:
+        fields.setdefault("created_at", _now())
+        fields["updated_at"] = _now()
+        cols = ", ".join(fields)
+        marks = ", ".join(f":{k}" for k in fields)
+        updates = ", ".join(f"{k} = excluded.{k}" for k in fields if k not in ("id", "created_at"))
+        self._exec(
+            f"INSERT INTO datasets ({cols}) VALUES ({marks}) "
+            f"ON CONFLICT(id) DO UPDATE SET {updates}",
+            fields,
+        )
+
+    def update_dataset(self, dataset_id: str, **fields: Any) -> None:
+        fields["updated_at"] = _now()
+        sets = ", ".join(f"{k} = :{k}" for k in fields)
+        self._exec(f"UPDATE datasets SET {sets} WHERE id = :_id", {**fields, "_id": dataset_id})
+
+    def get_dataset(self, dataset_id: str) -> dict[str, Any] | None:
+        rows = self._exec("SELECT * FROM datasets WHERE id = ?", (dataset_id,))
+        if not rows:
+            return None
+        ds = dict(rows[0])
+        ds["tags"] = self.get_tags(dataset_id)
+        return ds
+
+    def list_datasets(self) -> list[dict[str, Any]]:
+        rows = self._exec("SELECT * FROM datasets")
+        tags: dict[str, list[str]] = {}
+        for r in self._exec("SELECT dataset_id, tag FROM tags ORDER BY tag"):
+            tags.setdefault(r["dataset_id"], []).append(r["tag"])
+        attrs: dict[str, list[str]] = {}
+        for r in self._exec("SELECT dataset_id, name FROM attributes ORDER BY position"):
+            attrs.setdefault(r["dataset_id"], []).append(r["name"])
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["tags"] = tags.get(d["id"], [])
+            d["attribute_names"] = attrs.get(d["id"], [])
+            out.append(d)
+        return out
+
+    def delete_dataset(self, dataset_id: str) -> None:
+        for table in ("attributes", "tags"):
+            self._exec(f"DELETE FROM {table} WHERE dataset_id = ?", (dataset_id,))
+        self._exec("DELETE FROM datasets WHERE id = ?", (dataset_id,))
+
+    def record_view(self, dataset_id: str) -> None:
+        self._exec("UPDATE datasets SET views = views + 1 WHERE id = ?", (dataset_id,))
+
+    # Attributes
+
+    def save_profiles(self, dataset_id: str, profiles: list[AttributeProfile]) -> None:
+        self._exec("DELETE FROM attributes WHERE dataset_id = ?", (dataset_id,))
+        for i, p in enumerate(profiles):
+            self._exec(
+                "INSERT INTO attributes (dataset_id, position, name, profile) VALUES (?, ?, ?, ?)",
+                (dataset_id, i, p.name, json.dumps(asdict(p), default=_json_default)),
+            )
+
+    def get_profiles(self, dataset_id: str) -> list[dict[str, Any]]:
+        rows = self._exec(
+            "SELECT profile FROM attributes WHERE dataset_id = ? ORDER BY position", (dataset_id,)
+        )
+        return [json.loads(r["profile"]) for r in rows]
+
+    # Tags
+
+    def get_tags(self, dataset_id: str) -> list[str]:
+        return [r["tag"] for r in self._exec(
+            "SELECT tag FROM tags WHERE dataset_id = ? ORDER BY tag", (dataset_id,))]
+
+    def set_tags(self, dataset_id: str, tags: list[str]) -> None:
+        self._exec("DELETE FROM tags WHERE dataset_id = ?", (dataset_id,))
+        for t in sorted({t.strip() for t in tags if t.strip()}):
+            self._exec("INSERT INTO tags (dataset_id, tag) VALUES (?, ?)", (dataset_id, t))

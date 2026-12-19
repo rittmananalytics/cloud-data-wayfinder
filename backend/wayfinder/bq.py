@@ -1,0 +1,84 @@
+"""Thin wrapper over the BigQuery client.
+
+Kept small so tests can replace it with a fake.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from .profiling import Column
+
+
+@dataclass
+class TableInfo:
+    id: str                 # project.dataset.table
+    table_type: str         # TABLE, VIEW, EXTERNAL, MATERIALIZED_VIEW, SNAPSHOT
+    location: str
+    num_rows: int | None
+    description: str
+    columns: list[Column]
+    source_uris: list[str]
+    source_format: str
+
+
+class Warehouse(Protocol):
+    def list_datasets(self, project: str) -> list[dict[str, str]]: ...
+    def list_tables(self, project: str, dataset: str) -> list[str]: ...
+    def get_table(self, table_id: str) -> TableInfo: ...
+    def query(self, sql: str, location: str | None = None) -> list[dict[str, Any]]: ...
+    def ensure_dataset(self, dataset_id: str, location: str) -> None: ...
+
+
+def work_dataset_name(prefix: str, location: str) -> str:
+    """Working dataset name for a location, e.g. wayfinder_work_europe_west2."""
+    return f"{prefix}_{re.sub(r'[^a-z0-9]', '_', location.lower())}"
+
+
+def _columns(schema: Any) -> list[Column]:
+    return [Column(f.name, f.field_type, f.mode or "NULLABLE") for f in schema]
+
+
+class BigQueryWarehouse:
+    def __init__(self, project: str) -> None:
+        from google.cloud import bigquery
+
+        self._bq = bigquery
+        self.client = bigquery.Client(project=project or None)
+
+    def list_datasets(self, project: str) -> list[dict[str, str]]:
+        out = []
+        for d in self.client.list_datasets(project):
+            ds = self.client.get_dataset(d.reference)
+            out.append({"id": f"{project}.{d.dataset_id}", "location": ds.location or ""})
+        return out
+
+    def list_tables(self, project: str, dataset: str) -> list[str]:
+        return [f"{project}.{dataset}.{t.table_id}"
+                for t in self.client.list_tables(f"{project}.{dataset}")]
+
+    def get_table(self, table_id: str) -> TableInfo:
+        t = self.client.get_table(table_id)
+        ext = t.external_data_configuration
+        return TableInfo(
+            id=table_id,
+            table_type=t.table_type or "TABLE",
+            location=t.location or "",
+            num_rows=t.num_rows if t.table_type == "TABLE" else None,
+            description=t.description or "",
+            columns=_columns(t.schema),
+            source_uris=list(ext.source_uris) if ext else [],
+            source_format=(ext.source_format or "") if ext else "",
+        )
+
+    def query(self, sql: str, location: str | None = None) -> list[dict[str, Any]]:
+        job = self.client.query(sql, location=location or None)
+        return [dict(row.items()) for row in job.result()]
+
+    def ensure_dataset(self, dataset_id: str, location: str) -> None:
+        ds = self._bq.Dataset(dataset_id)
+        ds.location = location
+        ds.description = "Wayfinder working dataset: samples and external tables."
+        self.client.create_dataset(ds, exists_ok=True)
