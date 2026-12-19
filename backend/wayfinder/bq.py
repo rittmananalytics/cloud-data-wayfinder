@@ -42,11 +42,31 @@ def _columns(schema: Any) -> list[Column]:
 
 
 class BigQueryWarehouse:
-    def __init__(self, project: str) -> None:
+    """BigQuery access for one user.
+
+    With ``credentials`` (a signed-in user's Google credentials) every query and
+    lookup runs with that user's own permissions. ``owner_email`` and ``system``
+    (a client using Wayfinder's own service account) let Wayfinder create the
+    user's working datasets and give the user, plus ``writers``, write access.
+    """
+
+    def __init__(self, project: str, credentials: Any = None, owner_email: str = "",
+                 system: Any = None, writers: tuple[str, ...] = (),
+                 labels: dict[str, str] | None = None) -> None:
         from google.cloud import bigquery
 
         self._bq = bigquery
-        self.client = bigquery.Client(project=project or None)
+        self.credentials = credentials
+        # Labels on every query job, so BigQuery billing can be split by user.
+        config = bigquery.QueryJobConfig(labels={"app": "wayfinder", **(labels or {})})
+        self.client = bigquery.Client(project=project or None, credentials=credentials,
+                                      default_query_job_config=config)
+        self.owner_email = owner_email
+        self.system = system
+        self.writers = tuple(w for w in writers if w)
+
+    def list_projects(self) -> list[str]:
+        return sorted(p.project_id for p in self.client.list_projects())
 
     def list_datasets(self, project: str) -> list[dict[str, str]]:
         from google.api_core.exceptions import Forbidden
@@ -94,8 +114,8 @@ class BigQueryWarehouse:
         from urllib.parse import quote as urlquote
 
         bucket, _, name = uri[len("gs://"):].partition("/")
-        creds, _ = google.auth.default(
-            scopes=["https://www.googleapis.com/auth/devstorage.read_only"])
+        creds = self.credentials or google.auth.default(
+            scopes=["https://www.googleapis.com/auth/devstorage.read_only"])[0]
         url = (f"https://storage.googleapis.com/storage/v1/b/{urlquote(bucket, safe='')}"
                f"/o/{urlquote(name, safe='')}?alt=media")
         resp = AuthorizedSession(creds).get(url, headers={"Range": f"bytes=0-{nbytes - 1}"},
@@ -105,6 +125,10 @@ class BigQueryWarehouse:
 
     def ensure_dataset(self, dataset_id: str, location: str) -> None:
         from google.api_core.exceptions import NotFound
+
+        if self.owner_email and self.system is not None:
+            self._ensure_user_dataset(dataset_id, location)
+            return
 
         # Check first: an account with access to an existing dataset may not be
         # allowed to create datasets, and create_dataset asks for that permission.
@@ -117,3 +141,24 @@ class BigQueryWarehouse:
         ds.location = location
         ds.description = "Wayfinder working dataset: samples and external tables."
         self.client.create_dataset(ds, exists_ok=True)
+
+    def _ensure_user_dataset(self, dataset_id: str, location: str) -> None:
+        """Create a user's own dataset with Wayfinder's service account and make
+        sure the user (and Dataform) can write to it."""
+        from google.api_core.exceptions import NotFound
+
+        try:
+            ds = self.system.get_dataset(dataset_id)
+        except NotFound:
+            ds = self._bq.Dataset(dataset_id)
+            ds.location = location
+            ds.description = f"Wayfinder dataset for {self.owner_email}."
+            ds.labels = {"wayfinder": "user"}
+            ds = self.system.create_dataset(ds, exists_ok=True)
+        entries = list(ds.access_entries)
+        have = {(e.role, e.entity_id) for e in entries}
+        missing = [m for m in (self.owner_email, *self.writers) if ("WRITER", m) not in have]
+        if missing:
+            entries += [self._bq.AccessEntry("WRITER", "userByEmail", m) for m in missing]
+            ds.access_entries = entries
+            self.system.update_dataset(ds, ["access_entries"])

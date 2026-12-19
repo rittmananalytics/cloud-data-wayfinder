@@ -267,6 +267,7 @@ def test_google_runner_names_failing_stage(monkeypatch):
     runner.client.write_file.side_effect = exceptions.NotFound("gone")
     runner.project, runner.region, runner.repository = "p", "europe-west2", "wayfinder"
     runner.repo, runner.service_account, runner._ready = "repo", "sa@p.iam", False
+    runner.workspace = "wayfinder"
     with pytest.raises(dataform.DataformError, match="Dataform write workflow_settings.yaml: 404"):
         runner.start("definitions/x.sqlx", "select 1", "p", "europe-west2", "s", "x")
 

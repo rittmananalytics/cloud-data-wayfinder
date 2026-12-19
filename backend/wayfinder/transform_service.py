@@ -340,7 +340,7 @@ class Transformer:
     def output_target(self, ds: dict[str, Any], name: str) -> tuple[str, str, str]:
         settings = self.catalog.settings
         project = settings.gcp_project or settings.projects[0]
-        schema = work_dataset_name(settings.output_dataset_prefix, ds.get("location") or "US")
+        schema = work_dataset_name(settings.output_prefix, ds.get("location") or "US")
         return project, schema, name
 
     def create_dataset(self, dataset_id: str, steps: list[Step], name: str,
@@ -353,6 +353,9 @@ class Transformer:
         project, schema, table = self.output_target(ds, name)
         if self.catalog.settings.warehouse == "local" and any(s.kind == "predict" for s in steps):
             raise TransformError("Predict attribute needs BigQuery. It is not available in local mode.")
+        if self.catalog.settings.multi_user:
+            # Each user has their own output dataset, writable by them and by Dataform.
+            self.wh.ensure_dataset(f"{project}.{schema}", ds.get("location") or "US")
         errors = errors_sql(compiled, steps)
         body = sqlx(compiled, schema, table, description, dataset_id,
                     errors=errors, errors_table=f"{project}.{schema}.{table}_errors" if errors else "")

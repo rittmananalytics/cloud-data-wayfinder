@@ -78,7 +78,11 @@ class Catalog:
 
     def list_sources(self) -> list[dict[str, str]]:
         out = []
-        for project in self.settings.projects:
+        projects = self.settings.projects
+        if self.settings.multi_user and not self.settings.source_projects:
+            # Every project this user can see in BigQuery.
+            projects = getattr(self.wh, "list_projects", lambda: projects)()
+        for project in projects:
             for d in self.wh.list_datasets(project):
                 if d["id"].split(".")[-1].startswith(self.settings.work_dataset_prefix):
                     continue
@@ -184,7 +188,7 @@ class Catalog:
 
     def _work_dataset(self, location: str) -> str:
         project = self.settings.gcp_project or self.settings.projects[0]
-        dataset_id = f"{project}.{work_dataset_name(self.settings.work_dataset_prefix, location)}"
+        dataset_id = f"{project}.{work_dataset_name(self.settings.work_prefix, location)}"
         self.wh.ensure_dataset(dataset_id, location)
         return dataset_id
 

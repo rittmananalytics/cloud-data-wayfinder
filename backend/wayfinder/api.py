@@ -2,25 +2,34 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
-from functools import lru_cache
+import secrets
+import threading
 import uuid
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from google.api_core import exceptions as google_exceptions
 from pydantic import BaseModel, Field
 
 from . import __version__
 from .catalog import Catalog, CatalogError
-from .config import get_settings
+from .config import ADMIN_SETTINGS, Settings, apply_overrides, get_settings
+from .db import Database, is_postgres
 from .explore import Dimension, Explorer, ExploreError, Measure, Refinement
 from .meta import MetaStore
 from .dataform import DataformError, GoogleDataformRunner
 from .transform import Step, TransformError
 from .transform_service import Transformer
+from .users import (LOCAL_USER, SESSION_COOKIE, STATE_COOKIE, AuthError, Cipher, SystemStore, User,
+                    check_allowed, check_configured, exchange_code, login_url, redirect_uri,
+                    user_credentials, verify_id_token)
 
 log = logging.getLogger("wayfinder")
 
@@ -40,27 +49,135 @@ def google_error(_request: Any, exc: google_exceptions.GoogleAPICallError) -> JS
     return JSONResponse(status_code=400, content={"detail": str(exc.message or exc)})
 
 
+# Users and per-user workspaces
+
 @lru_cache
-def get_catalog() -> Catalog:
-    settings = get_settings()
-    if settings.warehouse == "local":
+def get_system() -> SystemStore:
+    """Users, sessions and administrator settings, kept in the main metadata store."""
+    return SystemStore(Database(get_settings().meta_db))
+
+
+_settings_cache: list[Settings] = []
+_workspaces: dict[int, "Workspace"] = {}
+_workspace_lock = threading.Lock()
+
+
+def effective_settings() -> Settings:
+    """Environment settings with the administrator's saved values applied."""
+    if not _settings_cache:
+        _settings_cache.append(apply_overrides(get_settings(), get_system().get_settings()))
+    return _settings_cache[0]
+
+
+def reset_workspaces() -> None:
+    """Drop cached settings and clients, after an administrator changes settings."""
+    with _workspace_lock:
+        _settings_cache.clear()
+        _workspaces.clear()
+        _shared.clear()
+
+
+def current_user(request: Request) -> User:
+    if not get_settings().multi_user:
+        return LOCAL_USER
+    token = request.cookies.get(SESSION_COOKIE)
+    user = get_system().session_user(token) if token else None
+    if user is None:
+        raise HTTPException(401, "Sign in to continue")
+    if user.disabled:
+        raise HTTPException(403, "Your Wayfinder account is disabled. Ask an administrator.")
+    return user
+
+
+def admin_user(user: User = Depends(current_user)) -> User:
+    if not user.is_admin:
+        raise HTTPException(403, "Only administrators can do this")
+    return user
+
+
+@dataclass
+class Workspace:
+    catalog: Catalog
+    explorer: Explorer
+    transformer: Transformer
+
+
+_shared: dict[str, Any] = {}
+
+
+def _local_warehouse(settings: Settings) -> Any:
+    """Local mode has one DuckDB warehouse, shared by every user."""
+    if "local" not in _shared:
         from .local import LocalWarehouse
 
-        wh: Any = LocalWarehouse(settings.gcp_project, settings.local_db, settings.local_gcs_dir)
+        wh = LocalWarehouse(settings.gcp_project, settings.local_db, settings.local_gcs_dir)
         if settings.local_seed:
             with open(settings.local_seed) as f:
                 wh.run_script(f.read(), settings.gcp_project or "local")
-    else:
-        from .bq import BigQueryWarehouse
-
-        wh = BigQueryWarehouse(settings.gcp_project)
-    return Catalog(settings, MetaStore(settings.meta_db), wh)
+        _shared["local"] = wh
+    return _shared["local"]
 
 
-@lru_cache
-def get_explorer() -> Explorer:
-    catalog = get_catalog()
-    return Explorer(catalog.store, catalog.wh)
+def _warehouse(settings: Settings, user: User) -> Any:
+    if settings.warehouse == "local":
+        return _local_warehouse(settings)
+    from .bq import BigQueryWarehouse
+
+    if not settings.multi_user:
+        return BigQueryWarehouse(settings.gcp_project)
+    from google.cloud import bigquery
+
+    encrypted = get_system().refresh_token(user.id)
+    if not encrypted:
+        raise HTTPException(401, "Sign in again so Wayfinder can use your Google access")
+    creds = user_credentials(settings, Cipher(settings.secret_key).decrypt(encrypted))
+    if "system" not in _shared:
+        # Wayfinder's own service account: creates each user's working datasets.
+        _shared["system"] = bigquery.Client(project=settings.gcp_project or None)
+    return BigQueryWarehouse(settings.gcp_project, credentials=creds, owner_email=user.email,
+                             system=_shared["system"],
+                             writers=(settings.dataform_service_account,),
+                             labels={"wayfinder_user": f"u{user.id}"})
+
+
+def _build_workspace(user: User) -> Workspace:
+    base = effective_settings()
+    settings = dataclasses.replace(base, user_suffix=user.suffix) if base.multi_user else base
+    wh = _warehouse(settings, user)
+    store = MetaStore(settings.meta_db, user.schema if settings.multi_user else "")
+    catalog = Catalog(settings, store, wh)
+
+    def runner() -> Any:
+        if settings.warehouse == "local":
+            from .local import LocalDataformRunner
+
+            return LocalDataformRunner(catalog.wh)
+        return GoogleDataformRunner(settings.gcp_project or settings.projects[0],
+                                    settings.dataform_region, settings.dataform_repository,
+                                    settings.dataform_service_account,
+                                    workspace=f"wayfinder{user.suffix}")
+
+    return Workspace(catalog, Explorer(store, wh), Transformer(catalog, runner))
+
+
+def get_workspace(user: User = Depends(current_user)) -> Workspace:
+    with _workspace_lock:
+        ws = _workspaces.get(user.id)
+        if ws is None:
+            ws = _workspaces[user.id] = _build_workspace(user)
+        return ws
+
+
+def get_catalog(ws: Workspace = Depends(get_workspace)) -> Catalog:
+    return ws.catalog
+
+
+def get_explorer(ws: Workspace = Depends(get_workspace)) -> Explorer:
+    return ws.explorer
+
+
+def get_transformer(ws: Workspace = Depends(get_workspace)) -> Transformer:
+    return ws.transformer
 
 
 class RegisterTable(BaseModel):
@@ -93,9 +210,183 @@ def _run_profile(catalog: Catalog, table_id: str) -> None:
         log.exception("Profiling failed for %s", table_id)
 
 
+@app.exception_handler(Exception)
+def unhandled(_request: Any, exc: Exception) -> JSONResponse:
+    # A revoked or expired Google sign-in shows up when a client refreshes its token.
+    if type(exc).__name__ == "RefreshError":
+        return JSONResponse(status_code=401, content={
+            "detail": "Your Google sign-in has expired. Sign in again."})
+    log.exception("Unhandled error")
+    return JSONResponse(status_code=500, content={"detail": "Internal error"})
+
+
 @app.get("/api/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "version": __version__, "warehouse": get_settings().warehouse}
+    s = get_settings()
+    return {"status": "ok", "version": __version__, "warehouse": s.warehouse, "auth": s.auth}
+
+
+# Sign-in
+
+def _secure(request: Request) -> bool:
+    return (get_settings().public_url or str(request.base_url)).startswith("https://")
+
+
+@app.get("/api/me")
+def me(request: Request) -> dict[str, Any]:
+    settings = get_settings()
+    try:
+        user = current_user(request)
+    except HTTPException:
+        user = None
+    return {"auth": settings.auth, "warehouse": settings.warehouse,
+            "user": user.public() if user else None}
+
+
+@app.get("/api/auth/login")
+def login(request: Request, consent: bool = False) -> RedirectResponse:
+    settings = effective_settings()
+    if not settings.multi_user:
+        return RedirectResponse("/")
+    try:
+        check_configured(settings)
+    except AuthError as exc:
+        raise HTTPException(500, str(exc)) from exc
+    state = secrets.token_urlsafe(24)
+    resp = RedirectResponse(login_url(settings, redirect_uri(settings, str(request.base_url)),
+                                      state, consent))
+    resp.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax",
+                    secure=_secure(request))
+    return resp
+
+
+def _auth_error(message: str) -> RedirectResponse:
+    from urllib.parse import quote
+
+    resp = RedirectResponse(f"/?auth_error={quote(message)}")
+    resp.delete_cookie(STATE_COOKIE)
+    return resp
+
+
+@app.get("/api/auth/callback")
+def auth_callback(request: Request, code: str = "", state: str = "",
+                  error: str = "") -> RedirectResponse:
+    settings = effective_settings()
+    if error:
+        return _auth_error(f"Google sign-in was cancelled ({error})")
+    expected = request.cookies.get(STATE_COOKIE)
+    if not code or not expected or not secrets.compare_digest(state, expected):
+        return _auth_error("Sign-in expired. Try again.")
+    try:
+        tokens = exchange_code(settings, code, redirect_uri(settings, str(request.base_url)))
+        claims = verify_id_token(settings, tokens["id_token"])
+        email = check_allowed(settings, {**claims, "scope": tokens.get("scope", "")})
+    except (AuthError, ValueError, KeyError) as exc:
+        log.warning("Sign-in refused: %s", exc)
+        return _auth_error(str(exc))
+    system = get_system()
+    refresh = tokens.get("refresh_token", "")
+    existing = system.find_user(email)
+    if not refresh and not (existing and system.refresh_token(existing.id)):
+        # Google only returns a refresh token on the consent screen.
+        return RedirectResponse("/api/auth/login?consent=true")
+    user = system.sign_in(email, claims.get("name", ""), claims.get("picture", ""),
+                          Cipher(settings.secret_key).encrypt(refresh) if refresh else "",
+                          settings.admin_emails)
+    if user.disabled:
+        return _auth_error("Your Wayfinder account is disabled. Ask an administrator.")
+    with _workspace_lock:
+        _workspaces.pop(user.id, None)  # pick up a new refresh token
+    resp = RedirectResponse("/")
+    resp.delete_cookie(STATE_COOKIE)
+    resp.set_cookie(SESSION_COOKIE, system.create_session(user.id), max_age=30 * 86400,
+                    httponly=True, samesite="lax", secure=_secure(request))
+    return resp
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request) -> JSONResponse:
+    token = request.cookies.get(SESSION_COOKIE)
+    if token and get_settings().multi_user:
+        get_system().end_session(token)
+    resp = JSONResponse({"status": "signed out"})
+    resp.delete_cookie(SESSION_COOKIE)
+    return resp
+
+
+# Administration
+
+class SettingsIn(BaseModel):
+    values: dict[str, str | None]
+
+
+class UserPatch(BaseModel):
+    role: Literal["admin", "user"] | None = None
+    disabled: bool | None = None
+
+
+@app.get("/api/admin/settings")
+def admin_settings(_admin: User = Depends(admin_user)) -> dict[str, Any]:
+    env = get_settings()
+    saved = get_system().get_settings()
+    effective = effective_settings()
+
+    def show(settings: Settings, key: str) -> str:
+        value = getattr(settings, key)
+        return ", ".join(value) if isinstance(value, list) else str(value)
+
+    return {
+        "settings": [{"key": k, "label": label, "value": show(effective, k),
+                      "default": show(env, k), "saved": k in saved}
+                     for k, label in ADMIN_SETTINGS.items()],
+        "info": {"auth": env.auth, "warehouse": env.warehouse,
+                 "database": "Postgres" if is_postgres(env.meta_db) else "SQLite",
+                 "public_url": env.public_url,
+                 "admin_emails": env.admin_emails},
+    }
+
+
+@app.put("/api/admin/settings")
+def save_admin_settings(body: SettingsIn, admin: User = Depends(admin_user)) -> dict[str, Any]:
+    unknown = set(body.values) - set(ADMIN_SETTINGS)
+    if unknown:
+        raise HTTPException(400, f"Unknown settings: {', '.join(sorted(unknown))}")
+    values = {k: (v.strip() if isinstance(v, str) else None) for k, v in body.values.items()}
+    if values.get("sample_rows") not in (None, ""):
+        try:
+            if int(values["sample_rows"] or 0) < 1:
+                raise ValueError
+        except ValueError as exc:
+            raise HTTPException(400, "Rows sampled must be a whole number above 0") from exc
+    get_system().save_settings({k: (v if v != "" or k in ("source_projects", "allowed_domains",
+                                                          "biglake_connection") else None)
+                                for k, v in values.items()}, admin.email)
+    reset_workspaces()
+    return admin_settings(admin)
+
+
+@app.get("/api/admin/users")
+def admin_users(_admin: User = Depends(admin_user)) -> list[dict[str, Any]]:
+    return get_system().list_users()
+
+
+@app.patch("/api/admin/users/{user_id}")
+def admin_update_user(user_id: int, body: UserPatch,
+                      admin: User = Depends(admin_user)) -> list[dict[str, Any]]:
+    system = get_system()
+    target = system.get_user(user_id)
+    if not target:
+        raise HTTPException(404, "User not found")
+    removes_admin = target.is_admin and not target.disabled and (
+        body.role == "user" or body.disabled is True)
+    if removes_admin and system.count_admins() <= 1:
+        raise HTTPException(400, "Wayfinder needs at least one administrator")
+    if user_id == admin.id and body.disabled:
+        raise HTTPException(400, "You cannot disable your own account")
+    system.update_user(user_id, role=body.role, disabled=body.disabled)
+    with _workspace_lock:
+        _workspaces.pop(user_id, None)
+    return system.list_users()
 
 
 @app.get("/api/sources")
@@ -321,23 +612,6 @@ def delete_chart(chart_id: int, catalog: Catalog = Depends(get_catalog)) -> dict
 
 
 # Transform
-
-@lru_cache
-def get_transformer() -> Transformer:
-    catalog = get_catalog()
-    settings = catalog.settings
-
-    def runner() -> Any:
-        if settings.warehouse == "local":
-            from .local import LocalDataformRunner
-
-            return LocalDataformRunner(catalog.wh)
-        return GoogleDataformRunner(settings.gcp_project or settings.projects[0],
-                                    settings.dataform_region, settings.dataform_repository,
-                                    settings.dataform_service_account)
-
-    return Transformer(catalog, runner)
-
 
 class StepIn(BaseModel):
     kind: str
@@ -616,3 +890,24 @@ def delete_page(page_id: int, catalog: Catalog = Depends(get_catalog)) -> dict[s
         raise HTTPException(404, "Page not found")
     catalog.store.delete_page(page_id)
     return {"status": "deleted"}
+
+
+# Built front end (the Cloud Run container serves it from the backend).
+
+def _mount_frontend() -> None:
+    static = get_settings().static_dir
+    if not static or not Path(static, "index.html").exists():
+        return
+    root = Path(static).resolve()
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def frontend(path: str) -> FileResponse:
+        if path.startswith("api/"):
+            raise HTTPException(404, "Not found")
+        file = (root / path).resolve()
+        if path and file.is_file() and root in file.parents:
+            return FileResponse(file)
+        return FileResponse(root / "index.html")
+
+
+_mount_frontend()

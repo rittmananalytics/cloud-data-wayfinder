@@ -27,9 +27,11 @@ class Settings:
     sample_rows: int = field(
         default_factory=lambda: int(os.getenv("WAYFINDER_SAMPLE_ROWS", "1000000"))
     )
-    # SQLite file holding catalog metadata.
+    # Where Wayfinder keeps its metadata: a SQLite file, or a Postgres URL
+    # (postgresql://user:password@host/db, or ...@/db?host=/cloudsql/<instance> on Cloud Run).
     meta_db: str = field(
-        default_factory=lambda: os.getenv("WAYFINDER_META_DB", "wayfinder.db")
+        default_factory=lambda: os.getenv("WAYFINDER_DATABASE_URL")
+        or os.getenv("WAYFINDER_META_DB", "wayfinder.db")
     )
     # Optional BigQuery connection used for BigLake tables (for example Iceberg),
     # in the form project.location.connection_id.
@@ -65,6 +67,41 @@ class Settings:
     local_gcs_dir: str = field(default_factory=lambda: os.getenv("WAYFINDER_LOCAL_GCS_DIR", ""))
     local_seed: str = field(default_factory=lambda: os.getenv("WAYFINDER_LOCAL_SEED", ""))
 
+    # Sign-in: "none" (one local user, the default) or "google" (each user signs in
+    # with Google and Wayfinder reads data with that user's own access).
+    auth: str = field(default_factory=lambda: os.getenv("WAYFINDER_AUTH", "none"))
+    google_client_id: str = field(default_factory=lambda: os.getenv("WAYFINDER_GOOGLE_CLIENT_ID", ""))
+    google_client_secret: str = field(
+        default_factory=lambda: os.getenv("WAYFINDER_GOOGLE_CLIENT_SECRET", ""))
+    # Encrypts stored Google refresh tokens. Any long random string; keep it secret.
+    secret_key: str = field(default_factory=lambda: os.getenv("WAYFINDER_SECRET_KEY", ""))
+    # Address users reach Wayfinder at, e.g. https://wayfinder-abc-nw.a.run.app.
+    # The Google sign-in redirect is <public_url>/api/auth/callback.
+    public_url: str = field(default_factory=lambda: os.getenv("WAYFINDER_PUBLIC_URL", ""))
+    # Email addresses that are always administrators. If empty, the first user
+    # to sign in becomes the administrator.
+    admin_emails: list[str] = field(
+        default_factory=lambda: [e.lower() for e in _list(os.getenv("WAYFINDER_ADMIN_EMAILS"))])
+    # Email domains allowed to sign in, e.g. example.com. Empty allows any Google account.
+    allowed_domains: list[str] = field(
+        default_factory=lambda: [d.lower() for d in _list(os.getenv("WAYFINDER_ALLOWED_DOMAINS"))])
+    # Built front end to serve from the backend (the Cloud Run container sets this).
+    static_dir: str = field(default_factory=lambda: os.getenv("WAYFINDER_STATIC_DIR", ""))
+    # Added to working and output dataset names so each user has their own, e.g. "_u3".
+    user_suffix: str = ""
+
+    @property
+    def multi_user(self) -> bool:
+        return self.auth == "google"
+
+    @property
+    def work_prefix(self) -> str:
+        return self.work_dataset_prefix + self.user_suffix
+
+    @property
+    def output_prefix(self) -> str:
+        return self.output_dataset_prefix + self.user_suffix
+
     @property
     def projects(self) -> list[str]:
         return self.source_projects or ([self.gcp_project] if self.gcp_project else [])
@@ -72,3 +109,41 @@ class Settings:
 
 def get_settings() -> Settings:
     return Settings()
+
+
+# Settings an administrator can change on the Admin page. Values set there
+# replace the environment variables.
+ADMIN_SETTINGS: dict[str, str] = {
+    "gcp_project": "GCP project that runs and pays for queries",
+    "source_projects": "Projects listed under Sources (comma-separated). Empty lists every project the user can see",
+    "work_dataset_prefix": "Prefix for working datasets (samples and file tables)",
+    "output_dataset_prefix": "Prefix for Transform output datasets",
+    "sample_rows": "Rows sampled from each source table",
+    "biglake_connection": "BigLake connection for Iceberg files (project.location.connection)",
+    "dataform_region": "Dataform region",
+    "dataform_repository": "Dataform repository",
+    "dataform_service_account": "Service account Dataform runs as",
+    "allowed_domains": "Email domains allowed to sign in (comma-separated). Empty allows any Google account",
+}
+LIST_SETTINGS = {"source_projects", "allowed_domains"}
+
+
+def apply_overrides(settings: Settings, values: dict[str, str]) -> Settings:
+    """Settings with the administrator's saved values applied."""
+    import dataclasses
+
+    changes: dict[str, object] = {}
+    for key, value in values.items():
+        if key not in ADMIN_SETTINGS:
+            continue
+        if key in LIST_SETTINGS:
+            items = _list(value)
+            changes[key] = [i.lower() for i in items] if key == "allowed_domains" else items
+        elif key == "sample_rows":
+            try:
+                changes[key] = max(1, int(value))
+            except ValueError:
+                continue
+        else:
+            changes[key] = value.strip()
+    return dataclasses.replace(settings, **changes)

@@ -1,4 +1,4 @@
-"""Catalog metadata store (SQLite).
+"""Catalog metadata store (SQLite or Postgres).
 
 Holds registered datasets, their attribute profiles, tags and view counts.
 The data itself stays in BigQuery and GCS.
@@ -7,12 +7,11 @@ The data itself stays in BigQuery and GCS.
 from __future__ import annotations
 
 import json
-import sqlite3
-import threading
 from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Any
 
+from .db import Database
 from .profiling import AttributeProfile
 
 SCHEMA = """
@@ -126,19 +125,17 @@ def _json_default(value: Any) -> Any:
 
 
 class MetaStore:
-    def __init__(self, path: str) -> None:
-        self._conn = sqlite3.connect(path, check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
-        self._lock = threading.Lock()
-        with self._lock:
-            self._conn.executescript(SCHEMA)
+    """One user's catalog, projects and Transform scripts.
 
-    def _exec(self, sql: str, params: tuple | dict = ()) -> list[sqlite3.Row]:
-        with self._lock:
-            cur = self._conn.execute(sql, params)
-            rows = cur.fetchall()
-            self._conn.commit()
-            return rows
+    ``path`` is a SQLite file or a Postgres URL. ``schema`` keeps each user's
+    metadata apart (a Postgres schema, or a separate SQLite file)."""
+
+    def __init__(self, path: str | Database, schema: str = "") -> None:
+        self.db = path if isinstance(path, Database) else Database(path, schema)
+        self.db.script(SCHEMA)
+
+    def _exec(self, sql: str, params: tuple | dict = ()) -> list[dict[str, Any]]:
+        return self.db.execute(sql, params)
 
     # Datasets
 
@@ -240,12 +237,9 @@ class MetaStore:
     # Explore: saved scratchpad charts (shown on Discover pages in a later step)
 
     def save_chart(self, dataset_id: str, title: str, config: dict[str, Any]) -> int:
-        with self._lock:
-            cur = self._conn.execute(
-                "INSERT INTO saved_charts (dataset_id, title, config, created_at) VALUES (?, ?, ?, ?)",
-                (dataset_id, title, json.dumps(config), _now()))
-            self._conn.commit()
-            return int(cur.lastrowid)
+        return self.db.insert(
+            "INSERT INTO saved_charts (dataset_id, title, config, created_at) VALUES (?, ?, ?, ?)",
+            (dataset_id, title, json.dumps(config), _now()))
 
     def list_charts(self, dataset_id: str) -> list[dict[str, Any]]:
         rows = self._exec("SELECT * FROM saved_charts WHERE dataset_id = ? ORDER BY id", (dataset_id,))
@@ -284,11 +278,8 @@ class MetaStore:
         fields.setdefault("created_at", _now())
         cols = ", ".join(fields)
         marks = ", ".join("?" for _ in fields)
-        with self._lock:
-            cur = self._conn.execute(f"INSERT INTO transform_runs ({cols}) VALUES ({marks})",
-                                     tuple(fields.values()))
-            self._conn.commit()
-            return int(cur.lastrowid)
+        return self.db.insert(f"INSERT INTO transform_runs ({cols}) VALUES ({marks})",
+                              tuple(fields.values()))
 
     def update_run(self, run_id: int, **fields: Any) -> None:
         sets = ", ".join(f"{k} = ?" for k in fields)
@@ -306,12 +297,9 @@ class MetaStore:
     # Discover: projects and pages
 
     def create_project(self, name: str, description: str = "") -> int:
-        with self._lock:
-            cur = self._conn.execute(
-                "INSERT INTO projects (name, description, created_at, updated_at) VALUES (?, ?, ?, ?)",
-                (name, description, _now(), _now()))
-            self._conn.commit()
-            return int(cur.lastrowid)
+        return self.db.insert(
+            "INSERT INTO projects (name, description, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            (name, description, _now(), _now()))
 
     def touch_project(self, project_id: int) -> None:
         self._exec("UPDATE projects SET updated_at = ? WHERE id = ?", (_now(), project_id))
@@ -355,7 +343,8 @@ class MetaStore:
 
     def add_project_dataset(self, project_id: int, dataset_id: str) -> None:
         pos = self._exec("SELECT COUNT(*) AS n FROM project_datasets WHERE project_id = ?", (project_id,))[0]["n"]
-        self._exec("INSERT OR IGNORE INTO project_datasets (project_id, dataset_id, position) VALUES (?, ?, ?)",
+        self._exec("INSERT INTO project_datasets (project_id, dataset_id, position) VALUES (?, ?, ?) "
+                   "ON CONFLICT DO NOTHING",
                    (project_id, dataset_id, pos))
         self.touch_project(project_id)
 
@@ -371,7 +360,7 @@ class MetaStore:
         return [dict(r) for r in rows]
 
     @staticmethod
-    def _page(row: sqlite3.Row) -> dict[str, Any]:
+    def _page(row: dict[str, Any]) -> dict[str, Any]:
         d = dict(row)
         d["components"] = json.loads(d["components"] or "[]")
         return d
@@ -388,13 +377,10 @@ class MetaStore:
                     components: list[dict[str, Any]] | None = None) -> int:
         pos = self._exec("SELECT COALESCE(MAX(position) + 1, 0) AS n FROM pages WHERE project_id = ?",
                          (project_id,))[0]["n"]
-        with self._lock:
-            cur = self._conn.execute(
-                "INSERT INTO pages (project_id, title, position, columns, components, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (project_id, title, pos, columns, json.dumps(components or []), _now(), _now()))
-            self._conn.commit()
-            page_id = int(cur.lastrowid)
+        page_id = self.db.insert(
+            "INSERT INTO pages (project_id, title, position, columns, components, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (project_id, title, pos, columns, json.dumps(components or []), _now(), _now()))
         self.touch_project(project_id)
         return page_id
 

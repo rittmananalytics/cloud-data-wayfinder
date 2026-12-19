@@ -72,7 +72,8 @@ def workflow_settings(project: str, location: str, schema: str) -> str:
 
 
 class GoogleDataformRunner:
-    def __init__(self, project: str, region: str, repository: str, service_account: str) -> None:
+    def __init__(self, project: str, region: str, repository: str, service_account: str,
+                 workspace: str = WORKSPACE) -> None:
         if not service_account:
             raise DataformError(
                 "Set WAYFINDER_DATAFORM_SERVICE_ACCOUNT to the service account Dataform runs as")
@@ -85,12 +86,14 @@ class GoogleDataformRunner:
         self.repo = self.client.repository_path(project, region, repository)
         self.region = region
         self.repository = repository
+        # One workspace per user, so two users' runs do not overwrite each other's files.
+        self.workspace = workspace
         self._ready = False
 
     def _ensure(self) -> str:
         from google.api_core import exceptions
 
-        ws = self.client.workspace_path(self.project, self.region, self.repository, WORKSPACE)
+        ws = self.client.workspace_path(self.project, self.region, self.repository, self.workspace)
         if self._ready:
             return ws
         try:
@@ -112,7 +115,7 @@ class GoogleDataformRunner:
         except exceptions.NotFound:
             log.info("Creating Dataform workspace %s", ws)
             _step("create workspace", lambda: self.client.create_workspace(
-                parent=self.repo, workspace=self.df.Workspace(), workspace_id=WORKSPACE),
+                parent=self.repo, workspace=self.df.Workspace(), workspace_id=self.workspace),
                 retry_not_found=True)
             _step("wait for workspace", lambda: self.client.get_workspace(name=ws),
                   retry_not_found=True)
