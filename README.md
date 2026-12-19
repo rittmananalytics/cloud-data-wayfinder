@@ -19,6 +19,10 @@ Wayfinder creates one working dataset per BigQuery location, named `wayfinder_wo
 
 Screen mockups are in [docs/ui-feature-reference.md](docs/ui-feature-reference.md#screen-mockups).
 
+## Explore
+
+Open a data set from the Catalog and choose Explore. Each attribute shows as a tile with a chart that suits its type. Click a value or a bar to refine; every tile updates. Click a tile name for statistics, a box plot and the value list. The relationship button sorts the other attributes by how much they tell you about the chosen one. Add up to four attributes to the scratchpad to build a chart, then save it. Explore queries run on the sample table made during profiling.
+
 ## Requirements
 
 - Python 3.11 or later. On a Mac the built-in `python3` is 3.9, so install a newer one with `brew install python@3.12`.

@@ -23,7 +23,49 @@ export interface Attribute {
   top_values: TopValue[];
   histogram: Bucket[];
   semantic_type: string | null;
+  anomalies?: number | null;
   information_potential: number;
+  // Added by Explore
+  terms?: TopValue[];
+  points?: { x: number; y: number; count: number }[];
+  paired_with?: string;
+}
+
+export interface Refinement {
+  attribute: string;
+  op: "in" | "range" | "null" | "not_null";
+  values?: (string | number | boolean)[];
+  lo?: number | null;
+  hi?: number | null;
+  inclusive?: boolean;
+}
+
+export interface ExploreResult {
+  total: number;
+  count: number;
+  num_rows: number | null;
+  attributes: Attribute[];
+  prefs: Record<string, { favourite: boolean; hidden: boolean }>;
+}
+
+export interface ChartSpec {
+  type: string;
+  dimensions: { attribute: string; grain?: string | null }[];
+  measures: { agg: string; attribute?: string | null }[];
+}
+
+export interface ChartResult {
+  columns: string[];
+  rows: unknown[][];
+  sql: string;
+}
+
+export interface SavedChart {
+  id: number;
+  dataset_id: string;
+  title: string;
+  config: Record<string, unknown>;
+  created_at: string;
 }
 
 export interface Dataset {
@@ -92,6 +134,24 @@ export const api = {
     call<{ registered: string[] }>(`/sources/scan`, { method: "POST", body: JSON.stringify({ dataset }) }),
   registerTable: (table_id: string) =>
     call<Dataset>(`/datasets/table`, { method: "POST", body: JSON.stringify({ table_id }) }),
+  explore: (id: string, refinements: Refinement[]) =>
+    call<ExploreResult>(`/datasets/${enc(id)}/explore`, { method: "POST", body: JSON.stringify({ refinements }) }),
+  relationships: (id: string, target: string, refinements: Refinement[]) =>
+    call<Record<string, number>>(`/datasets/${enc(id)}/relationships`, {
+      method: "POST",
+      body: JSON.stringify({ target, refinements }),
+    }),
+  chart: (id: string, spec: ChartSpec, refinements: Refinement[]) =>
+    call<ChartResult>(`/datasets/${enc(id)}/chart`, { method: "POST", body: JSON.stringify({ ...spec, refinements }) }),
+  setPref: (id: string, name: string, pref: { favourite?: boolean; hidden?: boolean }) =>
+    call<ExploreResult["prefs"]>(`/datasets/${enc(id)}/attributes/${enc(name)}/prefs`, {
+      method: "PUT",
+      body: JSON.stringify(pref),
+    }),
+  charts: (id: string) => call<SavedChart[]>(`/datasets/${enc(id)}/charts`),
+  saveChart: (id: string, title: string, config: Record<string, unknown>) =>
+    call<{ id: number }>(`/datasets/${enc(id)}/charts`, { method: "POST", body: JSON.stringify({ title, config }) }),
+  deleteChart: (chartId: number) => call(`/charts/${chartId}`, { method: "DELETE" }),
   registerFiles: (body: { uri: string; format: string; name: string; location: string; description?: string }) =>
     call<Dataset>(`/datasets/files`, { method: "POST", body: JSON.stringify(body) }),
 };
