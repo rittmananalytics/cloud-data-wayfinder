@@ -32,7 +32,7 @@ export default defineConfig({
       stderr: "pipe",
     },
     {
-      command: `npm --prefix ../frontend run dev -- --port ${webPort} --strictPort`,
+      command: `npm --prefix ../frontend run dev -- --port ${webPort} --strictPort --bypass-lock`,
       url: `http://localhost:${webPort}`,
       env: { WAYFINDER_API: `http://localhost:${apiPort}` },
       timeout: 120_000,
