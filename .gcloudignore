@@ -1,0 +1,2 @@
+# Files left out when the installer uploads the source to Cloud Build.
+#!include:.dockerignore

@@ -101,7 +101,30 @@ npm run dev
 
 Open http://localhost:5173, choose **+ Data set**, and register a BigQuery dataset, table or GCS path.
 
+## Users and sign-in
+
+By default Wayfinder has one local user, who is the administrator. Set `WAYFINDER_AUTH=google` to let people sign in with their Google accounts:
+
+- Wayfinder reads BigQuery and Cloud Storage with each user's own Google access, so each user sees only the projects, datasets and buckets that GCP IAM already lets them read.
+- Each user has their own catalog, projects and Transform scripts, and their own working and output datasets (`wayfinder_work_u<id>_<location>`), which Wayfinder's service account creates and makes writable by that user and by Dataform.
+- Users named in `WAYFINDER_ADMIN_EMAILS` are administrators. If none are named, the first user to sign in is. Administrators open **Administration** (gear icon) to change the Google Cloud settings below and manage users.
+- `WAYFINDER_ALLOWED_DOMAINS` limits sign-in to your email domains.
+- Every query job carries the label `wayfinder_user=u<id>`, so BigQuery billing can be split by user.
+- Dataform still runs "Create data set" as its own service account. Wayfinder first checks the user can read the source.
+
+Users need BigQuery Job User on the query project and read access to the data they use.
+
+## Install on Cloud Run
+
+`deploy/install.sh` installs Wayfinder in your own Google Cloud project: Cloud Run, Cloud SQL for PostgreSQL, Secret Manager, two service accounts and the IAM bindings. See [docs/install.md](docs/install.md).
+
+```bash
+deploy/install.sh --project my-project --admin-email you@example.com --domain example.com --grant-domain example.com
+```
+
 ## Settings
+
+Administrators can change the Google Cloud settings on the Administration page. Saved values replace these environment variables.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -110,6 +133,14 @@ Open http://localhost:5173, choose **+ Data set**, and register a BigQuery datas
 | `WAYFINDER_SAMPLE_ROWS` | 1000000 | Rows sampled per dataset |
 | `WAYFINDER_WORK_DATASET_PREFIX` | `wayfinder_work` | Prefix for working datasets |
 | `WAYFINDER_META_DB` | `wayfinder.db` | SQLite metadata file |
+| `WAYFINDER_DATABASE_URL` | none | Postgres URL for the metadata, instead of SQLite. Needed on Cloud Run |
+| `WAYFINDER_AUTH` | `none` | `google` turns on Google sign-in |
+| `WAYFINDER_GOOGLE_CLIENT_ID`, `WAYFINDER_GOOGLE_CLIENT_SECRET` | none | OAuth web client for sign-in |
+| `WAYFINDER_SECRET_KEY` | none | Random string that encrypts stored Google refresh tokens |
+| `WAYFINDER_PUBLIC_URL` | request address | Address users reach Wayfinder at. Sign-in redirects to `<url>/api/auth/callback` |
+| `WAYFINDER_ADMIN_EMAILS` | none | Comma-separated administrators |
+| `WAYFINDER_ALLOWED_DOMAINS` | any | Comma-separated email domains that may sign in |
+| `WAYFINDER_STATIC_DIR` | none | Built front end for the backend to serve (set in the container) |
 | `WAYFINDER_BIGLAKE_CONNECTION` | none | `project.location.connection` for Iceberg and BigLake tables |
 | `WAYFINDER_DATAFORM_SERVICE_ACCOUNT` | none | Service account Dataform runs as. Needed for Create data set |
 | `WAYFINDER_DATAFORM_REGION` | `europe-west2` | Region of the Dataform repository |

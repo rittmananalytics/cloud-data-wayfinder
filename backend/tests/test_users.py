@@ -128,6 +128,7 @@ def test_single_user_mode_is_admin(tmp_path, monkeypatch):
     api.reset_workspaces()
     client = TestClient(api.app)
     assert client.get("/api/me").json()["user"]["role"] == "admin"
-    assert client.get("/api/admin/users").status_code == 200
+    assert client.get("/api/admin/users").json()[0]["email"] == "local"
+    assert client.patch("/api/admin/users/1", json={"role": "user"}).status_code == 400
     api.get_system.cache_clear()
     api.reset_workspaces()

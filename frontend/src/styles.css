@@ -511,3 +511,30 @@ td.picked { background: var(--highlight-soft); }
 .suggestion-card { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; }
 .suggestion-card > div { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .shape-editor .form-rows > label.check { flex-direction: row; align-items: center; gap: 6px; }
+
+/* Sign-in, user menu and administration */
+.signin { min-height: 100vh; display: grid; place-items: center; background: #1f2433; }
+.signin-card { background: #fff; border-radius: var(--radius); padding: 28px 32px; width: 380px; display: flex; flex-direction: column; gap: 12px; }
+.signin-brand { color: var(--ink); font-size: 20px; }
+.signin-button { text-align: center; text-decoration: none; padding: 9px 12px; }
+.page-error { padding: 24px; }
+.header-icons a { color: #c9cfdd; display: inline-flex; align-items: center; }
+.header-icons a:hover { color: #fff; }
+.user-menu { position: relative; display: inline-flex; }
+.avatar { width: 24px; height: 24px; border-radius: 50%; }
+.user-menu-panel { position: absolute; right: 0; top: 32px; z-index: 50; background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 18px rgba(0,0,0,0.15); min-width: 220px; padding: 6px 0; display: flex; flex-direction: column; }
+.user-menu-panel a, .user-menu-panel button { padding: 6px 14px; text-align: left; color: var(--ink); text-decoration: none; font-size: 13px; }
+.user-menu-panel a:hover, .user-menu-panel button:hover { background: var(--primary-soft); color: var(--primary); }
+.user-menu-who { display: flex; flex-direction: column; gap: 2px; padding: 6px 14px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; font-size: 12px; }
+.admin { padding: 20px 28px; max-width: 980px; }
+.admin h2 { margin-bottom: 12px; }
+.admin-section { margin-top: 22px; }
+.admin-section h3 { font-size: 16px; margin-bottom: 4px; }
+.admin-info { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font-size: 13px; margin: 0; }
+.admin-info dt { color: var(--muted); }
+.admin-info dd { margin: 0; }
+.admin-form { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.admin-row { display: grid; grid-template-columns: 320px 1fr 90px; gap: 10px; align-items: center; font-size: 13px; }
+.small-link { font-size: 12px; }
+.notice { color: var(--ink-2); background: var(--primary-soft); padding: 6px 10px; border-radius: 4px; }
+.admin-users { margin-top: 8px; }

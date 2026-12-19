@@ -249,11 +249,48 @@ export class ApiError extends Error {
   }
 }
 
+export interface User {
+  id: number;
+  email: string;
+  name: string;
+  picture: string;
+  role: "admin" | "user";
+  disabled: boolean;
+}
+
+export interface Me {
+  auth: "none" | "google";
+  warehouse: string;
+  user: User | null;
+}
+
+export interface AdminSetting {
+  key: string;
+  label: string;
+  value: string;
+  default: string;
+  saved: boolean;
+}
+
+export interface AdminSettings {
+  settings: AdminSetting[];
+  info: { auth: string; warehouse: string; database: string; public_url: string; admin_emails: string[] };
+}
+
+export interface AdminUser extends User {
+  created_at: string;
+  last_login: string;
+}
+
+/** Fired when the API says the user is no longer signed in. */
+export const SIGNED_OUT_EVENT = "wayfinder:signed-out";
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
     headers: { "Content-Type": "application/json" },
     ...init,
   });
+  if (res.status === 401) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     const d = body.detail;
@@ -322,6 +359,14 @@ export const api = {
       body: JSON.stringify({ steps, attribute }),
     }),
   health: () => call<{ status: string; version: string; warehouse: string }>("/health"),
+  me: () => call<Me>("/me"),
+  logout: () => call<{ status: string }>("/auth/logout", { method: "POST" }),
+  adminSettings: () => call<AdminSettings>("/admin/settings"),
+  saveAdminSettings: (values: Record<string, string | null>) =>
+    call<AdminSettings>("/admin/settings", { method: "PUT", body: JSON.stringify({ values }) }),
+  adminUsers: () => call<AdminUser[]>("/admin/users"),
+  updateUser: (id: number, patch: { role?: "admin" | "user"; disabled?: boolean }) =>
+    call<AdminUser[]>(`/admin/users/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   commitScript: (id: string, steps: TransformStep[]) =>
     call<TransformScript>(`/datasets/${enc(id)}/transform/commit`, { method: "POST", body: JSON.stringify({ steps }) }),
   createFromScript: (id: string, steps: TransformStep[], name: string, description: string) =>

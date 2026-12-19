@@ -78,6 +78,16 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 
 The errors table that Create data set writes for validation rules is checked by the backend tests (`test_local.py`).
 
+## Administration
+
+| ID | Criterion | Test file |
+|---|---|---|
+| ADM-01 | The user menu names the administrator and opens Administration | `07-admin.spec.ts` |
+| ADM-02 | A saved setting replaces the default until it is reset | `07-admin.spec.ts` |
+
+Google sign-in, roles, allowed domains and per-user isolation are tested in the backend
+(`backend/tests/test_users.py`), with Google's sign-in calls faked.
+
 ## Permissions (BigQuery mode only)
 
 | ID | Criterion | Test file |

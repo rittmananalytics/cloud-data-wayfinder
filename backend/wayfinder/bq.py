@@ -5,11 +5,14 @@ Kept small so tests can replace it with a fake.
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from .profiling import Column
+
+log = logging.getLogger("wayfinder.bq")
 
 
 @dataclass
@@ -159,6 +162,13 @@ class BigQueryWarehouse:
         have = {(e.role, e.entity_id) for e in entries}
         missing = [m for m in (self.owner_email, *self.writers) if ("WRITER", m) not in have]
         if missing:
+            from google.api_core.exceptions import Forbidden
+
             entries += [self._bq.AccessEntry("WRITER", "userByEmail", m) for m in missing]
             ds.access_entries = entries
-            self.system.update_dataset(ds, ["access_entries"])
+            try:
+                self.system.update_dataset(ds, ["access_entries"])
+            except Forbidden as exc:
+                # A dataset made before this install (not owned by Wayfinder's service
+                # account). Carry on: the user may already have access to it.
+                log.warning("Could not grant %s write access to %s: %s", missing, dataset_id, exc)

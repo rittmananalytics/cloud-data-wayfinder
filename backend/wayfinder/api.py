@@ -74,7 +74,7 @@ def reset_workspaces() -> None:
     with _workspace_lock:
         _settings_cache.clear()
         _workspaces.clear()
-        _shared.clear()
+        _shared.pop("system", None)  # the local DuckDB warehouse holds data: keep it
 
 
 def current_user(request: Request) -> User:
@@ -367,12 +367,16 @@ def save_admin_settings(body: SettingsIn, admin: User = Depends(admin_user)) -> 
 
 @app.get("/api/admin/users")
 def admin_users(_admin: User = Depends(admin_user)) -> list[dict[str, Any]]:
+    if not get_settings().multi_user:
+        return [{**LOCAL_USER.public(), "created_at": "", "last_login": ""}]
     return get_system().list_users()
 
 
 @app.patch("/api/admin/users/{user_id}")
 def admin_update_user(user_id: int, body: UserPatch,
                       admin: User = Depends(admin_user)) -> list[dict[str, Any]]:
+    if not get_settings().multi_user:
+        raise HTTPException(400, "Sign-in is off, so there is only the local user")
     system = get_system()
     target = system.get_user(user_id)
     if not target:
