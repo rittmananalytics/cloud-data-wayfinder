@@ -71,7 +71,7 @@ test.describe.serial("Transform", () => {
     consoleErrors.length = 0;
   });
 
-  test("TRN-05 the find and replace editor changes text values", async ({ page }) => {
+  test("TRN-05 the find and replace editor changes text values", async ({ page, api }) => {
     await open(page, url);
     await openMenu(page, "rider_note");
     await menuItem(page, "Find and replace…").click();
@@ -80,7 +80,19 @@ test.describe.serial("Transform", () => {
     await editor.getByLabel("Replace with").fill("Chauffeur");
     await editor.getByRole("button", { name: "Add to script" }).click();
     await expect(steps(page)).toHaveCount(2);
-    await expect.poll(async () => (await columnCells(page, "rider_note")).join("|")).toContain("Chauffeur was friendly");
+    // The grid shows only the first 100 sample rows, and BigQuery may return
+    // rows without a note first, so check every value through the API.
+    const id = encodeURIComponent(londonId);
+    const script = await (await api.get(`/api/datasets/${id}/transform`)).json();
+    const res = await api.post(`/api/datasets/${id}/transform/values`, {
+      data: { steps: script.steps, attribute: "rider_note" },
+    });
+    expect(res.ok()).toBeTruthy();
+    const values = new Map<string, number>(
+      (await res.json()).map((v: { value: string; count: number }) => [v.value, v.count]),
+    );
+    expect(values.get("Chauffeur was friendly and quick")).toBe(80);
+    expect(values.has("Driver was friendly and quick")).toBe(false);
   });
 
   test("TRN-06 refining on a grid value then Delete records removes those records", async ({ page }) => {
