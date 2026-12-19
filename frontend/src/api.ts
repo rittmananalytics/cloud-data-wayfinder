@@ -193,8 +193,28 @@ export interface TransformPreview {
   rows: Record<string, unknown>[];
   total: number;
   labels: string[];
-  effect: { changed?: number; filled?: number; removed?: number } | null;
+  effect: { changed?: number; filled?: number; removed?: number; records_before?: number; records_after?: number } | null;
   sql: string;
+}
+
+/** A suggested step, made by rules on the sample (no LLM). */
+export interface TransformSuggestion {
+  id: string;
+  title: string;
+  detail: string;
+  // A ready step, or an editor to open for the attribute.
+  step: TransformStep | null;
+  editor: string;
+  attribute: string;
+}
+
+/** A field inside a record, JSON or JSON text attribute. */
+export interface TransformField {
+  path: string;
+  name: string;
+  type: string;
+  nested: boolean;
+  repeated: boolean;
 }
 
 export interface TransformRun {
@@ -291,6 +311,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ steps, attribute }),
     }),
+  scriptSuggestions: (id: string, steps: TransformStep[]) =>
+    call<TransformSuggestion[]>(`/datasets/${enc(id)}/transform/suggestions`, {
+      method: "POST",
+      body: JSON.stringify({ steps }),
+    }),
+  scriptFields: (id: string, steps: TransformStep[], attribute: string) =>
+    call<TransformField[]>(`/datasets/${enc(id)}/transform/fields`, {
+      method: "POST",
+      body: JSON.stringify({ steps, attribute }),
+    }),
+  health: () => call<{ status: string; version: string; warehouse: string }>("/health"),
   commitScript: (id: string, steps: TransformStep[]) =>
     call<TransformScript>(`/datasets/${enc(id)}/transform/commit`, { method: "POST", body: JSON.stringify({ steps }) }),
   createFromScript: (id: string, steps: TransformStep[], name: string, description: string) =>

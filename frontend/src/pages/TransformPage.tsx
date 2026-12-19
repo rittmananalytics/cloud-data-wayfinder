@@ -2,17 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   api, ApiError, DatasetDetail, Refinement, TransformColumn, TransformPreview, TransformRun, TransformStep,
+  TransformSuggestion,
 } from "../api";
 import Icon from "../components/Icon";
 import { formatNumber, formatValue, KIND_LABELS, percent, refinementLabel } from "../explore/format";
 import ColumnMenu from "../transform/ColumnMenu";
+import ShapeEditor, { SHAPE_KINDS, ShapeKind } from "../transform/ShapeEditor";
 import StepEditor, { EditorKind } from "../transform/StepEditor";
 
 const TYPE_BADGE: Record<string, string> = { string: "abc", number: "#", date: "date", boolean: "t/f", geo: "geo", list: "[ ]", other: "?" };
 const RUN_POLL_MS = 4000;
 
 interface EditorState {
-  kind: EditorKind;
+  kind: EditorKind | ShapeKind;
   attribute: string;
   // Index of the step being changed, when editing an existing step.
   index?: number;
@@ -34,12 +36,21 @@ function errorText(e: unknown): string {
 /** Attributes a step writes, for highlighting grid columns. */
 function touched(step: TransformStep | null | undefined): string[] {
   if (!step) return [];
-  if (step.kind === "filter") return [];
+  if (["filter", "validate", "dedupe", "aggregate"].includes(step.kind)) return [];
+  if (step.kind === "flatten") return ((step.params?.fields as { name: string }[]) ?? []).map((f) => f.name);
+  if (step.kind === "predict") {
+    const label = String(step.params?.label ?? "");
+    return [step.params?.mode === "fill" ? label : step.new_attribute || `predicted_${label}`];
+  }
   return [step.new_attribute || step.attribute || ""].filter(Boolean);
 }
 
 function effectText(step: TransformStep | undefined, effect: TransformPreview["effect"]): string {
   if (!step || !effect) return "";
+  const records = (n: number) => `${n.toLocaleString()} record${n === 1 ? "" : "s"}`;
+  if (effect.removed !== undefined && step.kind === "validate") return `${records(effect.removed)} fail the rule`;
+  if (effect.removed !== undefined && step.kind === "dedupe") return `${records(effect.removed)} removed as duplicates`;
+  if (effect.records_after !== undefined) return `${records(effect.records_before ?? 0)} became ${records(effect.records_after)}`;
   if (effect.removed !== undefined) return `${effect.removed.toLocaleString()} record${effect.removed === 1 ? "" : "s"} removed`;
   if (effect.filled !== undefined) return `${effect.filled.toLocaleString()} values filled`;
   if (effect.changed !== undefined) return `${effect.changed.toLocaleString()} value${effect.changed === 1 ? "" : "s"} changed`;
@@ -85,6 +96,10 @@ export default function TransformPage() {
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
   const [sqlxRun, setSqlxRun] = useState<TransformRun | null>(null);
+  const [bigquery, setBigquery] = useState(false);
+  const [suggestions, setSuggestions] = useState<TransformSuggestion[]>([]);
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+  const [showSuggestions, setShowSuggestions] = useState(true);
   const lastAdded = useRef<number | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -104,6 +119,24 @@ export default function TransformPage() {
     if (r.length) next.set("r", JSON.stringify(r)); else next.delete("r");
     setParams(next);
   }, [params, setParams]);
+
+  useEffect(() => {
+    api.health().then((h) => setBigquery(h.warehouse !== "local")).catch(() => setBigquery(false));
+  }, []);
+
+  // Suggested steps for the data after the saved script.
+  const stepsKey = JSON.stringify(steps);
+  useEffect(() => {
+    if (!loaded) return;
+    let live = true;
+    const t = window.setTimeout(() => {
+      api.scriptSuggestions(id, steps)
+        .then((s) => live && setSuggestions(s))
+        .catch(() => live && setSuggestions([]));
+    }, 400);
+    return () => { live = false; window.clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, stepsKey, loaded]);
 
   useEffect(() => {
     api.detail(id).then((d) => {
@@ -197,7 +230,7 @@ export default function TransformPage() {
     await apply([...steps, step], { added: true });
   }
 
-  function openEditor(kind: EditorKind, attribute: string, index?: number) {
+  function openEditor(kind: EditorKind | ShapeKind, attribute: string, index?: number) {
     setEditor({ kind, attribute, index });
     setPending(null);
     setPendingEffect("");
@@ -222,13 +255,14 @@ export default function TransformPage() {
 
   function editStep(i: number) {
     const s = steps[i];
-    const kinds: Record<string, EditorKind> = {
+    const kinds: Record<string, EditorKind | ShapeKind> = {
       custom: "custom", group: "group", bin: "bin", split: "split", replace: "replace",
-      rename: "rename", fill_null: "fill_null",
+      rename: "rename", fill_null: "fill_null", flatten: "flatten", unnest: "unnest", dedupe: "dedupe",
+      aggregate: "aggregate", validate: "validate", predict: "predict",
     };
     const kind = kinds[s.kind] ?? (s.kind === "convert" && s.params?.format ? "convert" : null);
     if (!kind) return;
-    setEditor({ kind, attribute: s.attribute || s.new_attribute || "", index: i });
+    setEditor({ kind, attribute: s.attribute || s.new_attribute || String(s.params?.label ?? ""), index: i });
     setPending(null);
   }
 
@@ -345,11 +379,29 @@ export default function TransformPage() {
 
       <div className="transform-body">
         <div className="transform-main">
-          {editor && (
+          {editor && SHAPE_KINDS.includes(editor.kind as ShapeKind) && (
+            <ShapeEditor
+              key={`${editor.kind}:${editor.attribute}:${editor.index ?? "new"}`}
+              datasetId={id}
+              kind={editor.kind as ShapeKind}
+              attribute={editor.attribute}
+              columns={scriptColumns}
+              steps={editor.index !== undefined ? steps.slice(0, editor.index) : steps}
+              refinements={refinements}
+              initial={editor.index !== undefined ? steps[editor.index] : undefined}
+              busy={busy || loading}
+              error={editorError}
+              effect={pending ? (loading ? "Previewing…" : pendingEffect ? `Preview: ${pendingEffect}` : "Preview shown in the grid") : ""}
+              onPreview={(s) => { setEditorError(""); setPending(s); }}
+              onAdd={addFromEditor}
+              onCancel={closeEditor}
+            />
+          )}
+          {editor && !SHAPE_KINDS.includes(editor.kind as ShapeKind) && (
             <StepEditor
               key={`${editor.kind}:${editor.attribute}:${editor.index ?? "new"}`}
               datasetId={id}
-              kind={editor.kind}
+              kind={editor.kind as EditorKind}
               attribute={editor.attribute}
               columns={scriptColumns}
               steps={editor.index !== undefined ? steps.slice(0, editor.index) : steps}
@@ -367,6 +419,36 @@ export default function TransformPage() {
           {error && <div className="page-message error inline-error">{error}</div>}
           {notice && <div className="notice">{notice}</div>}
 
+          {suggestions.filter((x) => !dismissed.has(x.id)).length > 0 && (
+            <div className="suggestions">
+              <button className="suggestions-head" onClick={() => setShowSuggestions(!showSuggestions)} aria-expanded={showSuggestions}>
+                <Icon name="wrench" size={14} /> Suggestions ({suggestions.filter((x) => !dismissed.has(x.id)).length})
+                <span className="muted small">Found by checking the sample. No AI is used.</span>
+              </button>
+              {showSuggestions && (
+                <ul className="suggestion-list">
+                  {suggestions.filter((x) => !dismissed.has(x.id)).map((x) => (
+                    <li key={x.id} className="suggestion-card">
+                      <div>
+                        <strong>{x.title}</strong>
+                        <span className="muted small">{x.detail}</span>
+                      </div>
+                      {x.step ? (
+                        <button className="btn small primary" disabled={busy} aria-label={`Apply: ${x.title}`}
+                          onClick={() => x.step && addQuick(x.step)}>Apply</button>
+                      ) : (
+                        <button className="btn small" aria-label={`Open: ${x.title}`}
+                          onClick={() => openEditor(x.editor as ShapeKind, x.attribute)}>Open…</button>
+                      )}
+                      <button className="icon-btn" aria-label={`Dismiss: ${x.title}`}
+                        onClick={() => setDismissed(new Set([...dismissed, x.id]))}><Icon name="close" size={14} /></button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
           <div className="grid-toolbar">
             <h2>Data grid</h2>
             {pending ? <span className="muted small"><span className="swatch preview" /> Preview: highlighted attributes change</span>
@@ -374,6 +456,10 @@ export default function TransformPage() {
             <div className="spacer" />
             <button className={`toggle${whitespace ? " on" : ""}`} onClick={() => setWhitespace(!whitespace)}>Show whitespace</button>
             <button className="toggle" onClick={() => openEditor("custom", "")}><Icon name="plus" size={14} /> Add attribute</button>
+            <button className="toggle" onClick={() => openEditor("dedupe", "")}>Remove duplicates</button>
+            <button className="toggle" onClick={() => openEditor("aggregate", "")}>Aggregate</button>
+            <button className="toggle" onClick={() => openEditor("validate", "")}>Validation rule</button>
+            {bigquery && <button className="toggle" onClick={() => openEditor("predict", "")}>Predict</button>}
             <button className="toggle" disabled={!refinements.length || busy} onClick={() => filterRecords("delete")}
               title={refinements.length ? "Delete the records that match the refinements" : "Refine the data first"}>Delete records</button>
             <button className="toggle" disabled={!refinements.length || busy} onClick={() => filterRecords("keep")}
@@ -406,7 +492,7 @@ export default function TransformPage() {
                             <span style={{ width: `${present * 100}%` }} />
                           </div>
                           {menu === c.name && (
-                            <ColumnMenu column={c} onClose={() => setMenu(null)}
+                            <ColumnMenu column={c} bigquery={bigquery} onClose={() => setMenu(null)}
                               onQuick={addQuick} onEditor={(k) => openEditor(k, c.name)} />
                           )}
                         </th>
@@ -450,7 +536,7 @@ export default function TransformPage() {
                       <td className="num">{c.distinct?.toLocaleString() ?? ""}</td>
                       <td style={{ position: "relative" }}>
                         <button className="btn small" onClick={() => setMenu(menu === c.name ? null : c.name)}>Transform <Icon name="chevron" size={12} /></button>
-                        {menu === c.name && <ColumnMenu column={c} onClose={() => setMenu(null)} onQuick={addQuick} onEditor={(k) => openEditor(k, c.name)} />}
+                        {menu === c.name && <ColumnMenu column={c} bigquery={bigquery} onClose={() => setMenu(null)} onQuick={addQuick} onEditor={(k) => openEditor(k, c.name)} />}
                       </td>
                     </tr>
                   ))}

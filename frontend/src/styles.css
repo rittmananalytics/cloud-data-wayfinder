@@ -493,3 +493,20 @@ td.picked { background: var(--highlight-soft); }
 .modal .row select { flex: 1; }
 .project-card .card-link { text-decoration: none; }
 .modal-actions a.btn { text-decoration: none; }
+
+/* Shape-changing steps and suggestions */
+.shape-editor .form-rows > label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); }
+.shape-editor textarea { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; }
+.shape-editor .form-rows p { margin: 0; }
+.check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 4px 12px; max-height: 140px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; }
+.field-table { border-collapse: collapse; font-size: 13px; width: 100%; }
+.field-table th { text-align: left; font-weight: 500; font-size: 12px; color: var(--muted); padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.field-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.field-table input:not([type="checkbox"]) { width: 100%; }
+.suggestions { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.suggestions-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px; font-weight: 500; text-align: left; }
+.suggestions-head .muted { margin-left: auto; font-weight: 400; }
+.suggestion-list { list-style: none; margin: 0; padding: 0 12px 8px; display: flex; flex-direction: column; gap: 6px; }
+.suggestion-card { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px; }
+.suggestion-card > div { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.shape-editor .form-rows > label.check { flex-direction: row; align-items: center; gap: 6px; }

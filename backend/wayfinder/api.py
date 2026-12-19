@@ -95,7 +95,7 @@ def _run_profile(catalog: Catalog, table_id: str) -> None:
 
 @app.get("/api/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "version": __version__}
+    return {"status": "ok", "version": __version__, "warehouse": get_settings().warehouse}
 
 
 @app.get("/api/sources")
@@ -413,6 +413,18 @@ class ValuesIn(ScriptIn):
 def script_values(dataset_id: str, body: ValuesIn,
                   t: Transformer = Depends(get_transformer)) -> list[dict[str, Any]]:
     return _transform_call(lambda: t.values(dataset_id, _steps(body), body.attribute))
+
+
+@app.post("/api/datasets/{dataset_id}/transform/suggestions")
+def script_suggestions(dataset_id: str, body: ScriptIn,
+                       t: Transformer = Depends(get_transformer)) -> list[dict[str, Any]]:
+    return _transform_call(lambda: t.suggestions(dataset_id, _steps(body)))
+
+
+@app.post("/api/datasets/{dataset_id}/transform/fields")
+def script_fields(dataset_id: str, body: ValuesIn,
+                  t: Transformer = Depends(get_transformer)) -> list[dict[str, Any]]:
+    return _transform_call(lambda: t.fields(dataset_id, _steps(body), body.attribute))
 
 
 @app.post("/api/datasets/{dataset_id}/transform/commit")

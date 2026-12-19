@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { TransformColumn, TransformStep } from "../api";
+import { ShapeKind } from "./ShapeEditor";
 import { EditorKind } from "./StepEditor";
 
 interface Props {
   column: TransformColumn;
   onQuick: (step: TransformStep) => void;
-  onEditor: (kind: EditorKind) => void;
+  onEditor: (kind: EditorKind | ShapeKind) => void;
   onClose: () => void;
+  // AI.PREDICT needs BigQuery.
+  bigquery?: boolean;
 }
 
 interface Item {
@@ -17,7 +20,9 @@ interface Item {
 
 const TYPES = ["STRING", "INT64", "FLOAT64", "NUMERIC", "BOOL", "DATE", "DATETIME", "TIMESTAMP"];
 
-export default function ColumnMenu({ column, onQuick, onEditor, onClose }: Props) {
+const PREDICTABLE = new Set(["STRING", "BOOL", "BOOLEAN", "INT64", "INTEGER", "FLOAT64", "FLOAT", "NUMERIC", "BIGNUMERIC"]);
+
+export default function ColumnMenu({ column, onQuick, onEditor, onClose, bigquery }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<string | null>(null);
   const a = column.name;
@@ -92,6 +97,12 @@ export default function ColumnMenu({ column, onQuick, onEditor, onClose }: Props
     );
   }
   if (k === "date") advanced.push({ label: "Format as text…", run: () => onEditor("convert") });
+  if (k === "string" || ["RECORD", "STRUCT", "JSON"].includes(column.bq_type)) {
+    advanced.push({ label: k === "string" ? "Flatten JSON…" : "Flatten…", run: () => onEditor("flatten") });
+  }
+  if (k === "list") advanced.push({ label: "Unnest into records…", run: () => onEditor("unnest") });
+  if (k === "string") advanced.push({ label: "Split into records…", run: () => onEditor("unnest") });
+  if (bigquery && PREDICTABLE.has(column.bq_type)) advanced.push({ label: "Predict missing values…", run: () => onEditor("predict") });
   advanced.push(
     { label: "Fill missing values…", run: () => onEditor("fill_null") },
     { label: "Custom transform (SQL)…", run: () => onEditor("custom") },

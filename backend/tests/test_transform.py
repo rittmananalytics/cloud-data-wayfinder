@@ -7,7 +7,7 @@ from wayfinder.dataform import RunStatus, workflow_settings
 from wayfinder.explore import Refinement
 from wayfinder.meta import MetaStore
 from wayfinder.profiling import Column
-from wayfinder.transform import (Step, TransformError, column_stats_sql, compile_script, describe,
+from wayfinder.transform import (Step, TransformError, column_stats_sql, compile_script, describe, errors_sql,
                                  effect_sql, sqlx)
 from wayfinder.transform_service import Transformer
 
@@ -269,3 +269,107 @@ def test_google_runner_names_failing_stage(monkeypatch):
     runner.repo, runner.service_account, runner._ready = "repo", "sa@p.iam", False
     with pytest.raises(dataform.DataformError, match="Dataform write workflow_settings.yaml: 404"):
         runner.start("definitions/x.sqlx", "select 1", "p", "europe-west2", "s", "x")
+
+
+# Steps that change the shape of the data
+
+def test_flatten_json_text_and_record():
+    cols = COLS + [Column("info", "STRING"), Column("meta", "RECORD")]
+    c = compile_script("p.d.t", cols, [Step.from_dict({
+        "kind": "flatten", "attribute": "info",
+        "params": {"fields": [{"path": "a", "name": "info_a", "type": "INT64"},
+                              {"path": "b.c", "name": "info_b_c", "type": "STRING"},
+                              {"path": "l", "name": "info_l", "nested": True}]}})])
+    assert ("SELECT * EXCEPT (`info`), SAFE_CAST(JSON_VALUE(`info`, '$.a') AS INT64) AS `info_a`, "
+            "JSON_VALUE(`info`, '$.b.c') AS `info_b_c`, JSON_QUERY(`info`, '$.l') AS `info_l`") in c.sql
+    assert [x.name for x in c.columns][-3:] == ["info_a", "info_b_c", "info_l"]
+    assert "info" not in [x.name for x in c.columns]
+    r = compile_script("p.d.t", cols, [Step.from_dict({
+        "kind": "flatten", "attribute": "meta", "params": {"keep": True, "fields": [
+            {"path": "x.y", "name": "meta_x_y", "type": "DATE"}]}})])
+    assert "SELECT *, `meta`.`x`.`y` AS `meta_x_y`" in r.sql and r.columns[-1].bq_type == "DATE"
+    with pytest.raises(TransformError, match="Field paths"):
+        compile_script("p.d.t", cols, [Step.from_dict({
+            "kind": "flatten", "attribute": "info", "params": {"fields": [{"path": "a') OR (1", "name": "x"}]}})])
+    with pytest.raises(TransformError, match="already an attribute"):
+        compile_script("p.d.t", cols, [Step.from_dict({
+            "kind": "flatten", "attribute": "info", "params": {"fields": [{"path": "a", "name": "price"}]}})])
+
+
+def test_unnest_list_and_split_text():
+    cols = COLS + [Column("tags", "STRING", "REPEATED")]
+    c = compile_script("p.d.t", cols, [Step.from_dict({"kind": "unnest", "attribute": "tags",
+                                                         "params": {"position": True}})])
+    assert ("SELECT t.* EXCEPT (`tags`), item AS `tags`, pos + 1 AS `tags_position` FROM s0 AS t "
+            "LEFT JOIN UNNEST(t.`tags`) AS item WITH OFFSET AS pos") in c.sql
+    assert not c.columns[-2].repeated and c.columns[-1].name == "tags_position"
+    s = compiled({"kind": "unnest", "attribute": "ride_type", "params": {"delimiter": ";"}})
+    assert "UNNEST(SPLIT(t.`ride_type`, ';'))" in s.sql
+    with pytest.raises(TransformError, match="list, or text with a delimiter"):
+        compiled({"kind": "unnest", "attribute": "ride_type"})
+
+
+def test_dedupe_keys_and_order():
+    c = compiled({"kind": "dedupe", "params": {"keys": ["ride_type"], "keep": "last", "order_by": "start_time"}})
+    assert "QUALIFY ROW_NUMBER() OVER (PARTITION BY `ride_type` ORDER BY `start_time` DESC) = 1" in c.sql
+    a = compiled({"kind": "dedupe", "params": {"keys": []}})
+    assert "PARTITION BY `ride_id`, `weather_raw`, TO_JSON_STRING(`price`), `start_time`, `ride_type`)" in a.sql
+    with pytest.raises(TransformError, match="orders the records"):
+        compiled({"kind": "dedupe", "params": {"keep": "first"}})
+
+
+def test_aggregate_types_and_checks():
+    c = compiled({"kind": "aggregate", "params": {"group_by": ["ride_type"], "measures": [
+        {"fn": "count", "name": "rides"}, {"fn": "sum", "attribute": "ride_id", "name": "ids"},
+        {"fn": "avg", "attribute": "price", "name": "avg_price"},
+        {"fn": "max", "attribute": "start_time", "name": "last_start"}]}})
+    assert ("SELECT `ride_type`, COUNT(*) AS `rides`, SUM(`ride_id`) AS `ids`, AVG(`price`) AS `avg_price`, "
+            "MAX(`start_time`) AS `last_start` FROM s0 GROUP BY 1") in c.sql
+    assert [(x.name, x.bq_type) for x in c.columns] == [
+        ("ride_type", "STRING"), ("rides", "INT64"), ("ids", "INT64"), ("avg_price", "FLOAT64"),
+        ("last_start", "TIMESTAMP")]
+    with pytest.raises(TransformError, match="must be a number"):
+        compiled({"kind": "aggregate", "params": {"measures": [{"fn": "sum", "attribute": "ride_type", "name": "x"}]}})
+
+
+def test_validate_and_errors_table():
+    steps = [Step.from_dict({"kind": "trim", "attribute": "weather_raw"}),
+             Step.from_dict({"kind": "validate", "params": {"rule": "Has a price", "expression": "price > 0"}})]
+    c = compile_script("p.d.t", COLS, steps)
+    assert "SELECT * FROM s1 WHERE COALESCE(price > 0, FALSE)" in c.sql
+    assert c.labels[-1] == "Validate: Has a price"
+    err = errors_sql(c, steps)
+    assert err.endswith("SELECT 'Has a price' AS rule, 2 AS step, TO_JSON_STRING(t) AS record "
+                        "FROM s1 AS t WHERE NOT COALESCE(price > 0, FALSE)")
+    body = sqlx(c, "out", "clean", "", "p.d.t", errors=err, errors_table="p.out.clean_errors")
+    assert "post_operations {\n  CREATE OR REPLACE TABLE `p.out.clean_errors` AS\nWITH s0" in body
+    assert errors_sql(compiled({"kind": "trim", "attribute": "weather_raw"}), [Step("trim", "weather_raw")]) is None
+    with pytest.raises(TransformError, match="Name the rule"):
+        compiled({"kind": "validate", "params": {"expression": "price > 0"}})
+
+
+def test_effect_counts_records_for_shape_steps():
+    steps = [Step.from_dict({"kind": "dedupe", "params": {"keys": ["ride_type"]}})]
+    assert "AS removed" in effect_sql("p.d.t", COLS, steps)
+    agg = [Step.from_dict({"kind": "aggregate", "params": {"measures": [{"fn": "count", "name": "n"}]}})]
+    assert "AS records_after" in effect_sql("p.d.t", COLS, agg)
+
+
+def test_predict_fill_and_new_attribute():
+    cols = COLS + [Column("stars", "INT64")]
+    fill = compile_script("p.d.t", cols, [Step.from_dict({"kind": "predict", "params": {
+        "label": "stars", "features": ["price", "ride_type"], "mode": "fill"}})])
+    assert ("SELECT * EXCEPT (`predicted_stars`) REPLACE (COALESCE(`stars`, SAFE_CAST(`predicted_stars` AS INT64)) "
+            "AS `stars`) FROM AI.PREDICT(") in fill.sql
+    assert "(SELECT `price`, `ride_type`, `stars` FROM s0 WHERE `stars` IS NOT NULL)" in fill.sql
+    assert "label_col => 'stars')" in fill.sql
+    new = compile_script("p.d.t", cols, [Step.from_dict({"kind": "predict", "new_attribute": "type_guess",
+                                                           "params": {"label": "ride_type", "features": ["price"]}})])
+    assert "EXCEPT (`predicted_ride_type`, `predicted_ride_type_probs`), `predicted_ride_type` AS `type_guess`" in new.sql
+    assert new.columns[-1].bq_type == "STRING"
+    cached = compile_script("p.d.t", cols, [Step.from_dict({"kind": "predict", "params": {
+        "label": "stars", "features": ["price"]}})], materialized={0: "p.w.wf_predict_x"})
+    assert "s1 AS (\n  SELECT * FROM `p.w.wf_predict_x`\n)" in cached.sql
+    with pytest.raises(TransformError, match="cannot be used to predict"):
+        compile_script("p.d.t", cols, [Step.from_dict({"kind": "predict", "params": {
+            "label": "stars", "features": ["start_time"]}})])

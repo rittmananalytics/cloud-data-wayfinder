@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import datetime as dt
+import decimal
+import hashlib
+import json
 import re
 from dataclasses import asdict
 from typing import Any, Callable
@@ -12,10 +16,15 @@ from .catalog import Catalog
 from .dataform import DataformError, DataformRunner
 from .explore import Refinement, column_from_profile
 from .transform import (Compiled, Step, TransformError, column_stats_sql, compile_script,
-                        effect_sql, sqlx)
+                        effect_sql, errors_sql, sqlx)
 
 PREVIEW_ROWS = 100
 VALUE_LIMIT = 1000
+# Share of non-empty text values that must convert before a type is suggested.
+SUGGEST_SHARE = 0.95
+FIELD_SAMPLE_ROWS = 200
+MAX_FIELDS = 200
+TRUE_FALSE = ("true", "false", "t", "f", "yes", "no", "y", "n")
 TABLE_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,1023}$")
 
 
@@ -70,6 +79,40 @@ class Transformer:
     def _q(self, ds: dict[str, Any], sql: str) -> list[dict[str, Any]]:
         return self.wh.query(sql, location=ds.get("location") or None)
 
+    def _materialize(self, ds: dict[str, Any], table: str, cols: list[prof.Column],
+                     steps: list[Step]) -> dict[int, str]:
+        """Save the output of each prediction step on the sample to a table.
+
+        AI.PREDICT takes 30 seconds or more, so the sample's predictions are made
+        once and reused by every preview. The table name is a hash of the steps
+        up to and including the prediction, so a changed step makes a new table.
+        """
+        done: dict[int, str] = {}
+        for i, step in enumerate(steps):
+            if step.kind != "predict":
+                continue
+            if self.catalog.settings.warehouse == "local":
+                raise TransformError("Predict attribute needs BigQuery. It is not available in local mode.", i)
+            key = hashlib.sha1(json.dumps([table, [_step_dict(s) for s in steps[:i + 1]]],
+                                          sort_keys=True, default=str).encode()).hexdigest()[:16]
+            target = f"{table.rsplit('.', 1)[0]}.wf_predict_{key}"
+            try:
+                self.wh.get_table(target)
+            except Exception:  # noqa: BLE001 - not made yet
+                sql = compile_script(table, cols, steps[:i + 1], materialized=done).sql
+                self.wh.query(
+                    f"CREATE OR REPLACE TABLE {prof.quote(target)}\n"
+                    "OPTIONS (expiration_timestamp = TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 7 DAY)) AS\n"
+                    f"{sql}", location=ds.get("location") or None)
+            done[i] = target
+        return done
+
+    def _compile(self, ds: dict[str, Any], table: str, cols: list[prof.Column], steps: list[Step],
+                 refinements: list[Refinement] | None = None) -> tuple[Compiled, dict[int, str]]:
+        compile_script(table, cols, steps)  # check the script before running any prediction
+        done = self._materialize(ds, table, cols, steps)
+        return compile_script(table, cols, steps, refinements, materialized=done), done
+
     # Script
 
     def get_script(self, dataset_id: str) -> dict[str, Any]:
@@ -88,12 +131,11 @@ class Transformer:
         return {**script, "labels": labels, "runs": self.store.list_runs(dataset_id)}
 
     def save_script(self, dataset_id: str, steps: list[Step]) -> dict[str, Any]:
-        _, script, table, cols = self._base(dataset_id)
-        compiled = compile_script(table, cols, steps)  # raises on an invalid script
+        ds, script, table, cols = self._base(dataset_id)
+        compiled, _ = self._compile(ds, table, cols, steps)  # raises on an invalid script
         # Check the SQL with the warehouse too, so a bad expression is not saved.
         validate = getattr(self.wh, "validate", None)
         if validate is not None and steps:
-            ds = self._dataset(dataset_id)
             validate(compiled.sql, location=ds.get("location") or None)
         committed = min(script["committed_steps"], len(steps))
         self.store.save_script(dataset_id, [_step_dict(s) for s in steps],
@@ -105,7 +147,7 @@ class Transformer:
     def preview(self, dataset_id: str, steps: list[Step], refinements: list[Refinement],
                 limit: int = PREVIEW_ROWS, measure_last: bool = True) -> dict[str, Any]:
         ds, _, table, cols = self._base(dataset_id)
-        compiled = compile_script(table, cols, steps, refinements)
+        compiled, done = self._compile(ds, table, cols, steps, refinements)
         rows = self._q(ds, f"{compiled.sql}\nLIMIT {int(limit)}")
         stats = self._q(ds, column_stats_sql(compiled.sql, compiled.columns))[0]
         total = int(stats.get("_rows") or 0)
@@ -119,7 +161,7 @@ class Transformer:
             })
         effect: dict[str, Any] | None = None
         if measure_last and steps:
-            esql = effect_sql(table, cols, steps)
+            esql = effect_sql(table, cols, steps, materialized=done)
             if esql:
                 effect = self._q(ds, esql)[0]
         return {
@@ -131,7 +173,7 @@ class Transformer:
                limit: int = VALUE_LIMIT) -> list[dict[str, Any]]:
         """Value counts of an attribute after the script, for the Group values editor."""
         ds, _, table, cols = self._base(dataset_id)
-        compiled = compile_script(table, cols, steps)
+        compiled, _ = self._compile(ds, table, cols, steps)
         col = next((c for c in compiled.columns if c.name == attribute), None)
         if col is None:
             raise TransformError(f"Unknown attribute: {attribute}")
@@ -143,11 +185,130 @@ class Transformer:
                f"GROUP BY 1 ORDER BY count DESC, value LIMIT {int(limit)}")
         return [{"value": r["value"], "count": int(r["count"])} for r in self._q(ds, sql)]
 
+    # Suggestions
+
+    def suggestions(self, dataset_id: str, steps: list[Step]) -> list[dict[str, Any]]:
+        """Rule-based suggested steps for the data after the script. No LLM is used."""
+        ds, _, table, cols = self._base(dataset_id)
+        compiled, _ = self._compile(ds, table, cols, steps)
+        out: list[dict[str, Any]] = []
+        strings = [c for c in compiled.columns if c.is_string]
+        sel = ["COUNT(*) AS _rows"]
+        sel.append("COUNT(*) - COUNT(DISTINCT TO_JSON_STRING(t)) AS _dupes")
+        for i, c in enumerate(compiled.columns):
+            sel.append(f"COUNTIF({prof.quote(c.name)} IS NULL) AS null{i}")
+        for i, c in enumerate(strings):
+            q = f"t.{prof.quote(c.name)}"
+            v = f"NULLIF(TRIM({q}), '')"
+            words = ", ".join(f"'{w}'" for w in TRUE_FALSE)
+            sel += [
+                f"COUNT({v}) AS s{i}_n",
+                f"COUNTIF({q} != TRIM({q})) AS s{i}_space",
+                f"COUNTIF(LOWER({v}) IN ({words})) AS s{i}_bool",
+                f"COUNTIF(SAFE_CAST(REGEXP_REPLACE({v}, r'[,£$€]', '') AS INT64) IS NOT NULL) AS s{i}_int",
+                f"COUNTIF(SAFE_CAST(REGEXP_REPLACE({v}, r'[,£$€]', '') AS FLOAT64) IS NOT NULL) AS s{i}_float",
+                f"COUNTIF(SAFE_CAST({v} AS DATE) IS NOT NULL) AS s{i}_date",
+                f"COUNTIF(SAFE_CAST({v} AS TIMESTAMP) IS NOT NULL) AS s{i}_ts",
+                f"COUNTIF(STARTS_WITH({v}, '{{') AND ENDS_WITH({v}, '}}')) AS s{i}_json",
+                f"COUNT(DISTINCT {v}) AS s{i}_d",
+                f"COUNT(DISTINCT LOWER({v})) AS s{i}_dl",
+            ]
+        stats = self._q(ds, f"WITH t AS (\n{compiled.sql}\n)\nSELECT {', '.join(sel)} FROM t AS t")[0]
+        rows = int(stats.get("_rows") or 0)
+        if not rows:
+            return []
+
+        def add(sid: str, title: str, detail: str, step: dict[str, Any] | None = None,
+                editor: str = "", attribute: str = "") -> None:
+            out.append({"id": sid, "title": title, "detail": detail, "step": step,
+                        "editor": editor, "attribute": attribute})
+
+        for i, c in enumerate(strings):
+            n = int(stats.get(f"s{i}_n") or 0)
+            if not n:
+                continue
+            share = lambda key: int(stats.get(f"s{i}_{key}") or 0) / n  # noqa: E731
+            a = c.name
+            if share("json") >= SUGGEST_SHARE:
+                add(f"flatten:{a}", f"Flatten {a}", f"{a} holds JSON objects. Make an attribute for each field.",
+                    editor="flatten", attribute=a)
+            elif share("bool") >= SUGGEST_SHARE:
+                add(f"type:{a}", f"Change {a} to true/false", "Its values are yes/no or true/false words.",
+                    {"kind": "convert", "attribute": a, "params": {"to": "BOOL"}})
+            elif share("int") >= SUGGEST_SHARE:
+                add(f"type:{a}", f"Change {a} to a whole number", f"{round(share('int') * 100)}% of its values are whole numbers.",
+                    {"kind": "convert", "attribute": a, "params": {"to": "INT64"}})
+            elif share("float") >= SUGGEST_SHARE:
+                add(f"type:{a}", f"Change {a} to a number", f"{round(share('float') * 100)}% of its values are numbers.",
+                    {"kind": "convert", "attribute": a, "params": {"to": "FLOAT64"}})
+            elif share("date") >= SUGGEST_SHARE:
+                add(f"type:{a}", f"Change {a} to a date", f"{round(share('date') * 100)}% of its values are dates.",
+                    {"kind": "convert", "attribute": a, "params": {"to": "DATE"}})
+            elif share("ts") >= SUGGEST_SHARE:
+                add(f"type:{a}", f"Change {a} to a timestamp", f"{round(share('ts') * 100)}% of its values are dates and times.",
+                    {"kind": "convert", "attribute": a, "params": {"to": "TIMESTAMP"}})
+            spaces = int(stats.get(f"s{i}_space") or 0)
+            if spaces:
+                add(f"trim:{a}", f"Trim whitespace in {a}", f"{spaces:,} values have spaces at the start or end.",
+                    {"kind": "trim", "attribute": a})
+            d, dl = int(stats.get(f"s{i}_d") or 0), int(stats.get(f"s{i}_dl") or 0)
+            if dl < d:
+                add(f"case:{a}", f"Make the case of {a} consistent",
+                    f"{d - dl:,} values differ only in upper or lower case. Title case joins them.",
+                    {"kind": "case", "attribute": a, "params": {"mode": "title"}})
+        for c in compiled.columns:
+            if c.repeated:
+                add(f"unnest:{c.name}", f"Unnest {c.name}", f"{c.name} is a list. Make one record per item.",
+                    editor="unnest", attribute=c.name)
+            elif c.bq_type in ("RECORD", "STRUCT", "JSON"):
+                add(f"flatten:{c.name}", f"Flatten {c.name}",
+                    f"{c.name} has fields inside it. Make an attribute for each field.",
+                    editor="flatten", attribute=c.name)
+        for i, c in enumerate(compiled.columns):
+            nulls = int(stats.get(f"null{i}") or 0)
+            if nulls == rows and len(compiled.columns) > 1:
+                add(f"empty:{c.name}", f"Delete {c.name}", f"{c.name} is empty in every sampled record.",
+                    {"kind": "delete_attribute", "attribute": c.name})
+        dupes = int(stats.get("_dupes") or 0)
+        if dupes:
+            add("dedupe", "Remove duplicate records", f"{dupes:,} sampled records are exact copies of another.",
+                {"kind": "dedupe", "params": {"keys": [], "keep": "any"}})
+        return out
+
+    def fields(self, dataset_id: str, steps: list[Step], attribute: str) -> list[dict[str, Any]]:
+        """Fields inside a record, JSON or JSON text attribute, read from sampled values."""
+        ds, _, table, cols = self._base(dataset_id)
+        compiled, _ = self._compile(ds, table, cols, steps)
+        col = next((c for c in compiled.columns if c.name == attribute), None)
+        if col is None:
+            raise TransformError(f"Unknown attribute: {attribute}")
+        q = prof.quote(attribute)
+        record = col.bq_type in ("RECORD", "STRUCT")
+        value = f"TO_JSON_STRING({q})" if col.bq_type == "JSON" else q
+        rows = self._q(ds, f"WITH t AS (\n{compiled.sql}\n)\nSELECT {value} AS v FROM t "
+                           f"WHERE {q} IS NOT NULL LIMIT {FIELD_SAMPLE_ROWS}")
+        found: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            v = r.get("v")
+            if not record:
+                try:
+                    v = json.loads(v) if isinstance(v, str) else v
+                except ValueError:
+                    continue
+            if isinstance(v, dict):
+                _walk(v, "", found, record)
+        out = []
+        for path, f in list(found.items())[:MAX_FIELDS]:
+            name = re.sub(r"[^A-Za-z0-9_]", "_", f"{attribute}_{path.replace('.', '_')}")
+            out.append({"path": path, "name": name, "type": f["type"] or "STRING",
+                        "nested": f["nested"], "repeated": f["repeated"]})
+        return out
+
     # Commit to the sample
 
     def commit(self, dataset_id: str, steps: list[Step]) -> dict[str, Any]:
         ds, script, table, cols = self._base(dataset_id)
-        compiled = compile_script(table, cols, steps)
+        compiled, _ = self._compile(ds, table, cols, steps)
         location = ds.get("location") or ""
         base = table
         target = re.sub(r"\.sample_", ".tsample_", base, count=1)
@@ -189,7 +350,11 @@ class Transformer:
         info = self.wh.get_table(dataset_id)
         compiled: Compiled = compile_script(dataset_id, info.columns, steps)
         project, schema, table = self.output_target(ds, name)
-        body = sqlx(compiled, schema, table, description, dataset_id)
+        if self.catalog.settings.warehouse == "local" and any(s.kind == "predict" for s in steps):
+            raise TransformError("Predict attribute needs BigQuery. It is not available in local mode.")
+        errors = errors_sql(compiled, steps)
+        body = sqlx(compiled, schema, table, description, dataset_id,
+                    errors=errors, errors_table=f"{project}.{schema}.{table}_errors" if errors else "")
         path = f"definitions/wayfinder/{table}.sqlx"
         run_id = self.store.add_run(dataset_id=dataset_id, target_table=f"{project}.{schema}.{table}",
                                     name=name, description=description, sqlx_path=path, sqlx=body)
@@ -236,3 +401,60 @@ def prof_now() -> str:
     from datetime import datetime, timezone
 
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _value_type(v: Any, record: bool) -> str:
+    if isinstance(v, bool):
+        return "BOOL"
+    if isinstance(v, int):
+        return "INT64"
+    if isinstance(v, float):
+        return "FLOAT64"
+    if isinstance(v, decimal.Decimal):
+        return "NUMERIC"
+    if record and isinstance(v, dt.datetime):
+        return "TIMESTAMP" if v.tzinfo else "DATETIME"
+    if record and isinstance(v, dt.date):
+        return "DATE"
+    if record and isinstance(v, dt.time):
+        return "TIME"
+    if record and isinstance(v, bytes):
+        return "BYTES"
+    return "STRING"
+
+
+def _walk(obj: dict[str, Any], prefix: str, found: dict[str, dict[str, Any]], record: bool,
+          depth: int = 0) -> None:
+    """Collect leaf field paths and their types. Objects nest up to three levels."""
+    for key, v in obj.items():
+        if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", str(key)):
+            continue
+        path = f"{prefix}{key}"
+        if isinstance(v, dict) and depth < 2:
+            _walk(v, path + ".", found, record, depth + 1)
+            continue
+        f = found.setdefault(path, {"type": "", "nested": False, "repeated": False})
+        if v is None:
+            continue
+        if isinstance(v, (dict, list)):
+            if record and isinstance(v, list):
+                f["repeated"] = True
+                items = [x for x in v if x is not None]
+                if items and isinstance(items[0], dict):
+                    t = "RECORD"
+                elif items and not isinstance(items[0], list):
+                    t = _value_type(items[0], record)
+                else:
+                    t = "STRING"
+                f["type"] = f["type"] or t
+            elif record:
+                f["type"] = "RECORD"
+            else:
+                f["nested"], f["type"] = True, "STRING"
+            continue
+        t = _value_type(v, record)
+        if f["type"] and f["type"] != t:
+            # Mixed types: numbers widen to FLOAT64, anything else becomes text.
+            f["type"] = "FLOAT64" if {f["type"], t} <= {"INT64", "FLOAT64"} else "STRING"
+        else:
+            f["type"] = t

@@ -39,7 +39,19 @@ TRUE_WORDS = ("true", "t", "yes", "y", "1")
 FALSE_WORDS = ("false", "f", "no", "n", "0")
 
 KINDS = ("convert", "trim", "case", "replace", "split", "group", "bin", "date_trunc", "date_part",
-         "fill_null", "round", "custom", "rename", "delete_attribute", "filter")
+         "fill_null", "round", "custom", "rename", "delete_attribute", "filter",
+         "flatten", "unnest", "dedupe", "aggregate", "validate", "predict")
+# Steps that change the shape of the data (records or attributes), not one value.
+SHAPE_KINDS = ("flatten", "unnest", "dedupe", "aggregate", "validate", "predict")
+# Steps that remove or add records; their effect is a record count.
+RECORD_KINDS = ("filter", "validate", "dedupe", "aggregate", "unnest")
+AGG_FUNCTIONS = ("count", "count_distinct", "sum", "avg", "min", "max")
+PATH_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
+# Types that can be compared directly in PARTITION BY and GROUP BY.
+KEY_TYPES = {"STRING", "INT64", "INTEGER", "BOOL", "BOOLEAN", "DATE", "DATETIME", "TIMESTAMP", "TIME",
+             "NUMERIC", "BIGNUMERIC", "BYTES"}
+# Types AI.PREDICT accepts for features and labels.
+PREDICT_TYPES = {"STRING", "BOOL", "BOOLEAN", "INT64", "INTEGER", "FLOAT64", "FLOAT", "NUMERIC", "BIGNUMERIC"}
 
 
 @dataclass
@@ -68,6 +80,8 @@ class Compiled:
     # One CTE name per step; ctes[0] is the source.
     ctes: list[str]
     labels: list[str]
+    # Condition SQL of each validation step, by step index.
+    conditions: dict[int, str] = field(default_factory=dict)
 
 
 def _q(name: str) -> str:
@@ -145,6 +159,29 @@ def describe(step: Step) -> str:
         return f"Rename {a} to {step.new_attribute}"
     if k == "delete_attribute":
         return f"Delete attribute {a}"
+    if k == "flatten":
+        n = len(p.get("fields") or [])
+        return f"Flatten {a} into {n} attribute{'' if n == 1 else 's'}"
+    if k == "unnest":
+        if p.get("delimiter"):
+            return f"Split {a} on '{p.get('delimiter')}' into records"
+        return f"Unnest {a} into records"
+    if k == "dedupe":
+        keys = p.get("keys") or []
+        on = ", ".join(keys[:3]) + ("…" if len(keys) > 3 else "") if keys else "all attributes"
+        keep = {"first": f", keep first by {p.get('order_by')}", "last": f", keep last by {p.get('order_by')}"}
+        return f"Remove duplicates on {on}{keep.get(str(p.get('keep')), '')}"
+    if k == "aggregate":
+        by = ", ".join(p.get("group_by") or []) or "all records"
+        names = ", ".join(m.get("name", "") for m in p.get("measures") or [])
+        return f"Aggregate {names} by {by}"
+    if k == "validate":
+        return f"Validate: {str(p.get('rule') or 'rule').strip()[:80]}"
+    if k == "predict":
+        target = step.new_attribute or f"predicted_{p.get('label')}"
+        if p.get("mode") == "fill":
+            return f"Predict missing {p.get('label')}"
+        return f"Predict {p.get('label')} as {target}"
     if k == "filter":
         verb = "Keep" if p.get("mode") == "keep" else "Delete"
         if not step.condition:
@@ -351,6 +388,239 @@ def step_expression(step: Step, columns: dict[str, prof.Column], index: int) -> 
     raise TransformError(f"Unknown transform: {k}", index)
 
 
+def _path_sql(attribute: str, path: str) -> str:
+    return ".".join([_q(attribute)] + [_q(part) for part in path.split(".")])
+
+
+def _key_sql(col: prof.Column) -> str:
+    """A column as a PARTITION BY key. Other types are compared as JSON text."""
+    if not col.repeated and col.bq_type in KEY_TYPES:
+        return _q(col.name)
+    return f"TO_JSON_STRING({_q(col.name)})"
+
+
+def _condition(step: Step, by_name: dict[str, prof.Column], i: int) -> str:
+    if step.condition:
+        try:
+            return where_sql(step.condition, by_name)
+        except ExploreError as exc:
+            raise TransformError(str(exc), i) from exc
+    return _check_expression(str(step.params.get("expression") or ""), i)
+
+
+def shape_step(step: Step, cols: list[prof.Column], prev: str,
+               i: int) -> tuple[str, list[prof.Column]]:
+    """SELECT body and output columns for a step that changes the shape of the data."""
+    p = step.params
+    k = step.kind
+    by_name = {c.name: c for c in cols}
+    col = by_name.get(step.attribute)
+
+    if k == "flatten":
+        if col is None:
+            raise TransformError(f"Unknown attribute: {step.attribute}", i)
+        record = col.bq_type in ("RECORD", "STRUCT") and not col.repeated
+        if not record and col.bq_type not in ("JSON", "STRING"):
+            raise TransformError(f"{col.name} must be a record, JSON or text to flatten", i)
+        fields = p.get("fields") or []
+        if not fields:
+            raise TransformError("Choose at least one field", i)
+        keep = bool(p.get("keep"))
+        taken = {c.lower() for c in by_name} - ({col.name.lower()} if not keep else set())
+        out, new_cols = [], []
+        for f in fields:
+            path, name = str(f.get("path") or ""), str(f.get("name") or "")
+            ftype = str(f.get("type") or "STRING").upper()
+            if not PATH_RE.match(path):
+                raise TransformError(f"Field paths use names separated by dots: {path or '(empty)'}", i)
+            if not NAME_RE.match(name):
+                raise TransformError(f"{name or '(empty)'} is not a valid attribute name", i)
+            if name.lower() in taken:
+                raise TransformError(f"There is already an attribute called {name}", i)
+            taken.add(name.lower())
+            mode = "REPEATED" if f.get("repeated") else "NULLABLE"
+            if record:
+                expr = _path_sql(col.name, path)
+            else:
+                json_path = _string_literal("$." + path)
+                if f.get("nested"):
+                    expr, ftype = f"JSON_QUERY({_q(col.name)}, {json_path})", "STRING"
+                else:
+                    if ftype not in TYPES or ftype == "GEOGRAPHY":
+                        raise TransformError(f"Cannot read a JSON value as {ftype}", i)
+                    expr = f"JSON_VALUE({_q(col.name)}, {json_path})"
+                    if ftype != "STRING":
+                        expr = f"SAFE_CAST({expr} AS {ftype})"
+                mode = "NULLABLE"
+            out.append(f"{expr} AS {_q(name)}")
+            new_cols.append(prof.Column(name, ftype, mode))
+        if keep:
+            body = f"SELECT *, {', '.join(out)} FROM {prev}"
+            return body, cols + new_cols
+        body = f"SELECT * EXCEPT ({_q(col.name)}), {', '.join(out)} FROM {prev}"
+        return body, [c for c in cols if c.name != col.name] + new_cols
+
+    if k == "unnest":
+        if col is None:
+            raise TransformError(f"Unknown attribute: {step.attribute}", i)
+        delimiter = str(p.get("delimiter") or "")
+        if col.repeated:
+            items, out_type = f"t.{_q(col.name)}", col.bq_type
+        elif col.bq_type == "STRING" and delimiter:
+            items, out_type = f"SPLIT(t.{_q(col.name)}, {_string_literal(delimiter)})", "STRING"
+        else:
+            raise TransformError(f"{col.name} must be a list, or text with a delimiter", i)
+        sel = [f"t.* EXCEPT ({_q(col.name)})", f"item AS {_q(col.name)}"]
+        new_cols = [c for c in cols if c.name != col.name] + [prof.Column(col.name, out_type)]
+        if p.get("position"):
+            pos_name = f"{col.name}_position"
+            if pos_name.lower() in {c.lower() for c in by_name}:
+                raise TransformError(f"There is already an attribute called {pos_name}", i)
+            sel.append(f"pos + 1 AS {_q(pos_name)}")
+            new_cols.append(prof.Column(pos_name, "INT64"))
+        body = (f"SELECT {', '.join(sel)} FROM {prev} AS t "
+                f"LEFT JOIN UNNEST({items}) AS item WITH OFFSET AS pos")
+        return body, new_cols
+
+    if k == "dedupe":
+        keys = p.get("keys") or []
+        for key in keys:
+            if key not in by_name:
+                raise TransformError(f"Unknown attribute: {key}", i)
+        key_cols = [by_name[key] for key in keys] if keys else cols
+        partition = ", ".join(_key_sql(c) for c in key_cols)
+        keep = str(p.get("keep") or "any")
+        order = ""
+        if keep in ("first", "last"):
+            ob = str(p.get("order_by") or "")
+            if ob not in by_name:
+                raise TransformError("Choose the attribute that orders the records", i)
+            if by_name[ob].repeated or by_name[ob].bq_type not in KEY_TYPES | {"FLOAT64", "FLOAT"}:
+                raise TransformError(f"Records cannot be ordered by {ob}", i)
+            order = f" ORDER BY {_q(ob)} {'ASC' if keep == 'first' else 'DESC'}"
+        elif keep != "any":
+            raise TransformError("Keep must be any, first or last", i)
+        body = (f"SELECT * FROM {prev} WHERE TRUE\n  "
+                f"QUALIFY ROW_NUMBER() OVER (PARTITION BY {partition}{order}) = 1")
+        return body, cols
+
+    if k == "aggregate":
+        group_by = p.get("group_by") or []
+        measures = p.get("measures") or []
+        if not measures:
+            raise TransformError("Add at least one measure", i)
+        sel, out_cols, names = [], [], set()
+        for g in group_by:
+            c = by_name.get(g)
+            if c is None:
+                raise TransformError(f"Unknown attribute: {g}", i)
+            if not c.is_groupable:
+                raise TransformError(f"Cannot group by {g}", i)
+            sel.append(_q(g))
+            out_cols.append(c)
+            names.add(g.lower())
+        for m in measures:
+            fn, attr, name = str(m.get("fn") or ""), str(m.get("attribute") or ""), str(m.get("name") or "")
+            if fn not in AGG_FUNCTIONS:
+                raise TransformError(f"Unknown measure: {fn}", i)
+            if not NAME_RE.match(name):
+                raise TransformError(f"{name or '(empty)'} is not a valid attribute name", i)
+            if name.lower() in names:
+                raise TransformError(f"There is already an attribute called {name}", i)
+            names.add(name.lower())
+            if fn == "count" and not attr:
+                sel.append(f"COUNT(*) AS {_q(name)}")
+                out_cols.append(prof.Column(name, "INT64"))
+                continue
+            c = by_name.get(attr)
+            if c is None:
+                raise TransformError(f"Unknown attribute: {attr}", i)
+            if fn in ("sum", "avg") and not c.is_numeric:
+                raise TransformError(f"{attr} must be a number to {fn}", i)
+            if fn in ("min", "max", "count_distinct") and not c.is_groupable:
+                raise TransformError(f"Cannot {fn.replace('_', ' ')} {attr}", i)
+            expr = {"count": f"COUNT({_q(attr)})", "count_distinct": f"COUNT(DISTINCT {_q(attr)})",
+                    "sum": f"SUM({_q(attr)})", "avg": f"AVG({_q(attr)})",
+                    "min": f"MIN({_q(attr)})", "max": f"MAX({_q(attr)})"}[fn]
+            if fn in ("count", "count_distinct"):
+                t = "INT64"
+            elif fn == "sum":
+                t = c.bq_type if c.bq_type in ("INT64", "INTEGER", "NUMERIC", "BIGNUMERIC") else "FLOAT64"
+            elif fn == "avg":
+                t = c.bq_type if c.bq_type in ("NUMERIC", "BIGNUMERIC") else "FLOAT64"
+            else:
+                t = c.bq_type
+            sel.append(f"{expr} AS {_q(name)}")
+            out_cols.append(prof.Column(name, t))
+        group = f" GROUP BY {', '.join(str(n + 1) for n in range(len(group_by)))}" if group_by else ""
+        return f"SELECT {', '.join(sel)} FROM {prev}{group}", out_cols
+
+    if k == "validate":
+        if not str(p.get("rule") or "").strip():
+            raise TransformError("Name the rule", i)
+        cond = _condition(step, by_name, i)
+        return f"SELECT * FROM {prev} WHERE COALESCE({cond}, FALSE)", cols
+
+    if k == "predict":
+        label = str(p.get("label") or "")
+        lc = by_name.get(label)
+        if lc is None:
+            raise TransformError("Choose the attribute to predict", i)
+        if lc.repeated or lc.bq_type not in PREDICT_TYPES:
+            raise TransformError(f"{label} must be text, a number or true/false to predict it", i)
+        features = [f for f in (p.get("features") or []) if f != label]
+        if not features:
+            raise TransformError("Choose at least one attribute to predict from", i)
+        if len(features) > 50:
+            raise TransformError("Choose at most 50 attributes to predict from", i)
+        for f in features:
+            fc = by_name.get(f)
+            if fc is None:
+                raise TransformError(f"Unknown attribute: {f}", i)
+            if fc.repeated or fc.bq_type not in PREDICT_TYPES:
+                raise TransformError(f"{f} cannot be used to predict (use text, numbers or true/false)", i)
+        classify = lc.bq_type in ("STRING", "BOOL", "BOOLEAN")
+        out = f"predicted_{label}"
+        drop = [out] + ([f"{out}_probs"] if classify else [])
+        if out.lower() in {c.lower() for c in by_name} or (classify and f"{out}_probs".lower() in {c.lower() for c in by_name}):
+            raise TransformError(f"There is already an attribute called {out}", i)
+        train = (f"SELECT {', '.join(_q(f) for f in features)}, {_q(label)} FROM {prev} "
+                 f"WHERE {_q(label)} IS NOT NULL")
+        source = f"AI.PREDICT(\n    ({train}),\n    (SELECT * FROM {prev}),\n    label_col => {_string_literal(label)})"
+        except_ = ", ".join(_q(d) for d in drop)
+        out_type = lc.bq_type if classify else "FLOAT64"
+        if p.get("mode") == "fill":
+            fill = f"SAFE_CAST({_q(out)} AS {lc.bq_type})" if lc.bq_type != out_type else _q(out)
+            body = (f"SELECT * EXCEPT ({except_}) REPLACE (COALESCE({_q(label)}, {fill}) AS {_q(label)})"
+                    f" FROM {source}")
+            return body, cols
+        target = step.new_attribute or out
+        if target.lower() in {c.lower() for c in by_name}:
+            raise TransformError(f"There is already an attribute called {target}", i)
+        _check_new_name(target, by_name, i)
+        body = f"SELECT * EXCEPT ({except_}), {_q(out)} AS {_q(target)} FROM {source}"
+        return body, cols + [prof.Column(target, out_type)]
+
+    raise TransformError(f"Unknown transform: {k}", i)
+
+
+def errors_sql(compiled: "Compiled", steps: list[Step]) -> str | None:
+    """Records that fail each validation rule, as JSON text, or None when there are no rules."""
+    sources = compiled.sql.rsplit("\n", 1)[0]  # The WITH clause, without the final SELECT.
+    parts = []
+    for i, step in enumerate(steps):
+        if step.kind != "validate":
+            continue
+        prev = compiled.ctes[i]
+        cond = compiled.conditions[i]
+        rule = _string_literal(str(step.params.get("rule") or "").strip())
+        parts.append(f"SELECT {rule} AS rule, {i + 1} AS step, TO_JSON_STRING(t) AS record "
+                     f"FROM {prev} AS t WHERE NOT COALESCE({cond}, FALSE)")
+    if not parts:
+        return None
+    return sources + "\n" + "\nUNION ALL\n".join(parts)
+
+
 def _check_new_name(name: str, columns: dict[str, prof.Column], index: int,
                     replacing: str = "") -> None:
     if not NAME_RE.match(name):
@@ -362,7 +632,8 @@ def _check_new_name(name: str, columns: dict[str, prof.Column], index: int,
 
 
 def compile_script(source_table: str, source_columns: list[prof.Column],
-                   steps: list[Step], refinements: list[Refinement] | None = None) -> Compiled:
+                   steps: list[Step], refinements: list[Refinement] | None = None,
+                   materialized: dict[int, str] | None = None) -> Compiled:
     """Compile a script to one SELECT over ``source_table``.
 
     ``refinements`` (on the output attributes) are applied after the last
@@ -372,6 +643,7 @@ def compile_script(source_table: str, source_columns: list[prof.Column],
     ctes = ["s0"]
     parts = [f"s0 AS (\n  SELECT * FROM {_q(source_table)}\n)"]
     labels = []
+    conditions: dict[int, str] = {}
     for i, step in enumerate(steps):
         if step.kind not in KINDS:
             raise TransformError(f"Unknown transform: {step.kind}", i)
@@ -380,7 +652,14 @@ def compile_script(source_table: str, source_columns: list[prof.Column],
         label = re.sub(r"[\r\n]+", " ", describe(step))[:200]
         labels.append(label)
         k = step.kind
-        if k == "delete_attribute":
+        if k in SHAPE_KINDS:
+            body, cols = shape_step(step, cols, prev, i)
+            if k == "validate":
+                conditions[i] = _condition(step, by_name, i)
+            if materialized and i in materialized:
+                # The output of this step was saved to a table (for example a prediction).
+                body = f"SELECT * FROM {_q(materialized[i])}"
+        elif k == "delete_attribute":
             if step.attribute not in by_name:
                 raise TransformError(f"Unknown attribute: {step.attribute}", i)
             if len(cols) == 1:
@@ -438,21 +717,25 @@ def compile_script(source_table: str, source_columns: list[prof.Column],
         if w:
             final += f" WHERE {w}"
     sql = "WITH " + ",\n".join(parts) + "\n" + final
-    return Compiled(sql=sql, columns=cols, ctes=ctes, labels=labels)
+    return Compiled(sql=sql, columns=cols, ctes=ctes, labels=labels, conditions=conditions)
 
 
-def effect_sql(source_table: str, source_columns: list[prof.Column], steps: list[Step]) -> str | None:
+def effect_sql(source_table: str, source_columns: list[prof.Column], steps: list[Step],
+               materialized: dict[int, str] | None = None) -> str | None:
     """SQL that measures what the last step did: values changed, added or records removed."""
     if not steps:
         return None
     last = steps[-1]
-    before = compile_script(source_table, source_columns, steps[:-1])
-    after = compile_script(source_table, source_columns, steps)
+    before = compile_script(source_table, source_columns, steps[:-1], materialized=materialized)
+    after = compile_script(source_table, source_columns, steps, materialized=materialized)
     by_name = {c.name: c for c in before.columns}
-    if last.kind == "filter":
+    if last.kind in ("filter", "validate", "dedupe"):
         return (f"WITH a AS ({before.sql}), b AS ({after.sql})\n"
                 "SELECT (SELECT COUNT(*) FROM a) - (SELECT COUNT(*) FROM b) AS removed")
-    if last.kind in ("delete_attribute", "rename"):
+    if last.kind in ("aggregate", "unnest"):
+        return (f"WITH a AS ({before.sql}), b AS ({after.sql})\n"
+                "SELECT (SELECT COUNT(*) FROM a) AS records_before, (SELECT COUNT(*) FROM b) AS records_after")
+    if last.kind in ("delete_attribute", "rename", "flatten", "predict"):
         return None
     expr, _ = step_expression(last, by_name, len(steps) - 1)
     target = last.new_attribute
@@ -476,8 +759,13 @@ def column_stats_sql(sql: str, columns: list[prof.Column]) -> str:
     return f"WITH t AS (\n{sql}\n)\nSELECT {', '.join(sel)} FROM t"
 
 
-def sqlx(compiled: Compiled, schema: str, name: str, description: str, source_table: str) -> str:
-    """Dataform SQLX for a script run against the full source table."""
+def sqlx(compiled: Compiled, schema: str, name: str, description: str, source_table: str,
+         errors: str | None = None, errors_table: str = "") -> str:
+    """Dataform SQLX for a script run against the full source table.
+
+    ``errors`` is SQL for records that fail validation rules; Dataform writes it
+    to ``errors_table`` after the main table.
+    """
     if "${" in compiled.sql:
         raise TransformError("The script contains '${', which Dataform reads as code")
     desc = (description or f"Created by Wayfinder from {source_table}").replace("\\", "\\\\").replace('"', '\\"')
@@ -493,4 +781,11 @@ def sqlx(compiled: Compiled, schema: str, name: str, description: str, source_ta
         f"-- Source: {source_table}\n"
         f"-- Steps: {len(compiled.labels)}\n\n"
     )
-    return header + compiled.sql + "\n"
+    out = header + compiled.sql + "\n"
+    if errors and errors_table:
+        if "${" in errors:
+            raise TransformError("The script contains '${', which Dataform reads as code")
+        out += ("\npost_operations {\n"
+                f"  CREATE OR REPLACE TABLE {_q(errors_table)} AS\n{errors}\n"
+                "}\n")
+    return out

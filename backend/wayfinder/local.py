@@ -300,10 +300,16 @@ class LocalDataformRunner:
     def start(self, path: str, contents: str, project: str, location: str,
               schema: str, name: str) -> str:
         body = contents.split("-- Steps:", 1)[1].split("\n", 1)[1].strip()
+        post = ""
+        if "\npost_operations {" in body:
+            body, post = body.split("\npost_operations {", 1)
+            post = post.strip().removesuffix("}").strip()
         invocation = f"local-{uuid.uuid4().hex[:8]}"
         try:
             self.wh.ensure_dataset(f"{project}.{schema}", location)
-            self.wh.query(f"CREATE OR REPLACE TABLE `{project}.{schema}.{name}` AS\n{body}")
+            self.wh.query(f"CREATE OR REPLACE TABLE `{project}.{schema}.{name}` AS\n{body.strip()}")
+            if post:
+                self.wh.query(post)
             self.runs[invocation] = RunStatus("succeeded")
         except Exception as exc:  # noqa: BLE001 - reported on the run
             self.runs[invocation] = RunStatus("failed", str(exc))

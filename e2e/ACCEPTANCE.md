@@ -64,6 +64,20 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | DSC-10 | A second data set gets its own components and refinements | `04-discover.spec.ts` |
 | DSC-11 | Explore's Add to Discover page puts the scratchpad chart on a project page | `04-discover.spec.ts` |
 
+## Transform: shape and suggestions
+
+| ID | Criterion | Test file |
+|---|---|---|
+| SHP-01 | Remove duplicates keeps one record per key and reports how many went | `06-transform-shape.spec.ts` |
+| SHP-02 | Aggregate makes one record per group with the measures | `06-transform-shape.spec.ts` |
+| SHP-03 | Split into records makes a record for each part | `06-transform-shape.spec.ts` |
+| SHP-04 | A validation rule keeps passing records and counts the failures | `06-transform-shape.spec.ts` |
+| SHP-05 | JSON text is suggested for flattening and becomes one attribute per field | `06-transform-shape.spec.ts` |
+| SHP-06 | A text column of dates in a CSV file gets a type suggestion | `06-transform-shape.spec.ts` |
+| SHP-07 | Predict fills missing values with BigQuery AI.PREDICT (local mode: the option is hidden) | `06-transform-shape.spec.ts` |
+
+The errors table that Create data set writes for validation rules is checked by the backend tests (`test_local.py`).
+
 ## Permissions (BigQuery mode only)
 
 | ID | Criterion | Test file |

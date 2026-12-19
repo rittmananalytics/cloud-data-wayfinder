@@ -27,6 +27,19 @@ Open a data set from the Catalog and choose Explore. Each attribute shows as a t
 
 Choose Transform from Explore or the Catalog. The data grid shows the sample after your script. Open a column's menu for quick transforms (change type, trim, case, round, truncate or extract dates, delete) or an editor (group values, bin numbers, split, find and replace, fill missing values, convert with a format, rename). **Add attribute** opens the transformation editor for any BigQuery SQL expression, with function and attribute lists. Click a grid value to refine, then **Delete records** or **Keep records**.
 
+Steps that change the shape of the data:
+
+| Step | Where | What it does |
+|---|---|---|
+| Flatten | Column menu of a record, JSON or JSON text attribute | One attribute per field. Wayfinder reads the fields from sampled values. |
+| Unnest / Split into records | Column menu of a list or text attribute | One record per list item or text part, with an optional position. |
+| Remove duplicates | Toolbar | Keeps one record per key: any, or the first or last by an attribute. |
+| Aggregate | Toolbar | One record per group, with count, count distinct, sum, average, minimum and maximum. |
+| Validation rule | Toolbar | Keeps records that pass. **Create data set** also writes the records that fail, with the rule name, to a table ending in `_errors`. |
+| Predict | Toolbar or column menu (BigQuery only) | Fills missing values, or adds a new attribute, with BigQuery `AI.PREDICT`. No model training is needed. The sample's predictions are saved to a work table for 7 days, so previews do not run the prediction again. `AI.PREDICT` is in Preview at Google and is charged as a query. |
+
+**Suggestions** above the grid lists steps found by checking the sample, with no AI: text columns that hold numbers, dates or true/false words (common in CSV files), whitespace, case differences, JSON text, records and lists, empty attributes and duplicate records. **Apply** adds the step; **Open** starts its editor.
+
 Each step is compiled to BigQuery SQL, one CTE per step. **Preview** runs the script on the sample and highlights what changes. The script panel lists the steps, with edit, reorder, delete and undo.
 
 - **Commit to project (sample)** writes the script's output over the sample, so Explore shows the transformed data. The source table is not changed.

@@ -1,0 +1,375 @@
+import { useEffect, useMemo, useState } from "react";
+import { api, Refinement, TransformColumn, TransformField, TransformStep } from "../api";
+
+/** Editors for steps that change the shape of the data, not one value. */
+export type ShapeKind = "flatten" | "unnest" | "dedupe" | "aggregate" | "validate" | "predict";
+
+export const SHAPE_TITLES: Record<ShapeKind, string> = {
+  flatten: "Flatten",
+  unnest: "Unnest into records",
+  dedupe: "Remove duplicates",
+  aggregate: "Aggregate",
+  validate: "Validation rule",
+  predict: "Predict attribute",
+};
+
+export const SHAPE_KINDS: ShapeKind[] = ["flatten", "unnest", "dedupe", "aggregate", "validate", "predict"];
+
+const JSON_TYPES = ["STRING", "INT64", "FLOAT64", "NUMERIC", "BOOL", "DATE", "DATETIME", "TIMESTAMP"];
+const MEASURES: [string, string][] = [
+  ["count", "Count"], ["count_distinct", "Count distinct"], ["sum", "Sum"], ["avg", "Average"], ["min", "Minimum"], ["max", "Maximum"],
+];
+const ORDERABLE = new Set(["number", "date", "string", "boolean"]);
+const PREDICTABLE = new Set(["STRING", "BOOL", "BOOLEAN", "INT64", "INTEGER", "FLOAT64", "FLOAT", "NUMERIC", "BIGNUMERIC"]);
+const MAX_FEATURES = 50;
+
+interface Measure {
+  fn: string;
+  attribute: string;
+  name: string;
+}
+
+interface FieldChoice extends TransformField {
+  on: boolean;
+}
+
+interface Props {
+  datasetId: string;
+  kind: ShapeKind;
+  attribute: string;
+  columns: TransformColumn[];
+  steps: TransformStep[];
+  refinements: Refinement[];
+  initial?: TransformStep;
+  busy: boolean;
+  error: string;
+  effect: string;
+  onPreview: (step: TransformStep) => void;
+  onAdd: (step: TransformStep) => void;
+  onCancel: () => void;
+}
+
+function measureName(m: Measure): string {
+  if (m.fn === "count" && !m.attribute) return "records";
+  return `${m.fn === "count_distinct" ? "distinct" : m.fn}_${m.attribute || "records"}`;
+}
+
+export default function ShapeEditor(props: Props) {
+  const { kind, attribute, columns, initial } = props;
+  const p = (initial?.params ?? {}) as Record<string, unknown>;
+  const col = columns.find((c) => c.name === attribute);
+  const isList = col?.bq_type.endsWith("[]") ?? false;
+
+  // Flatten
+  const [fields, setFields] = useState<FieldChoice[] | null>(null);
+  const [fieldError, setFieldError] = useState("");
+  const [keep, setKeep] = useState(!!p.keep);
+
+  // Unnest
+  const [delimiter, setDelimiter] = useState(String(p.delimiter ?? ","));
+  const [position, setPosition] = useState(!!p.position);
+
+  // Remove duplicates
+  const [keys, setKeys] = useState<Set<string>>(new Set((p.keys as string[]) ?? []));
+  const [keepRecord, setKeepRecord] = useState(String(p.keep ?? "any"));
+  const [orderBy, setOrderBy] = useState(String(p.order_by ?? ""));
+
+  // Aggregate
+  const [groupBy, setGroupBy] = useState<Set<string>>(new Set((p.group_by as string[]) ?? []));
+  const [measures, setMeasures] = useState<Measure[]>((p.measures as Measure[]) ?? [{ fn: "count", attribute: "", name: "records" }]);
+
+  // Validation rule
+  const [rule, setRule] = useState(String(p.rule ?? ""));
+  const [expression, setExpression] = useState(String(p.expression ?? ""));
+  const [useRefinements, setUseRefinements] = useState(!!initial?.condition?.length);
+
+  // Predict
+  const predictable = columns.filter((c) => PREDICTABLE.has(c.bq_type));
+  const [label, setLabel] = useState(String(p.label ?? attribute ?? ""));
+  const [features, setFeatures] = useState<Set<string>>(new Set((p.features as string[]) ?? []));
+  const [fill, setFill] = useState(p.mode === "fill" || !initial);
+  const [target, setTarget] = useState(initial?.new_attribute ?? "");
+
+  const stepsKey = JSON.stringify(props.steps);
+  useEffect(() => {
+    if (kind !== "flatten") return;
+    let live = true;
+    const chosen = new Map(((p.fields as TransformField[]) ?? []).map((f) => [f.path, f]));
+    api.scriptFields(props.datasetId, props.steps, attribute)
+      .then((found) => {
+        if (!live) return;
+        setFields(found.map((f) => {
+          const saved = chosen.get(f.path);
+          return { ...f, ...(saved ?? {}), on: chosen.size ? !!saved : true };
+        }));
+        if (!found.length) setFieldError(`No fields were found in the sampled values of ${attribute}.`);
+      })
+      .catch((e) => live && setFieldError(e instanceof Error ? e.message : String(e)));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, attribute, props.datasetId, stepsKey]);
+
+  // Default features: every attribute a prediction can use, except the label.
+  useEffect(() => {
+    if (kind !== "predict" || initial) return;
+    setFeatures(new Set(predictable.filter((c) => c.name !== label).slice(0, MAX_FEATURES).map((c) => c.name)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, label]);
+
+  function build(): TransformStep | null {
+    switch (kind) {
+      case "flatten": {
+        const on = (fields ?? []).filter((f) => f.on).map(({ on: _on, ...f }) => f);
+        return { kind, attribute, params: { fields: on, keep } };
+      }
+      case "unnest":
+        return { kind, attribute, params: isList ? { position } : { delimiter, position } };
+      case "dedupe":
+        return { kind, params: { keys: [...keys], keep: keepRecord, ...(keepRecord !== "any" ? { order_by: orderBy } : {}) } };
+      case "aggregate":
+        return { kind, params: { group_by: [...groupBy], measures } };
+      case "validate":
+        return useRefinements
+          ? { kind, params: { rule: rule.trim() }, condition: props.refinements }
+          : { kind, params: { rule: rule.trim(), expression } };
+      case "predict":
+        return {
+          kind,
+          params: { label, features: [...features].filter((f) => f !== label), mode: fill ? "fill" : "new" },
+          new_attribute: fill ? "" : target.trim(),
+        };
+    }
+    return null;
+  }
+
+  const step = build();
+  const canRun = useMemo(() => {
+    switch (kind) {
+      case "flatten": return !!fields?.some((f) => f.on && f.name.trim());
+      case "unnest": return isList || !!delimiter;
+      case "dedupe": return keepRecord === "any" || !!orderBy;
+      case "aggregate": return measures.length > 0 && measures.every((m) => m.name.trim() && (m.fn === "count" || m.attribute));
+      case "validate": return !!rule.trim() && (useRefinements ? props.refinements.length > 0 : !!expression.trim());
+      case "predict": return !!label && features.size > 0 && features.size <= MAX_FEATURES;
+    }
+    return false;
+  }, [kind, fields, isList, delimiter, keepRecord, orderBy, measures, rule, useRefinements, expression, label, features, props.refinements.length]);
+
+  function toggle(set: Set<string>, name: string, update: (s: Set<string>) => void) {
+    const next = new Set(set);
+    if (next.has(name)) next.delete(name); else next.add(name);
+    update(next);
+  }
+
+  function setMeasure(i: number, change: Partial<Measure>) {
+    setMeasures(measures.map((m, j) => {
+      if (j !== i) return m;
+      const next = { ...m, ...change };
+      // Keep the name in step with the measure until the user types their own.
+      if (m.name === measureName(m)) next.name = measureName(next);
+      return next;
+    }));
+  }
+
+  const groupable = columns.filter((c) => ["string", "number", "date", "boolean"].includes(c.kind));
+  const subtitle = kind === "dedupe" || kind === "aggregate" || kind === "validate" ? "Changes the records"
+    : kind === "predict" ? "BigQuery AI.PREDICT" : `${attribute} · ${col?.bq_type ?? ""}`;
+
+  return (
+    <div className="step-editor shape-editor">
+      <div className="step-editor-main">
+        <div className="step-editor-head">
+          <h2>{SHAPE_TITLES[kind]}</h2>
+          <span className="muted small">{subtitle}</span>
+        </div>
+
+        {kind === "flatten" && (
+          <div className="form-rows">
+            {fields === null && !fieldError && <span className="muted small">Reading the fields in {attribute}…</span>}
+            {fieldError && <span className="muted small">{fieldError}</span>}
+            {fields && fields.length > 0 && (
+              <table className="field-table">
+                <thead><tr><th /><th>Field</th><th>New attribute</th><th>Type</th></tr></thead>
+                <tbody>
+                  {fields.map((f, i) => (
+                    <tr key={f.path}>
+                      <td>
+                        <input type="checkbox" checked={f.on} aria-label={`Use ${f.path}`}
+                          onChange={(e) => setFields(fields.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)))} />
+                      </td>
+                      <td><code>{f.path}</code>{f.nested && <span className="muted small"> (JSON text)</span>}{f.repeated && <span className="muted small"> (list)</span>}</td>
+                      <td>
+                        <input value={f.name} aria-label={`Name for ${f.path}`}
+                          onChange={(e) => setFields(fields.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+                      </td>
+                      <td>
+                        {col?.bq_type === "STRING" || col?.bq_type === "JSON" ? (
+                          f.nested ? <span className="muted small">STRING</span> : (
+                            <select value={f.type} aria-label={`Type for ${f.path}`}
+                              onChange={(e) => setFields(fields.map((x, j) => (j === i ? { ...x, type: e.target.value } : x)))}>
+                              {JSON_TYPES.map((t) => <option key={t}>{t}</option>)}
+                            </select>
+                          )
+                        ) : <span className="muted small">{f.type}{f.repeated ? "[]" : ""}</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <label className="check small"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep {attribute} as well</label>
+          </div>
+        )}
+
+        {kind === "unnest" && (
+          <div className="form-rows">
+            <p className="muted small">
+              {isList
+                ? `Each item in ${attribute} becomes its own record. The other attributes are copied to each record. Records with an empty list are kept once.`
+                : `${attribute} is split on the delimiter and each part becomes its own record.`}
+            </p>
+            <div className="field-row">
+              {!isList && <label>Delimiter <input value={delimiter} onChange={(e) => setDelimiter(e.target.value)} /></label>}
+              <label className="check"><input type="checkbox" checked={position} onChange={(e) => setPosition(e.target.checked)} /> Add {attribute}_position (1, 2, 3…)</label>
+            </div>
+          </div>
+        )}
+
+        {kind === "dedupe" && (
+          <div className="form-rows">
+            <p className="muted small">Records count as duplicates when the chosen attributes match. Choose none to compare every attribute.</p>
+            <div className="check-grid" role="group" aria-label="Compare attributes">
+              {columns.map((c) => (
+                <label key={c.name} className="check small">
+                  <input type="checkbox" checked={keys.has(c.name)} onChange={() => toggle(keys, c.name, setKeys)} /> {c.name}
+                </label>
+              ))}
+            </div>
+            <div className="field-row">
+              <label>Keep
+                <select value={keepRecord} onChange={(e) => setKeepRecord(e.target.value)}>
+                  <option value="any">Any one record</option>
+                  <option value="first">The first record</option>
+                  <option value="last">The last record</option>
+                </select>
+              </label>
+              {keepRecord !== "any" && (
+                <label>Ordered by
+                  <select value={orderBy} onChange={(e) => setOrderBy(e.target.value)}>
+                    <option value="">Choose…</option>
+                    {columns.filter((c) => ORDERABLE.has(c.kind)).map((c) => <option key={c.name}>{c.name}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+          </div>
+        )}
+
+        {kind === "aggregate" && (
+          <div className="form-rows">
+            <p className="muted small">Makes one record for each combination of the group attributes. Only the group attributes and measures are kept.</p>
+            <div className="check-grid" role="group" aria-label="Group by">
+              {groupable.map((c) => (
+                <label key={c.name} className="check small">
+                  <input type="checkbox" checked={groupBy.has(c.name)} onChange={() => toggle(groupBy, c.name, setGroupBy)} /> {c.name}
+                </label>
+              ))}
+            </div>
+            <table className="field-table">
+              <thead><tr><th>Measure</th><th>Of</th><th>Name</th><th /></tr></thead>
+              <tbody>
+                {measures.map((m, i) => (
+                  <tr key={i}>
+                    <td>
+                      <select value={m.fn} aria-label={`Measure ${i + 1}`} onChange={(e) => setMeasure(i, { fn: e.target.value })}>
+                        {MEASURES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
+                    </td>
+                    <td>
+                      <select value={m.attribute} aria-label={`Measure ${i + 1} attribute`} onChange={(e) => setMeasure(i, { attribute: e.target.value })}>
+                        {m.fn === "count" ? <option value="">All records</option> : <option value="">Choose…</option>}
+                        {columns.filter((c) => (m.fn === "sum" || m.fn === "avg" ? c.kind === "number" : groupable.includes(c)))
+                          .map((c) => <option key={c.name}>{c.name}</option>)}
+                      </select>
+                    </td>
+                    <td><input value={m.name} aria-label={`Measure ${i + 1} name`} onChange={(e) => setMeasures(measures.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} /></td>
+                    <td><button className="link small" onClick={() => setMeasures(measures.filter((_, j) => j !== i))} disabled={measures.length === 1}>Remove</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <button className="link small" onClick={() => setMeasures([...measures, { fn: "sum", attribute: "", name: "sum_records" }])}>Add measure</button>
+          </div>
+        )}
+
+        {kind === "validate" && (
+          <div className="form-rows">
+            <p className="muted small">Records that pass the rule are kept. When you create a data set, records that fail go to a second table ending in _errors, with the rule name.</p>
+            <div className="field-row">
+              <label className="grow">Rule name <input value={rule} onChange={(e) => setRule(e.target.value)} placeholder="Price is positive" /></label>
+            </div>
+            {props.refinements.length > 0 && (
+              <label className="check small">
+                <input type="checkbox" checked={useRefinements} onChange={(e) => setUseRefinements(e.target.checked)} />
+                Records that match the current refinements pass
+              </label>
+            )}
+            {!useRefinements && (
+              <label>Records pass when (BigQuery SQL condition)
+                <textarea value={expression} onChange={(e) => setExpression(e.target.value)} rows={3} spellCheck={false}
+                  aria-label="Condition" placeholder="price > 0 AND city IS NOT NULL" />
+              </label>
+            )}
+          </div>
+        )}
+
+        {kind === "predict" && (
+          <div className="form-rows">
+            <p className="muted small">
+              BigQuery learns from the records where the attribute has a value and predicts it from the chosen attributes.
+              The first preview can take up to 2 minutes, and BigQuery charges for the query. This function is in Preview at Google.
+            </p>
+            <div className="field-row">
+              <label>Predict
+                <select value={label} onChange={(e) => setLabel(e.target.value)} aria-label="Attribute to predict">
+                  <option value="">Choose…</option>
+                  {predictable.map((c) => <option key={c.name}>{c.name}</option>)}
+                </select>
+              </label>
+            </div>
+            <span className="small">From these attributes ({features.size} of at most {MAX_FEATURES}):</span>
+            <div className="check-grid" role="group" aria-label="Predict from">
+              {predictable.filter((c) => c.name !== label).map((c) => (
+                <label key={c.name} className="check small">
+                  <input type="checkbox" checked={features.has(c.name)} onChange={() => toggle(features, c.name, setFeatures)} /> {c.name}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(props.error || props.effect) && (
+          <div className={`editor-status${props.error ? " error" : ""}`}>{props.error || props.effect}</div>
+        )}
+      </div>
+
+      <div className="step-editor-side">
+        {kind === "predict" && (
+          <div className="radio-row">
+            <label><input type="radio" checked={fill} onChange={() => setFill(true)} /> Fill missing values of {label || "the attribute"}</label>
+            <label><input type="radio" checked={!fill} onChange={() => setFill(false)} /> Create a new attribute</label>
+            {!fill && <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder={`predicted_${label}`} aria-label="New attribute name" />}
+          </div>
+        )}
+        <div className="spacer" />
+        <div className="editor-buttons">
+          <button className="btn" onClick={props.onCancel}>Cancel</button>
+          <button className="btn" disabled={!canRun || props.busy} onClick={() => step && props.onPreview(step)}>Preview</button>
+          <button className="btn primary" disabled={!canRun || props.busy} onClick={() => step && props.onAdd(step)}>
+            {initial ? "Update step" : "Add to script"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
