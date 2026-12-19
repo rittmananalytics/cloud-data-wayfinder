@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, Attribute, ChartResult, Refinement, SavedChart } from "../api";
 import Icon from "../components/Icon";
 import ChartView from "./ChartView";
+import { useMappableNames } from "./maps";
 import { AGG_LABELS, AGGREGATES, ChartType, chartOptions } from "./chartPick";
 
 export const SCRATCHPAD_MAX = 4;
@@ -24,7 +25,8 @@ interface Props {
 export default function Scratchpad({ datasetId, attrs, state, refinements, onChange, onLoad }: Props) {
   const byName = useMemo(() => new Map(attrs.map((a) => [a.name, a])), [attrs]);
   const selected = state.attributes.map((n) => byName.get(n)).filter((a): a is Attribute => !!a);
-  const options = useMemo(() => chartOptions(selected, state.aggs), [selected, state.aggs]);
+  const mappable = useMappableNames(selected);
+  const options = useMemo(() => chartOptions(selected, state.aggs, mappable), [selected, state.aggs, mappable]);
   const option = options.find((o) => o.type === state.type) ?? options[0];
   const [shown, setShown] = useState<{ result: ChartResult; type: ChartType; dims: number; key: string } | null>(null);
   const result = shown?.result ?? null;

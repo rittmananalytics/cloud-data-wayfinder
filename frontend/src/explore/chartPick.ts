@@ -1,6 +1,6 @@
 import { Attribute, ChartSpec } from "../api";
 
-export type ChartType = "column" | "bar" | "line" | "area" | "scatter" | "table";
+export type ChartType = "column" | "bar" | "line" | "area" | "scatter" | "map" | "table";
 
 export interface ChartOption {
   type: ChartType;
@@ -14,6 +14,7 @@ export const CHART_LABELS: Record<ChartType, string> = {
   line: "Line",
   area: "Area",
   scatter: "Scatter",
+  map: "Map",
   table: "Table",
 };
 
@@ -36,7 +37,7 @@ function opt(type: ChartType, spec: Omit<ChartSpec, "type">): ChartOption {
  * Chart options for the attributes in the scratchpad, best first.
  * Numbers become measures, dates and other types become dimensions.
  */
-export function chartOptions(attrs: Attribute[], aggs: Record<string, string>): ChartOption[] {
+export function chartOptions(attrs: Attribute[], aggs: Record<string, string>, mappable: Set<string> = new Set()): ChartOption[] {
   const nums = attrs.filter((a) => a.kind === "number");
   const dates = attrs.filter((a) => a.kind === "date");
   const cats = attrs.filter((a) => a.kind !== "number" && a.kind !== "date");
@@ -67,9 +68,11 @@ export function chartOptions(attrs: Attribute[], aggs: Record<string, string>): 
 
   // Two or more numbers and one other attribute: relationship between the numbers.
   if (nums.length >= 2 && cats.length === 1) {
+    const byCat = { dimensions: [{ attribute: cats[0].name }], measures };
     return [
       opt("scatter", all),
-      opt("column", { dimensions: [{ attribute: cats[0].name }], measures }),
+      ...(mappable.has(cats[0].name) ? [opt("map", byCat)] : []),
+      opt("column", byCat),
       opt("table", { dimensions: [{ attribute: cats[0].name }], measures }),
     ];
   }
@@ -78,5 +81,9 @@ export function chartOptions(attrs: Attribute[], aggs: Record<string, string>): 
     return [opt("table", { dimensions: cats.map((a) => ({ attribute: a.name })), measures })];
   }
   const spec = { dimensions: cats.map((a) => ({ attribute: a.name })), measures };
+  // One place attribute: a filled map is the suggested view.
+  if (cats.length === 1 && mappable.has(cats[0].name)) {
+    return [opt("map", spec), opt("column", spec), opt("bar", spec), opt("table", spec)];
+  }
   return [opt("column", spec), opt("bar", spec), opt("table", spec)];
 }

@@ -27,6 +27,7 @@ export interface Attribute {
   information_potential: number;
   // Added by Explore
   terms?: TopValue[];
+  values?: TopValue[];
   points?: { x: number; y: number; count: number }[];
   paired_with?: string;
 }

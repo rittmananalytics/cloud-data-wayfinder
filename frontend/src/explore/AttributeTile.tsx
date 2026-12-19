@@ -1,7 +1,8 @@
 import { Attribute, Bucket, Refinement, TopValue } from "../api";
 import Icon from "../components/Icon";
 import { KIND_LABELS, percent } from "./format";
-import { BarList, Histogram, PointMap } from "./MiniCharts";
+import { BarList, Histogram } from "./MiniCharts";
+import { PointBaseMap, RegionMap, useRegionMatch } from "./maps";
 
 export interface TileActions {
   onOpen: () => void;
@@ -20,7 +21,8 @@ interface Props extends TileActions {
   hidden: boolean;
   open: boolean;
   inScratchpad: boolean;
-  score?: number;
+  score?: number | null;
+  canRelate: boolean;
   refinement?: Refinement;
 }
 
@@ -36,7 +38,20 @@ export function AttributeChart({ attr, base, refinement, width, height, limit, o
   onPickValue?: (v: TopValue) => void;
   onPickRange?: (b: Bucket, extend: boolean) => void;
 }) {
-  if (attr.points?.length) return <PointMap points={attr.points} width={width} height={height} />;
+  const regions = useRegionMatch(attr.kind === "string" ? attr.values : undefined);
+  if (attr.points?.length) return <PointBaseMap points={attr.points} width={width} height={height} />;
+  if (regions) {
+    return (
+      <RegionMap
+        match={regions}
+        width={width}
+        height={height}
+        legend={height > 120}
+        selected={refinement?.op === "in" ? refinement.values : []}
+        onPick={onPickValue ? (v) => onPickValue({ value: v, count: 0 }) : undefined}
+      />
+    );
+  }
   if ((attr.kind === "number" || attr.kind === "date") && attr.histogram.length) {
     return (
       <Histogram
@@ -80,7 +95,8 @@ export default function AttributeTile(p: Props) {
           <button className={`icon-btn${p.favourite ? " on" : ""}`} onClick={p.onFavourite} title={p.favourite ? "Remove from favourites" : "Add to favourites"}>
             <Icon name="star" size={15} />
           </button>
-          <button className="icon-btn" onClick={p.onRelate} title="Sort other attributes by their relationship to this one">
+          <button className="icon-btn" onClick={p.onRelate} disabled={!p.canRelate}
+            title={p.canRelate ? "Sort other attributes by their relationship to this one" : "Too many distinct values to sort by relationship"}>
             <Icon name="relate" size={15} />
           </button>
           <button className="icon-btn" onClick={p.onHide} title={p.hidden ? "Show" : "Hide"}>
@@ -112,8 +128,8 @@ export default function AttributeTile(p: Props) {
       </div>
       {p.score !== undefined && (
         <div className="tile-score" title="Share of the chosen attribute's variation that this attribute explains">
-          <span className="score-track"><span className="score-fill" style={{ width: `${p.score * 100}%` }} /></span>
-          {Math.round(p.score * 100)}% related
+          <span className="score-track"><span className="score-fill" style={{ width: `${(p.score ?? 0) * 100}%` }} /></span>
+          {p.score === null ? "Not compared (too many values)" : `${Math.round(p.score * 100)}% related`}
         </div>
       )}
     </div>

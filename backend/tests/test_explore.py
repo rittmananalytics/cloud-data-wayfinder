@@ -135,7 +135,8 @@ def explorer(tmp_path):
 def test_attributes_without_refinements_uses_stored_profiles(explorer):
     out = explorer.attributes("p.d.t", [])
     assert out["count"] == 100 and out["total"] == 100
-    assert explorer.wh.queries == []
+    # No stats query without refinements; only the value counts used for maps.
+    assert len(explorer.wh.queries) == 1 and "AS value" in explorer.wh.queries[0]
 
 
 def test_attributes_with_refinements_keeps_histogram_range_and_caches(explorer):
@@ -173,3 +174,15 @@ def test_prefs_and_saved_charts(explorer):
     assert store.list_charts("p.d.t")[0]["config"] == {"type": "bar"}
     store.delete_chart(cid)
     assert store.list_charts("p.d.t") == []
+
+
+def test_values_sql_for_region_maps():
+    sql = E.values_sql("p.d.t", [Column("country", "STRING")], "(x = 1)")
+    assert "GROUP BY value ORDER BY n DESC LIMIT 300" in sql and "WHERE (x = 1)" in sql
+    assert E.values_sql("p.d.t", []) is None
+
+
+def test_high_cardinality_strings_are_left_out_of_relationships():
+    col = Column("email", "STRING")
+    assert E.bucket_expr(col, {"distinct": 5000, "top_values": [{"value": "a", "count": 1}]}) is None
+    assert E.bucket_expr(col, {"distinct": 50, "top_values": [{"value": "a", "count": 1}]}) is not None

@@ -12,6 +12,7 @@ interface Props extends TileActions {
   favourite: boolean;
   hidden: boolean;
   inScratchpad: boolean;
+  canRelate: boolean;
   onClose: () => void;
 }
 
@@ -60,7 +61,7 @@ export default function AttributeDetail(p: Props) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const canBox = attr.kind === "number" && (attr.quartiles?.length ?? 0) === 5;
+  const canBox = attr.kind === "number" && !attr.points?.length && (attr.quartiles?.length ?? 0) === 5;
   return (
     <div className="detail">
       <div className="detail-head">
@@ -102,7 +103,9 @@ export default function AttributeDetail(p: Props) {
                 />
               )}
               <p className="muted small">
-                {attr.kind === "number" || attr.kind === "date"
+                {attr.points?.length
+                  ? "Point size shows the number of records at each location."
+                  : attr.kind === "number" || attr.kind === "date"
                   ? "Click a bar to refine to that range. Shift-click to widen the range."
                   : "Click a value to refine to it. Click more values to include them too."}
               </p>
@@ -147,7 +150,8 @@ export default function AttributeDetail(p: Props) {
             <button className="btn small" onClick={p.onFavourite}>
               <Icon name="star" size={14} /> {p.favourite ? "Unfavourite" : "Favourite"}
             </button>
-            <button className="btn small" onClick={p.onRelate}>
+            <button className="btn small" onClick={p.onRelate} disabled={!p.canRelate}
+              title={p.canRelate ? undefined : "Too many distinct values to sort by relationship"}>
               <Icon name="relate" size={14} /> Sort by relationship
             </button>
             <button className="btn small" onClick={p.onHide}>

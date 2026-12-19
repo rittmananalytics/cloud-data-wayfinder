@@ -8,6 +8,7 @@ import { formatNumber, formatValue, KIND_LABELS, percent, refinementLabel } from
 import Scratchpad, { SCRATCHPAD_MAX, ScratchpadState } from "../explore/Scratchpad";
 
 const TILE_MIN_WIDTH = 264;
+const RELATIONSHIP_MAX_DISTINCT = 200;
 type Sort = "potential" | "name" | "relationship";
 
 function parse<T>(raw: string | null, fallback: T): T {
@@ -101,8 +102,8 @@ export default function ExplorePage() {
       (!kind || a.kind === kind) &&
       (!q || a.name.toLowerCase().includes(q)) &&
       (showHidden || !prefs[a.name]?.hidden));
-    // Sort scores come from the unrefined profile so the order does not jump as refinements change.
-    const potential = (a: Attribute) => baseByName.get(a.name)?.information_potential ?? a.information_potential;
+    // Information potential is recomputed for the refined records, so the order follows the refinements.
+    const potential = (a: Attribute) => a.information_potential;
     if (sort === "name") list = [...list].sort((a, b) => a.name.localeCompare(b.name));
     else if (sort === "relationship" && scores && relTarget) {
       list = [...list].sort((a, b) =>
@@ -110,7 +111,7 @@ export default function ExplorePage() {
     } else list = [...list].sort((a, b) => potential(b) - potential(a) || a.name.localeCompare(b.name));
     // Favourites first.
     return [...list].sort((a, b) => Number(!!prefs[b.name]?.favourite) - Number(!!prefs[a.name]?.favourite));
-  }, [result, favOnly, kind, nameFilter, showHidden, prefs, sort, scores, relTarget, baseByName]);
+  }, [result, favOnly, kind, nameFilter, showHidden, prefs, sort, scores, relTarget]);
 
   const kinds = useMemo(() => [...new Set((base?.attributes ?? []).map((a) => a.kind))].sort(), [base]);
 
@@ -159,6 +160,12 @@ export default function ExplorePage() {
     setPrefs(await api.setPref(id, name, pref));
   }
 
+  // Strings with many distinct values are not used for relationship sorting (matches the backend limit).
+  function canRelate(a: Attribute) {
+    const d = baseByName.get(a.name)?.distinct ?? a.distinct ?? 0;
+    return a.kind === "number" || a.kind === "date" || (d > 1 && d <= RELATIONSHIP_MAX_DISTINCT && a.kind !== "list" && a.kind !== "record" && a.kind !== "geo");
+  }
+
   function relate(name: string) {
     setRelTarget(name);
     setSort("relationship");
@@ -198,6 +205,7 @@ export default function ExplorePage() {
       favourite={!!prefs[openAttr.name]?.favourite}
       hidden={!!prefs[openAttr.name]?.hidden}
       inScratchpad={scratch.attributes.includes(openAttr.name)}
+      canRelate={canRelate(openAttr)}
       onClose={() => setOpen(null)}
       {...actions(openAttr)}
     />
@@ -303,7 +311,8 @@ export default function ExplorePage() {
                 hidden={!!prefs[a.name]?.hidden}
                 open={open === a.name}
                 inScratchpad={scratch.attributes.includes(a.name)}
-                score={sort === "relationship" && scores && a.name !== relTarget ? scores[a.name] ?? 0 : undefined}
+                score={sort === "relationship" && scores && a.name !== relTarget ? scores[a.name] ?? null : undefined}
+                canRelate={canRelate(a)}
                 refinement={refinementFor(a.name)}
                 {...actions(a)}
               />
@@ -342,8 +351,8 @@ export default function ExplorePage() {
                   <td>{a.max !== null && a.max !== undefined ? formatValue(a.max) : ""}</td>
                   <td className="num">
                     {sort === "relationship" && scores
-                      ? a.name === relTarget ? "" : `${Math.round((scores[a.name] ?? 0) * 100)}%`
-                      : `${Math.round((baseByName.get(a.name)?.information_potential ?? 0) * 100)}%`}
+                      ? a.name === relTarget ? "" : scores[a.name] === undefined ? "n/a" : `${Math.round(scores[a.name] * 100)}%`
+                      : `${Math.round(a.information_potential * 100)}%`}
                   </td>
                 </tr>
               ))}

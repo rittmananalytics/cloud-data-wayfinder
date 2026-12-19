@@ -240,7 +240,14 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .bar-row.selected .bar-label { font-weight: 600; }
 .bar-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .bar-others { font-size: 11px; color: var(--muted); padding-left: 2px; }
-.map-bg { fill: #f3f6fb; }
+.map-bg { fill: #f7f9fc; }
+.map-sea { fill: #eef3f9; }
+.map-land { fill: #ffffff; stroke: #cfd6e2; stroke-width: 0.6; }
+.region-map path.pickable { cursor: pointer; }
+.region-map path.pickable:hover { opacity: 0.85; }
+.map-legend { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink-2); margin-top: 4px; flex-wrap: wrap; }
+.map-legend .ramp { display: inline-flex; }
+.map-legend .ramp i { display: inline-block; width: 18px; height: 8px; }
 .map-point { fill: var(--primary); fill-opacity: 0.55; stroke: #fff; stroke-width: 0.5; }
 .box { fill: var(--primary-soft); stroke: var(--primary); stroke-width: 1.5; }
 .box-median { stroke: var(--primary); stroke-width: 2.5; }

@@ -23,6 +23,23 @@ def test_information_potential_penalises_nulls():
     assert half < full
 
 
+def test_bucketed_information_potential():
+    even = p.bucketed_information_potential(100, 0, 100, [5] * 20)
+    bunched = p.bucketed_information_potential(100, 0, 100, [95] + [0] * 18 + [5])
+    assert even > 0.99 and bunched < 0.15
+    assert p.bucketed_information_potential(100, 0, 1, [100]) == 0.0
+
+
+def test_continuous_numbers_score_from_histogram_but_integer_keys_do_not():
+    cols = [Column("price", "FLOAT64"), Column("id", "INT64")]
+    stats = {"_rows": 100, "c0_nulls": 0, "c0_distinct": 100, "c0_min": 0.0, "c0_max": 10.0, "c0_top": [],
+             "c1_nulls": 0, "c1_distinct": 100, "c1_min": 1, "c1_max": 100, "c1_top": []}
+    hist = {"price": [(b, 5) for b in range(1, 21)], "id": [(b, 5) for b in range(1, 21)]}
+    price, ident = p.summarise(cols, stats, hist)
+    assert price.information_potential > 0.99
+    assert ident.information_potential == 0.0
+
+
 def test_sample_sql_variants():
     assert p.sample_sql("a.b.c", 10, 100, True) == "SELECT * FROM `a.b.c`"
     assert "TABLESAMPLE SYSTEM" in p.sample_sql("a.b.c", 10_000_000, 1_000_000, True)

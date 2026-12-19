@@ -226,6 +226,27 @@ def information_potential(rows: int, nulls: int, distinct: int | None,
     return max(0.0, min(1.0, normalised)) * (1 - nulls / rows)
 
 
+INTEGER_TYPES = {"INT64", "INTEGER"}
+
+
+def bucketed_information_potential(rows: int, nulls: int, distinct: int | None,
+                                   bucket_counts: list[int]) -> float:
+    """Information potential for numbers and dates, from histogram bucket counts.
+
+    Exact values of a continuous number are nearly all distinct, so the entropy
+    of the value list says little. The entropy of the histogram does: an even
+    spread across the range scores high, values bunched in one bucket score low.
+    """
+    non_null = rows - nulls
+    if non_null <= 0 or not distinct or distinct <= 1 or len(bucket_counts) < 2:
+        return 0.0
+    total = sum(bucket_counts)
+    if total <= 0:
+        return 0.0
+    entropy = -sum((c / total) * math.log(c / total) for c in bucket_counts if c > 0)
+    return max(0.0, min(1.0, entropy / math.log(len(bucket_counts)))) * (1 - nulls / rows)
+
+
 def _kind(col: Column) -> str:
     if col.repeated:
         return "list"
@@ -316,5 +337,11 @@ def summarise(columns: list[Column], stats: dict[str, Any],
                 {"from": bounds[b], "to": bounds[b + 1], "count": int(counts.get(b + 1, 0))}
                 for b in range(len(bounds) - 1)
             ]
+            # Whole numbers with a distinct value on almost every row are keys (IDs) and keep a score of 0.
+            is_key = (col.bq_type in INTEGER_TYPES and prof.distinct is not None
+                      and prof.distinct >= 0.95 * max(1, rows - nulls))
+            if not is_key:
+                prof.information_potential = round(bucketed_information_potential(
+                    rows, nulls, prof.distinct, [h["count"] for h in prof.histogram]), 4)
         out.append(prof)
     return out

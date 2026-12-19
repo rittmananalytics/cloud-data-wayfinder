@@ -23,7 +23,13 @@ SCATTER_LIMIT = 2000
 CHART_LIMIT = 2000
 POINT_LIMIT = 2000
 TERM_LIMIT = 20
+# Full value counts for string attributes with up to this many values, so place names can be mapped.
+VALUE_LIMIT = 300
+VALUE_ATTRIBUTES = 20
 CACHE_SIZE = 64
+# Strings with more distinct values than this are left out of relationship sorting, as a target or
+# as a compared attribute: their top values cover too little of the data for the score to mean much.
+RELATIONSHIP_MAX_DISTINCT = 200
 STOPWORDS = {
     "that", "this", "with", "from", "have", "were", "they", "their", "there", "which",
     "would", "about", "been", "into", "than", "then", "them", "these", "what", "when",
@@ -114,6 +120,8 @@ def where_sql(refinements: list[Refinement], columns: dict[str, prof.Column]) ->
 def bucket_expr(col: prof.Column, profile: dict[str, Any]) -> str | None:
     """Expression that puts each value in one of at most about 21 groups, as a string."""
     if col.repeated or not col.is_groupable:
+        return None
+    if not (col.is_numeric or col.is_date) and (profile.get("distinct") or 0) > RELATIONSHIP_MAX_DISTINCT:
         return None
     c = prof.quote(col.name)
     if (col.is_numeric or col.is_date) and profile.get("histogram"):
@@ -312,6 +320,19 @@ def terms_sql(table: str, cols: list[prof.Column], where: str = "") -> str | Non
     return "\nUNION ALL\n".join(branches) or None
 
 
+def values_sql(table: str, cols: list[prof.Column], where: str = "") -> str | None:
+    """Value counts for low-cardinality string attributes (used for region maps)."""
+    cond = f" WHERE {where}" if where else ""
+    branches = []
+    for c in cols:
+        name = c.name.replace("\\", "\\\\").replace("'", "\\'")
+        branches.append(
+            f"(SELECT '{name}' AS attribute, {prof.quote(c.name)} AS value, COUNT(*) AS n "
+            f"FROM {prof.quote(table)}{cond} GROUP BY value ORDER BY n DESC LIMIT {VALUE_LIMIT})"
+        )
+    return "\nUNION ALL\n".join(branches) or None
+
+
 def lat_lon_pairs(names: list[str]) -> list[tuple[str, str]]:
     """Pairs of attributes that look like latitude and longitude, e.g. start_lat and start_lng."""
     lower = {n.lower(): n for n in names}
@@ -422,6 +443,15 @@ class Explorer:
         if tsql:
             for r in self._q(ds, tsql):
                 by_name[r["attribute"]].setdefault("terms", []).append({"value": r["term"], "count": int(r["n"])})
+        value_cols = [columns[a["name"]] for a in refined
+                      if a["kind"] == "string" and a.get("distinct") and 2 <= a["distinct"] <= VALUE_LIMIT
+                      ][:VALUE_ATTRIBUTES]
+        vsql = values_sql(table, value_cols, where)
+        if vsql:
+            for r in self._q(ds, vsql):
+                if r["value"] is not None:
+                    by_name[r["attribute"]].setdefault("values", []).append(
+                        {"value": r["value"], "count": int(r["n"])})
         geo_cols = [columns[a["name"]] for a in refined
                     if a["kind"] == "geo" or a.get("semantic_type") == "geo"]
         pairs = lat_lon_pairs([a["name"] for a in refined
@@ -448,7 +478,7 @@ class Explorer:
             by_name = {p["name"]: p for p in profiles}
             texpr = bucket_expr(columns[target], by_name[target])
             if texpr is None:
-                raise ExploreError(f"Cannot relate other attributes to {target}")
+                raise ExploreError(f"{target} has too many distinct values to sort by relationship")
             others = []
             for p in profiles:
                 if p["name"] == target:
