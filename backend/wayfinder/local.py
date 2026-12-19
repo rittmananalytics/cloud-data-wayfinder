@@ -161,6 +161,9 @@ class LocalWarehouse:
             self.con.execute("INSERT OR IGNORE INTO _wf_datasets VALUES (?, ?)",
                              [dataset_id, location or self.location])
 
+    def validate(self, sql: str, location: str | None = None) -> None:
+        self.query(f"SELECT * FROM ({sql}) AS _check LIMIT 0", location)
+
     def read_head(self, uri: str, nbytes: int = 65536) -> bytes:
         with open(self._gcs_path(uri), "rb") as f:
             return f.read(nbytes)
@@ -202,15 +205,13 @@ class LocalWarehouse:
         if m:
             kind, table_id, options, body = m.groups()
             desc = re.search(r"description\s*=\s*'((?:[^'\\]|\\.)*)'", options or "")
-            self.con.execute(f"DROP VIEW IF EXISTS {table_name(table_id)}")
-            self.con.execute(f"DROP TABLE IF EXISTS {table_name(table_id)}")
+            self._drop(table_id)
             self.con.execute(f"CREATE {kind.upper()} {table_name(table_id)} AS {translate(body)}")
             self._register(table_id, kind.upper(), desc.group(1) if desc else "")
             return []
         m = re.match(r"DROP (?:EXTERNAL )?(TABLE|VIEW)(?: IF EXISTS)? `([^`]+)`$", sql, re.I)
         if m:
-            self.con.execute(f"DROP VIEW IF EXISTS {table_name(m.group(2))}")
-            self.con.execute(f"DROP TABLE IF EXISTS {table_name(m.group(2))}")
+            self._drop(m.group(2))
             self.con.execute("DELETE FROM _wf_tables WHERE id = ?", [m.group(2)])
             return []
         cur = self.con.execute(translate(sql))
@@ -248,10 +249,17 @@ class LocalWarehouse:
             src_cols = [r[0] for r in self.con.execute(f"DESCRIBE SELECT * FROM {source}").fetchall()]
             # BigQuery names all-text columns string_field_N when it can't see the header.
             select = ", ".join(f'"{s}" AS string_field_{i}' for i, s in enumerate(src_cols))
-        self.con.execute(f"DROP VIEW IF EXISTS {table_name(table_id)}")
+        self._drop(table_id)
         self.con.execute(f"CREATE VIEW {table_name(table_id)} AS SELECT {select} FROM {source}")
         self._register(table_id, "EXTERNAL", "", uri, fmt)
         return []
+
+    def _drop(self, table_id: str) -> None:
+        name = table_id
+        if self.con.execute("SELECT 1 FROM duckdb_views() WHERE view_name = ?", [name]).fetchone():
+            self.con.execute(f"DROP VIEW {table_name(name)}")
+        if self.con.execute("SELECT 1 FROM duckdb_tables() WHERE table_name = ?", [name]).fetchone():
+            self.con.execute(f"DROP TABLE {table_name(name)}")
 
     def _register(self, table_id: str, table_type: str, description: str = "",
                   source_uris: str = "", source_format: str = "") -> None:

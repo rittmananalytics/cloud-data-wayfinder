@@ -89,7 +89,12 @@ class Transformer:
 
     def save_script(self, dataset_id: str, steps: list[Step]) -> dict[str, Any]:
         _, script, table, cols = self._base(dataset_id)
-        compile_script(table, cols, steps)  # raises on an invalid script
+        compiled = compile_script(table, cols, steps)  # raises on an invalid script
+        # Check the SQL with the warehouse too, so a bad expression is not saved.
+        validate = getattr(self.wh, "validate", None)
+        if validate is not None and steps:
+            ds = self._dataset(dataset_id)
+            validate(compiled.sql, location=ds.get("location") or None)
         committed = min(script["committed_steps"], len(steps))
         self.store.save_script(dataset_id, [_step_dict(s) for s in steps],
                                committed_steps=committed)

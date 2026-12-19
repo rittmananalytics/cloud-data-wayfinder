@@ -77,6 +77,11 @@ class BigQueryWarehouse:
         job = self.client.query(sql, location=location or None)
         return [dict(row.items()) for row in job.result()]
 
+    def validate(self, sql: str, location: str | None = None) -> None:
+        """Dry-run a query: raises the BigQuery error if the SQL is invalid. Costs nothing."""
+        config = self._bq.QueryJobConfig(dry_run=True, use_query_cache=False)
+        self.client.query(sql, job_config=config, location=location or None)
+
     def read_head(self, uri: str, nbytes: int = 65536) -> bytes:
         """Read the first bytes of a GCS object with the application's credentials."""
         import google.auth

@@ -1,0 +1,16 @@
+{
+  "name": "wayfinder-e2e",
+  "private": true,
+  "version": "0.1.0",
+  "description": "End-to-end acceptance tests for Wayfinder",
+  "scripts": {
+    "test": "playwright test",
+    "test:local": "E2E_MODE=local playwright test",
+    "test:bq": "E2E_MODE=bigquery playwright test",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "^22.0.0"
+  }
+}
