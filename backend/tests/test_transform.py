@@ -138,6 +138,8 @@ def test_stats_and_sqlx():
     s = column_stats_sql(c.sql, c.columns)
     assert "COUNTIF(`price` IS NULL) AS n2" in s and "APPROX_COUNT_DISTINCT(`price`) AS d2" in s
     x = sqlx(c, "wayfinder_out_eu", "rides_clean", 'Say "hi"', "p.d.t")
+    assert "  bigquery: { labels: { created_by: \"wayfinder\" } }" in x
+    assert "bigqueryOptions" not in x
     assert x.startswith('config {\n  type: "table",\n  schema: "wayfinder_out_eu",\n  name: "rides_clean",')
     assert 'description: "Say \\"hi\\""' in x and "-- 1. Trim weather_raw" in x
     assert workflow_settings("p", "EU", "out").startswith("defaultProject: p\ndefaultLocation: EU\n")

@@ -488,7 +488,7 @@ def sqlx(compiled: Compiled, schema: str, name: str, description: str, source_ta
         f'  name: "{name}",\n'
         f'  description: "{desc}",\n'
         '  tags: ["wayfinder"],\n'
-        '  bigqueryOptions: { labels: { created_by: "wayfinder" } }\n'
+        '  bigquery: { labels: { created_by: "wayfinder" } }\n'
         "}\n\n"
         f"-- Source: {source_table}\n"
         f"-- Steps: {len(compiled.labels)}\n\n"
