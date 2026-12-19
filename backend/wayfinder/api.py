@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from . import __version__
 from .catalog import Catalog, CatalogError
 from .config import get_settings
+from .explore import Dimension, Explorer, ExploreError, Measure, Refinement
 from .meta import MetaStore
 
 log = logging.getLogger("wayfinder")
@@ -32,6 +33,12 @@ def get_catalog() -> Catalog:
 
     settings = get_settings()
     return Catalog(settings, MetaStore(settings.meta_db), BigQueryWarehouse(settings.gcp_project))
+
+
+@lru_cache
+def get_explorer() -> Explorer:
+    catalog = get_catalog()
+    return Explorer(catalog.store, catalog.wh)
 
 
 class RegisterTable(BaseModel):
@@ -165,4 +172,111 @@ def set_tags(dataset_id: str, body: Tags, catalog: Catalog = Depends(get_catalog
 def delete_dataset(dataset_id: str, catalog: Catalog = Depends(get_catalog)) -> dict[str, str]:
     """Remove a dataset from the catalog. The source table is not touched."""
     catalog.store.delete_dataset(dataset_id)
+    return {"status": "deleted"}
+
+
+# Explore
+
+class RefinementIn(BaseModel):
+    attribute: str
+    op: str = "in"
+    values: list[str | float | int | bool] = []
+    lo: float | None = None
+    hi: float | None = None
+    inclusive: bool = False
+
+
+class ExploreQuery(BaseModel):
+    refinements: list[RefinementIn] = []
+
+
+class RelationshipQuery(ExploreQuery):
+    target: str
+
+
+class DimensionIn(BaseModel):
+    attribute: str
+    grain: str | None = None
+
+
+class MeasureIn(BaseModel):
+    agg: str = "count"
+    attribute: str | None = None
+
+
+class ChartQuery(ExploreQuery):
+    type: str = "bar"
+    dimensions: list[DimensionIn] = []
+    measures: list[MeasureIn] = []
+
+
+class PrefIn(BaseModel):
+    favourite: bool | None = None
+    hidden: bool | None = None
+
+
+class SavedChartIn(BaseModel):
+    title: str
+    config: dict[str, Any]
+
+
+def _refinements(q: ExploreQuery) -> list[Refinement]:
+    return [Refinement(**r.model_dump()) for r in q.refinements]
+
+
+def _explore_call(fn: Any) -> Any:
+    try:
+        return fn()
+    except KeyError as exc:
+        raise HTTPException(404, "Dataset not found") from exc
+    except ExploreError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/datasets/{dataset_id}/explore")
+def explore(dataset_id: str, body: ExploreQuery,
+            explorer: Explorer = Depends(get_explorer)) -> dict[str, Any]:
+    result = _explore_call(lambda: explorer.attributes(dataset_id, _refinements(body)))
+    return {**result, "prefs": explorer.store.get_prefs(dataset_id)}
+
+
+@app.post("/api/datasets/{dataset_id}/relationships")
+def relationships(dataset_id: str, body: RelationshipQuery,
+                  explorer: Explorer = Depends(get_explorer)) -> dict[str, float]:
+    return _explore_call(lambda: explorer.relationships(dataset_id, body.target, _refinements(body)))
+
+
+@app.post("/api/datasets/{dataset_id}/chart")
+def chart(dataset_id: str, body: ChartQuery,
+          explorer: Explorer = Depends(get_explorer)) -> dict[str, Any]:
+    dims = [Dimension(**d.model_dump()) for d in body.dimensions]
+    measures = [Measure(**m.model_dump()) for m in body.measures]
+    return _explore_call(lambda: explorer.chart(dataset_id, dims, measures, body.type,
+                                                _refinements(body)))
+
+
+@app.put("/api/datasets/{dataset_id}/attributes/{name}/prefs")
+def set_pref(dataset_id: str, name: str, body: PrefIn,
+             catalog: Catalog = Depends(get_catalog)) -> dict[str, dict[str, bool]]:
+    catalog.store.set_pref(dataset_id, name, body.favourite, body.hidden)
+    return catalog.store.get_prefs(dataset_id)
+
+
+@app.get("/api/datasets/{dataset_id}/charts")
+def list_charts(dataset_id: str, catalog: Catalog = Depends(get_catalog)) -> list[dict[str, Any]]:
+    return catalog.store.list_charts(dataset_id)
+
+
+@app.post("/api/datasets/{dataset_id}/charts")
+def save_chart(dataset_id: str, body: SavedChartIn,
+               catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    if not catalog.store.get_dataset(dataset_id):
+        raise HTTPException(404, "Dataset not found")
+    chart_id = catalog.store.save_chart(dataset_id, body.title, body.config)
+    return {"id": chart_id}
+
+
+@app.delete("/api/charts/{chart_id}")
+def delete_chart(chart_id: int, catalog: Catalog = Depends(get_catalog)) -> dict[str, str]:
+    catalog.store.delete_chart(chart_id)
     return {"status": "deleted"}

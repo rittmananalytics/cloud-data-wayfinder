@@ -73,6 +73,8 @@ class AttributeProfile:
     histogram: list[dict[str, Any]] = field(default_factory=list)
     # Hints for string columns whose values look like another type.
     semantic_type: str | None = None
+    # Non-null values that do not match the semantic type (for example "n/a" in a number column).
+    anomalies: int | None = None
     information_potential: float = 0.0
 
     @property
@@ -107,8 +109,11 @@ def sample_sql(source: str, num_rows: int | None, sample_rows: int, native: bool
     return f"SELECT * FROM {quote(source)} LIMIT {sample_rows}"
 
 
-def stats_sql(table: str, columns: list[Column]) -> str:
-    """One-row query with profile statistics for every column."""
+def stats_sql(table: str, columns: list[Column], where: str = "") -> str:
+    """One-row query with profile statistics for every column.
+
+    ``where`` is an optional SQL condition, used by Explore for refinements.
+    """
     parts = ["COUNT(*) AS _rows"]
     for i, col in enumerate(columns):
         c = quote(col.name)
@@ -136,10 +141,11 @@ def stats_sql(table: str, columns: list[Column]) -> str:
             parts.append(f"COUNTIF({' OR '.join(date_checks)}) AS {p}_as_date")
             parts.append(f"COUNTIF(LOWER({c}) IN ('true', 'false', 'yes', 'no')) AS {p}_as_bool")
             parts.append(f"COUNTIF(SAFE.ST_GEOGFROMTEXT({c}) IS NOT NULL) AS {p}_as_geo")
-    return "SELECT\n  " + ",\n  ".join(parts) + f"\nFROM {quote(table)}"
+    sql = "SELECT\n  " + ",\n  ".join(parts) + f"\nFROM {quote(table)}"
+    return sql + (f"\nWHERE {where}" if where else "")
 
 
-def _to_number_sql(col: Column) -> str:
+def to_number_sql(col: Column) -> str:
     c = quote(col.name)
     if col.bq_type == "DATE":
         return f"UNIX_DATE({c})"
@@ -173,19 +179,21 @@ def bucket_bounds(lo: float, hi: float, buckets: int = HISTOGRAM_BUCKETS) -> lis
     return [lo + step * i for i in range(1, buckets)]
 
 
-def histogram_sql(table: str, columns: list[tuple[Column, float, float]]) -> str | None:
+def histogram_sql(table: str, columns: list[tuple[Column, float, float]],
+                  where: str = "") -> str | None:
     """Bucket counts for numeric and date columns, one UNION ALL branch per column."""
+    extra = f" AND ({where})" if where else ""
     branches = []
     for col, lo, hi in columns:
         bounds = bucket_bounds(lo, hi)
         if not bounds:
             continue
         arr = "[" + ", ".join(repr(float(b)) for b in bounds) + "]"
-        expr = _to_number_sql(col)
+        expr = to_number_sql(col)
         name = col.name.replace("'", "\\'")
         branches.append(
             f"SELECT '{name}' AS attribute, RANGE_BUCKET({expr}, {arr}) AS bucket, COUNT(*) AS n "
-            f"FROM {quote(table)} WHERE {quote(col.name)} IS NOT NULL GROUP BY bucket"
+            f"FROM {quote(table)} WHERE {quote(col.name)} IS NOT NULL{extra} GROUP BY bucket"
         )
     if not branches:
         return None
@@ -255,8 +263,15 @@ def _semantic_type(col: Column, stats: dict[str, Any], prefix: str, non_null: in
 
 
 def summarise(columns: list[Column], stats: dict[str, Any],
-              histograms: dict[str, list[tuple[int, int]]] | None = None) -> list[AttributeProfile]:
-    """Build attribute profiles from the stats row and histogram results."""
+              histograms: dict[str, list[tuple[int, int]]] | None = None,
+              ranges: dict[str, tuple[float, float]] | None = None) -> list[AttributeProfile]:
+    """Build attribute profiles from the stats row and histogram results.
+
+    ``ranges`` gives the (low, high) used for each histogram when it is not
+    the attribute's own min and max. Explore uses the unrefined range so
+    charts keep the same buckets while refinements change.
+    """
+    ranges = ranges or {}
     rows = int(stats.get("_rows") or 0)
     histograms = histograms or {}
     out = []
@@ -284,10 +299,16 @@ def summarise(columns: list[Column], stats: dict[str, Any],
             top_values=top_values,
             semantic_type=semantic,
         )
+        if semantic in ("number", "date", "boolean", "geo"):
+            key = {"number": "as_number", "date": "as_date", "boolean": "as_bool", "geo": "as_geo"}[semantic]
+            prof.anomalies = max(0, rows - nulls - int(stats.get(f"{p}_{key}") or 0))
         prof.information_potential = round(information_potential(
             rows, nulls, prof.distinct, [t["count"] for t in top_values]), 4)
-        if col.name in histograms and prof.min is not None:
-            lo, hi = to_number(col, prof.min), to_number(col, prof.max)
+        if col.name in histograms and (col.name in ranges or prof.min is not None):
+            if col.name in ranges:
+                lo, hi = ranges[col.name]
+            else:
+                lo, hi = to_number(col, prof.min), to_number(col, prof.max)
             bounds = [lo, *bucket_bounds(lo, hi), hi]
             counts = dict(histograms[col.name])
             # RANGE_BUCKET returns 1..len(inner bounds)+1 for values >= min.

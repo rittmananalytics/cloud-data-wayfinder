@@ -45,6 +45,20 @@ CREATE TABLE IF NOT EXISTS attributes (
     profile TEXT NOT NULL,            -- JSON AttributeProfile
     PRIMARY KEY (dataset_id, name)
 );
+CREATE TABLE IF NOT EXISTS attribute_prefs (
+    dataset_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    favourite INTEGER DEFAULT 0,
+    hidden INTEGER DEFAULT 0,
+    PRIMARY KEY (dataset_id, name)
+);
+CREATE TABLE IF NOT EXISTS saved_charts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    dataset_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    config TEXT NOT NULL,             -- JSON: chart type, attributes, refinements
+    created_at TEXT
+);
 CREATE TABLE IF NOT EXISTS tags (
     dataset_id TEXT NOT NULL,
     tag TEXT NOT NULL,
@@ -124,7 +138,7 @@ class MetaStore:
         return out
 
     def delete_dataset(self, dataset_id: str) -> None:
-        for table in ("attributes", "tags"):
+        for table in ("attributes", "tags", "attribute_prefs", "saved_charts"):
             self._exec(f"DELETE FROM {table} WHERE dataset_id = ?", (dataset_id,))
         self._exec("DELETE FROM datasets WHERE id = ?", (dataset_id,))
 
@@ -157,3 +171,39 @@ class MetaStore:
         self._exec("DELETE FROM tags WHERE dataset_id = ?", (dataset_id,))
         for t in sorted({t.strip() for t in tags if t.strip()}):
             self._exec("INSERT INTO tags (dataset_id, tag) VALUES (?, ?)", (dataset_id, t))
+
+    # Explore: attribute favourites and hidden flags
+
+    def get_prefs(self, dataset_id: str) -> dict[str, dict[str, bool]]:
+        rows = self._exec("SELECT name, favourite, hidden FROM attribute_prefs WHERE dataset_id = ?",
+                          (dataset_id,))
+        return {r["name"]: {"favourite": bool(r["favourite"]), "hidden": bool(r["hidden"])} for r in rows}
+
+    def set_pref(self, dataset_id: str, name: str, favourite: bool | None = None,
+                 hidden: bool | None = None) -> None:
+        current = self.get_prefs(dataset_id).get(name, {"favourite": False, "hidden": False})
+        fav = current["favourite"] if favourite is None else favourite
+        hid = current["hidden"] if hidden is None else hidden
+        self._exec(
+            "INSERT INTO attribute_prefs (dataset_id, name, favourite, hidden) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(dataset_id, name) DO UPDATE SET favourite = excluded.favourite, "
+            "hidden = excluded.hidden",
+            (dataset_id, name, int(fav), int(hid)),
+        )
+
+    # Explore: saved scratchpad charts (shown on Discover pages in a later step)
+
+    def save_chart(self, dataset_id: str, title: str, config: dict[str, Any]) -> int:
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO saved_charts (dataset_id, title, config, created_at) VALUES (?, ?, ?, ?)",
+                (dataset_id, title, json.dumps(config), _now()))
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def list_charts(self, dataset_id: str) -> list[dict[str, Any]]:
+        rows = self._exec("SELECT * FROM saved_charts WHERE dataset_id = ? ORDER BY id", (dataset_id,))
+        return [{**dict(r), "config": json.loads(r["config"])} for r in rows]
+
+    def delete_chart(self, chart_id: int) -> None:
+        self._exec("DELETE FROM saved_charts WHERE id = ?", (chart_id,))
