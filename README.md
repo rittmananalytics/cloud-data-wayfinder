@@ -21,7 +21,7 @@ Screen mockups are in [docs/ui-feature-reference.md](docs/ui-feature-reference.m
 
 ## Requirements
 
-- Python 3.11 or later
+- Python 3.11 or later. On a Mac the built-in `python3` is 3.9, so install a newer one with `brew install python@3.12`.
 - Node.js 20 or later
 - A Google Cloud project with BigQuery enabled
 - Google credentials: run `gcloud auth application-default login`
@@ -34,7 +34,8 @@ Backend:
 
 ```bash
 cd backend
-python -m venv .venv && source .venv/bin/activate
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install --upgrade pip
 pip install -e ".[dev]"
 export WAYFINDER_GCP_PROJECT=my-project
 uvicorn wayfinder.api:app --reload --port 8000
