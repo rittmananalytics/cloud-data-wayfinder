@@ -76,11 +76,21 @@ function Legend({ series }: { series: { name: string; colour: string }[] }) {
   );
 }
 
-function CartesianChart({ result, type, dims, width, height, measureIndex, ordered }: {
+/** Called with the raw values of the clicked mark's dimensions; undefined where the mark has none. */
+export type PickHandler = (values: unknown[]) => void;
+
+function CartesianChart({ result, type, dims, width, height, measureIndex, ordered, onPick }: {
   result: ChartResult; type: ChartType; dims: number; width: number; height: number; measureIndex: number; ordered: boolean;
+  onPick?: PickHandler;
 }) {
   const [tip, show, hide] = useTooltip();
   let { cats, series } = buildSeries(result, dims, measureIndex);
+  const raw0 = new Map(result.rows.map((r) => [key(r[0]), r[0]]));
+  const raw1 = new Map(result.rows.map((r) => [key(r[1]), r[1]]));
+  const pick = onPick
+    ? (c: string, s: string) => onPick([raw0.get(c), dims >= 2 && s !== "Other" ? raw1.get(s) : undefined])
+    : undefined;
+  const pickClass = pick ? "pickable" : undefined;
   // Unordered categories come largest first, so only the long tail is cut. Dates and numbers are never cut.
   const truncated = !ordered && (type === "column" || type === "bar") && cats.length > MAX_CATEGORIES;
   if (truncated) cats = cats.slice(0, MAX_CATEGORIES);
@@ -117,6 +127,7 @@ function CartesianChart({ result, type, dims, width, height, measureIndex, order
         ys.forEach((v, i) =>
           marks.push(
             <circle key={`p${s.name}${i}`} cx={x(i)} cy={10 + plotH - val(v)} r={3} fill={s.colour} stroke="#fff" strokeWidth={1}
+              className={pickClass} onClick={() => { hide(); pick?.(cats[i], s.name); }}
               onMouseMove={(e) => show(e, `${formatValue(cats[i])} · ${formatValue(s.name)}: ${formatNumber(s.values.get(cats[i]) ?? 0)}`)}
               onMouseLeave={hide} />,
           ),
@@ -137,9 +148,11 @@ function CartesianChart({ result, type, dims, width, height, measureIndex, order
         marks.push(
           horizontal ? (
             <rect key={`${i}${s.name}`} x={left + a} y={10 + band * i + gap / 2} width={len} height={band - gap} fill={s.colour} rx={2}
+              className={pickClass} onClick={() => { hide(); pick?.(c, s.name); }}
               onMouseMove={(e) => show(e, tipText)} onMouseLeave={hide} />
           ) : (
             <rect key={`${i}${s.name}`} x={left + band * i + gap / 2} y={10 + plotH - a - len} width={band - gap} height={len} fill={s.colour} rx={2}
+              className={pickClass} onClick={() => { hide(); pick?.(c, s.name); }}
               onMouseMove={(e) => show(e, tipText)} onMouseLeave={hide} />
           ),
         );
@@ -233,14 +246,22 @@ function ScatterChart({ result, width, height }: { result: ChartResult; width: n
   );
 }
 
-export function ResultTable({ result }: { result: ChartResult }) {
+export function ResultTable({ result, pickColumns = 0, onPick }: { result: ChartResult; pickColumns?: number; onPick?: PickHandler }) {
   return (
     <div className="result-table">
       <table>
         <thead><tr>{result.columns.map((c, i) => <th key={i}>{c}</th>)}</tr></thead>
         <tbody>
           {result.rows.slice(0, 500).map((r, i) => (
-            <tr key={i}>{r.map((v, j) => <td key={j} className={typeof v === "number" ? "num" : ""}>{formatValue(v)}</td>)}</tr>
+            <tr key={i}>{r.map((v, j) => {
+              const pickable = onPick && j < pickColumns;
+              const cls = [typeof v === "number" ? "num" : "", pickable ? "pickable-cell" : ""].join(" ").trim();
+              return (
+                <td key={j} className={cls} onClick={pickable ? () => onPick(r.slice(0, pickColumns).map((x, k) => (k === j ? x : undefined))) : undefined}>
+                  {formatValue(v)}
+                </td>
+              );
+            })}</tr>
           ))}
         </tbody>
       </table>
@@ -249,13 +270,16 @@ export function ResultTable({ result }: { result: ChartResult }) {
   );
 }
 
-export default function ChartView({ result, type, dims, width, ordered = false }: {
-  result: ChartResult; type: ChartType; dims: number; width: number; ordered?: boolean;
+export default function ChartView({ result, type, dims, width, ordered = false, height = 300, onPick }: {
+  result: ChartResult; type: ChartType; dims: number; width: number; ordered?: boolean; height?: number; onPick?: PickHandler;
 }) {
   if (!result.rows.length) return <div className="chart-empty">No records match</div>;
-  if (type === "table") return <ResultTable result={result} />;
-  if (type === "scatter") return <ScatterChart result={result} width={width} height={300} />;
-  if (type === "map") return <MapChart rows={result.rows.map((r) => [r[0], r[dims]])} measure={result.columns[dims]} width={Math.min(width, 900)} />;
+  if (type === "table") return <ResultTable result={result} pickColumns={dims} onPick={onPick} />;
+  if (type === "scatter") return <ScatterChart result={result} width={width} height={height} />;
+  if (type === "map") {
+    return <MapChart rows={result.rows.map((r) => [r[0], r[dims]])} measure={result.columns[dims]} width={Math.min(width, 900)}
+      height={height} onPick={onPick ? (v) => onPick([v]) : undefined} />;
+  }
   const measures = result.columns.length - dims;
   // Measures with different scales never share an axis: one chart per measure.
   const count = dims >= 2 ? 1 : measures;
@@ -264,7 +288,8 @@ export default function ChartView({ result, type, dims, width, ordered = false }
       {Array.from({ length: count }, (_, m) => (
         <div key={m}>
           {count > 1 && <h4 className="multiple-title">{result.columns[dims + m]}</h4>}
-          <CartesianChart result={result} type={type} dims={dims} width={width} height={count > 1 ? 200 : 300} measureIndex={m} ordered={ordered} />
+          <CartesianChart result={result} type={type} dims={dims} width={width} height={count > 1 ? Math.round(height * 0.66) : height}
+            measureIndex={m} ordered={ordered} onPick={onPick} />
         </div>
       ))}
     </div>

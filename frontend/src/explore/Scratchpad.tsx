@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, Attribute, ChartResult, Refinement, SavedChart } from "../api";
 import Icon from "../components/Icon";
 import ChartView from "./ChartView";
+import AddToPageDialog from "../discover/AddToPageDialog";
 import { useMappableNames } from "./maps";
-import { AGG_LABELS, AGGREGATES, ChartType, chartOptions } from "./chartPick";
+import { AGG_LABELS, AGGREGATES, ChartType, chartOptions, chartTitle } from "./chartPick";
 
 export const SCRATCHPAD_MAX = 4;
 
@@ -15,6 +16,7 @@ export interface ScratchpadState {
 
 interface Props {
   datasetId: string;
+  datasetName: string;
   attrs: Attribute[];
   state: ScratchpadState;
   refinements: Refinement[];
@@ -22,7 +24,7 @@ interface Props {
   onLoad: (config: Record<string, unknown>) => void;
 }
 
-export default function Scratchpad({ datasetId, attrs, state, refinements, onChange, onLoad }: Props) {
+export default function Scratchpad({ datasetId, datasetName, attrs, state, refinements, onChange, onLoad }: Props) {
   const byName = useMemo(() => new Map(attrs.map((a) => [a.name, a])), [attrs]);
   const selected = state.attributes.map((n) => byName.get(n)).filter((a): a is Attribute => !!a);
   const mappable = useMappableNames(selected);
@@ -34,6 +36,7 @@ export default function Scratchpad({ datasetId, attrs, state, refinements, onCha
   const [loading, setLoading] = useState(false);
   const [saved, setSaved] = useState<SavedChart[]>([]);
   const [showSql, setShowSql] = useState(false);
+  const [toPage, setToPage] = useState(false);
   const [width, setWidth] = useState(800);
   const ref = useRef<HTMLDivElement>(null);
   const specKey = JSON.stringify([option?.spec, refinements]);
@@ -115,6 +118,7 @@ export default function Scratchpad({ datasetId, attrs, state, refinements, onCha
         {selected.length > 0 && (
           <>
             <button className="btn small" onClick={save} disabled={!result}><Icon name="save" size={14} /> Save chart</button>
+            <button className="btn small" onClick={() => setToPage(true)} disabled={!result}><Icon name="layout" size={14} /> Add to Discover page</button>
             <button className="link small" onClick={() => onChange({ attributes: [], aggs: {} })}>Clear</button>
           </>
         )}
@@ -141,6 +145,11 @@ export default function Scratchpad({ datasetId, attrs, state, refinements, onCha
             </div>
           )}
         </div>
+      )}
+      {toPage && option && (
+        <AddToPageDialog datasetId={datasetId} datasetName={datasetName} title={chartTitle(option.spec)}
+          config={{ chart_type: option.type, spec: option.spec, attributes: state.attributes, aggs: state.aggs }}
+          onClose={() => setToPage(false)} />
       )}
     </section>
   );

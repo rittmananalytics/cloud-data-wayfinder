@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, DatasetDetail, formatCount } from "../api";
 import Icon from "./Icon";
+import NewProjectDialog from "../discover/NewProjectDialog";
 
 type Tab = "info" | "attributes" | "related";
 
@@ -24,6 +25,7 @@ export default function QuickLook({
   const [tab, setTab] = useState<Tab>("info");
   const [tagText, setTagText] = useState("");
   const [error, setError] = useState("");
+  const [newProject, setNewProject] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -155,14 +157,24 @@ export default function QuickLook({
           <button className="link" onClick={() => navigate(`/datasets/${encodeURIComponent(ds.id)}/transform`)} disabled={ds.status !== "ready"}>
             Transform
           </button>
+          <button className="link" onClick={() => setNewProject(true)} disabled={ds.status !== "ready"}>New project with this data set</button>
           <button className="link" onClick={onPreview}>Preview</button>
           <button className="link" onClick={reprofile}>Re-profile</button>
           <button className="link danger" onClick={remove}>Remove from catalog</button>
+          {ds.projects?.length > 0 && (
+            <>
+              <h4>Used in projects</h4>
+              {ds.projects.map((p) => (
+                <button key={p.id} className="link small" onClick={() => navigate(`/projects/${p.id}`)}>{p.name}</button>
+              ))}
+            </>
+          )}
           <h4>Summary</h4>
           <p><strong>{ds.views}</strong> views</p>
           <p className="muted small">Last updated<br />{new Date(ds.updated_at).toLocaleString()}</p>
         </div>
       )}
+      {newProject && ds && <NewProjectDialog initialDataset={ds.id} onClose={() => setNewProject(false)} />}
       <button className="icon-btn ql-close" onClick={onClose} aria-label="Close quick look"><Icon name="close" /></button>
       {onNext && (
         <button className="ql-nav right" onClick={onNext} aria-label="Next data set"><Icon name="chevronRight" size={28} /></button>

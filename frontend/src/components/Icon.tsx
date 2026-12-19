@@ -31,6 +31,11 @@ const paths: Record<string, string> = {
   down: "M12 5v14M6 13l6 6 6-6",
   play: "M7 4v16l13-8z",
   code: "M8 7l-5 5 5 5M16 7l5 5-5 5",
+  expand: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+  shrink: "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5",
+  edit: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4",
+  layout: "M3 4h18v16H3zM9 4v16M15 4v16",
+  database: "M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
   compass: "M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20zm4-14-2.5 5.5L8 16l2.5-5.5z",
 };
 

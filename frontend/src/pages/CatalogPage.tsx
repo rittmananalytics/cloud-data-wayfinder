@@ -1,11 +1,13 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, Dataset, formatCount, SearchResult } from "../api";
+import { api, Dataset, formatCount, Project, SearchResult } from "../api";
 import AddDataDialog from "../components/AddDataDialog";
 import Icon from "../components/Icon";
 import PreviewModal from "../components/PreviewModal";
 import QuickLook from "../components/QuickLook";
 import RefinePanel, { Filters } from "../components/RefinePanel";
+import NewProjectDialog from "../discover/NewProjectDialog";
+import ProjectList from "../discover/ProjectList";
 
 const FILTER_KEYS = ["q", "source_type", "tag", "has_dates", "has_geo", "min_rows", "max_rows", "min_attributes", "max_attributes", "sort"];
 const CARD_MIN_WIDTH = 250;
@@ -46,6 +48,9 @@ export default function CatalogPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [preview, setPreview] = useState<Dataset | null>(null);
   const [adding, setAdding] = useState(false);
+  const [projects, setProjects] = useState<Project[] | null>(null);
+  const [newProject, setNewProject] = useState(false);
+  const tab = params.get("tab") === "projects" ? "projects" : "datasets";
   const [columns, setColumns] = useState(4);
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -54,6 +59,18 @@ export default function CatalogPage() {
   }, [filters]);
 
   useEffect(load, [load]);
+
+  const loadProjects = useCallback(() => {
+    api.projects().then(setProjects).catch((e) => setError(String(e.message ?? e)));
+  }, []);
+  useEffect(loadProjects, [loadProjects]);
+
+  function setTab(t: "projects" | "datasets") {
+    const next = new URLSearchParams(params);
+    if (t === "projects") next.set("tab", "projects"); else next.delete("tab");
+    setParams(next);
+    setSelected(null);
+  }
 
   // Poll while any data set is still being profiled.
   useEffect(() => {
@@ -85,19 +102,25 @@ export default function CatalogPage() {
 
   return (
     <div className="catalog">
-      <RefinePanel facets={result?.facets ?? {}} filters={filters} onChange={update} />
+      {tab === "datasets" && <RefinePanel facets={result?.facets ?? {}} filters={filters} onChange={update} />}
       <section className="catalog-main">
         <div className="catalog-tabs">
-          <button className="catalog-tab" disabled title="Projects arrive with the Discover step">
-            <span className="big">0</span> Projects
+          <button className={`catalog-tab${tab === "projects" ? " active" : ""}`} onClick={() => setTab("projects")}>
+            <span className="big">{projects?.length ?? "…"}</span> Projects
           </button>
-          <button className="catalog-tab active">
+          <button className={`catalog-tab${tab === "datasets" ? " active" : ""}`} onClick={() => setTab("datasets")}>
             <span className="big">{result?.total ?? "…"}</span> Data Sets
           </button>
-          <button className="btn primary add" onClick={() => setAdding(true)}>
-            <Icon name="plus" size={14} /> Data set
-          </button>
-          <label className="sort">
+          {tab === "projects" ? (
+            <button className="btn primary add" onClick={() => setNewProject(true)}>
+              <Icon name="plus" size={14} /> Project
+            </button>
+          ) : (
+            <button className="btn primary add" onClick={() => setAdding(true)}>
+              <Icon name="plus" size={14} /> Data set
+            </button>
+          )}
+          {tab === "datasets" && <label className="sort">
             Sort
             <select value={filters.sort ?? "name"} onChange={(e) => update({ sort: e.target.value })}>
               <option value="name">Name</option>
@@ -105,8 +128,11 @@ export default function CatalogPage() {
               <option value="views">Most viewed</option>
               <option value="rows">Most records</option>
             </select>
-          </label>
+          </label>}
         </div>
+
+        {tab === "projects" && <ProjectList projects={projects} onChanged={loadProjects} onNew={() => setNewProject(true)} />}
+        {tab === "datasets" && <>
 
         {chips.length > 0 && (
           <div className="chip-bar">
@@ -179,7 +205,9 @@ export default function CatalogPage() {
             </Fragment>
           ))}
         </div>
+        </>}
       </section>
+      {newProject && <NewProjectDialog onClose={() => setNewProject(false)} />}
       {preview && <PreviewModal id={preview.id} name={preview.name} onClose={() => setPreview(null)} />}
       {adding && <AddDataDialog onClose={() => setAdding(false)} onAdded={load} />}
     </div>

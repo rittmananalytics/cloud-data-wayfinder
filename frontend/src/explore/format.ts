@@ -49,10 +49,20 @@ export function formatValue(v: unknown): string {
 export function refinementLabel(r: Refinement, attr?: Attribute): string {
   if (r.op === "null") return "is missing";
   if (r.op === "not_null") return "is present";
+  if (r.op === "range" && attr?.kind === "date" && r.lo !== null && r.lo !== undefined && r.hi !== null && r.hi !== undefined) {
+    // A range of one whole month or year (from a chart click) reads as that period.
+    const days = (r.hi - r.lo) / (attr.bq_type === "DATE" ? 1 : 86400);
+    const start = boundToDate(attr, r.lo);
+    if (days >= 28 && days <= 31 && start.getUTCDate() === 1) return formatDate(start, 91);
+    if (days >= 365 && days <= 366 && start.getUTCMonth() === 0 && start.getUTCDate() === 1) return formatDate(start, 3 * 365 + 1);
+    if (days === 1) return formatDate(start, 0);
+    return `${formatDate(start, days)} – ${formatDate(boundToDate(attr, r.hi), days)}`;
+  }
   if (r.op === "range") {
     const f = (n: number | null | undefined) => (n === null || n === undefined ? "" : attr ? formatBound(attr, n) : formatNumber(n));
     return `${f(r.lo)} – ${f(r.hi)}`;
   }
+  if (r.op === "contains") return `contains ${(r.values ?? []).map((v) => `"${v}"`).join(" or ")}`;
   return (r.values ?? []).map(formatValue).join(", ");
 }
 

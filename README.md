@@ -4,7 +4,7 @@ Open-source data discovery for BigQuery and Google Cloud Storage, inspired by Or
 
 Wayfinder lets you find, profile, explore, prepare and present data held in BigQuery tables and views, and in CSV, JSON, Parquet, ORC, Avro and Iceberg files on Cloud Storage. Optional LLM features add natural-language search and suggestions; everything works without them.
 
-Status: early development. Catalog, Explore and Transform work. Discover is next. See [docs/ui-feature-reference.md](docs/ui-feature-reference.md) for the full feature list.
+Status: early development. Catalog, Explore, Transform and Discover pages work. Sharing (bookmarks, snapshots, galleries, export) and the optional LLM layer are next. See [docs/ui-feature-reference.md](docs/ui-feature-reference.md) for the full feature list.
 
 ## How it works
 
@@ -43,6 +43,18 @@ Dataform runs workflows as a service account ([strict act-as mode](https://cloud
 5. Set `WAYFINDER_DATAFORM_SERVICE_ACCOUNT` to its email.
 
 Wayfinder creates the repository (no Git remote) and a `wayfinder` workspace on first use.
+
+## Discover
+
+A project groups one or more data sets with a set of pages. Create one from the **Projects** tab in the Catalog, or with **New project with this data set** in a data set's quick look. A new project starts with one page holding a record count and a results table.
+
+Each page has a layout of one to three columns and a list of components: chart, summary bar, results table, pivot table, tag cloud and map. Use **Add component** to pick a type, a data set and its settings. Each component can be moved, edited, maximised or removed. Add, rename and delete pages with the tabs at the bottom.
+
+Refine from the **Refine by** panel or by clicking a bar, point, map region, word, table cell or pivot cell. Refinements show as chips above the page and apply to every component on the same data set. They are kept in the page URL, so a refined view can be bookmarked.
+
+In Explore, **Add to Discover page** on the scratchpad saves the current chart to a page in any project that uses the data set.
+
+Not yet built: links between data sets in a project, pie, box plot and timeline components, container components, and drag and drop on pages.
 
 ## Requirements
 

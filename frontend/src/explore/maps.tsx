@@ -195,9 +195,13 @@ export function PointBaseMap({ points, width, height }: { points: { x: number; y
   useEffect(() => { loadRegions("world").then(setWorld); }, []);
   const { proj, outlines } = useMemo(() => {
     const projection = geoMercator();
+    // Pad a single point, or a tight cluster, so the projection has an area to fit.
+    const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+    const pad = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < 0.02 ? 0.25 : 0;
+    const coords = points.length ? points.flatMap((p) => (pad ? [[p.x - pad, p.y - pad], [p.x + pad, p.y + pad]] : [[p.x, p.y]])) : [[-10, 35], [30, 60]];
     const bounds: FeatureCollection = {
       type: "FeatureCollection",
-      features: [{ type: "Feature", properties: {}, geometry: { type: "MultiPoint", coordinates: points.map((p) => [p.x, p.y]) } }],
+      features: [{ type: "Feature", properties: {}, geometry: { type: "MultiPoint", coordinates: coords } }],
     };
     projection.fitExtent([[12, 12], [width - 12, height - 12]], bounds);
     // Do not zoom in past street level for a tight cluster.
@@ -258,9 +262,12 @@ export function useMappableNames(attrs: { name: string; kind: string; values?: {
 }
 
 /** Region map for a scratchpad result: first column is the place, the chosen measure shades it. */
-export function MapChart({ rows, measure, width }: { rows: unknown[][]; measure: string; width: number }) {
+export function MapChart({ rows, measure, width, height, selected, onPick }: {
+  rows: unknown[][]; measure: string; width: number; height?: number; selected?: unknown[]; onPick?: (value: string) => void;
+}) {
   const values = useMemo(() => rows.map((r) => ({ value: r[0], count: Number(r[1]) || 0 })), [rows]);
   const match = useRegionMatch(values);
   if (!match) return <div className="chart-empty">These values do not match a map.</div>;
-  return <RegionMap match={match} width={width} height={Math.min(460, Math.round(width * 0.55))} measure={measure} />;
+  const h = Math.min(height ?? 460, Math.round(width * 0.55));
+  return <RegionMap match={match} width={width} height={h} measure={measure} selected={selected} onPick={onPick} />;
 }

@@ -252,6 +252,7 @@ export default function ExplorePage() {
 
       <Scratchpad
         datasetId={id}
+        datasetName={ds.name}
         attrs={result?.attributes ?? []}
         state={scratch}
         refinements={refinements}

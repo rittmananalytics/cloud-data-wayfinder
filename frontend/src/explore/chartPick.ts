@@ -87,3 +87,11 @@ export function chartOptions(attrs: Attribute[], aggs: Record<string, string>, m
   }
   return [opt("column", spec), opt("bar", spec), opt("table", spec)];
 }
+
+/** A readable default title, such as "Average of price by city". */
+export function chartTitle(spec: ChartSpec): string {
+  const measures = spec.measures.map((m) => (m.attribute ? `${AGG_LABELS[m.agg] ?? m.agg} of ${m.attribute}` : "Records"));
+  const dims = spec.dimensions.map((d) => d.attribute);
+  if (spec.type === "scatter") return dims.join(" against ");
+  return dims.length ? `${measures.join(", ")} by ${dims.join(" and ")}` : measures.join(", ");
+}

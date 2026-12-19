@@ -34,7 +34,7 @@ export interface Attribute {
 
 export interface Refinement {
   attribute: string;
-  op: "in" | "range" | "null" | "not_null";
+  op: "in" | "contains" | "range" | "null" | "not_null";
   values?: (string | number | boolean)[];
   lo?: number | null;
   hi?: number | null;
@@ -55,10 +55,74 @@ export interface ChartSpec {
   measures: { agg: string; attribute?: string | null }[];
 }
 
+/** How a chart dimension groups values: dates by period, numbers by bin, others by value. */
+export interface DimensionInfo {
+  attribute: string;
+  kind: "date" | "number" | "value";
+  bq_type?: string;
+  grain?: string;
+  from?: number;
+  step?: number;
+  to?: number;
+}
+
 export interface ChartResult {
   columns: string[];
   rows: unknown[][];
   sql: string;
+  dimensions?: DimensionInfo[];
+}
+
+export interface RecordsResult {
+  columns: string[];
+  rows: unknown[][];
+  total: number;
+  offset: number;
+  sql: string;
+}
+
+export type ComponentType = "chart" | "summary" | "table" | "pivot" | "tagcloud" | "map";
+
+export interface PageComponent {
+  id: string;
+  type: ComponentType;
+  title: string;
+  dataset_id: string;
+  span: number;
+  config: Record<string, unknown>;
+}
+
+export interface Page {
+  id: number;
+  project_id: number;
+  title: string;
+  position: number;
+  columns: number;
+  components: PageComponent[];
+  updated_at: string;
+}
+
+export interface ProjectDataset {
+  id: string;
+  name: string;
+  status: string;
+  location: string;
+  sample_rows: number | null;
+  num_rows: number | null;
+  num_attributes: number | null;
+}
+
+export interface Project {
+  id: number;
+  name: string;
+  description: string;
+  created_at: string;
+  updated_at: string;
+  views: number;
+  dataset_ids: string[];
+  datasets: ProjectDataset[];
+  pages?: Page[];
+  page_count?: number;
 }
 
 export interface SavedChart {
@@ -93,6 +157,7 @@ export interface Dataset {
 
 export interface DatasetDetail extends Dataset {
   attributes: Attribute[];
+  projects: { id: number; name: string }[];
   related: { id: string; name: string; shared_attributes: string[] }[];
 }
 
@@ -234,6 +299,24 @@ export const api = {
       body: JSON.stringify({ steps, name, description }),
     }),
   transformRun: (runId: number) => call<TransformRun>(`/transform-runs/${runId}`),
+  records: (id: string, body: { columns: string[]; sort?: string | null; descending?: boolean; limit: number; offset: number }, refinements: Refinement[]) =>
+    call<RecordsResult>(`/datasets/${enc(id)}/records`, { method: "POST", body: JSON.stringify({ ...body, refinements }) }),
+  projects: () => call<Project[]>(`/projects`),
+  project: (id: number) => call<Project>(`/projects/${id}`),
+  createProject: (name: string, description: string, dataset_ids: string[]) =>
+    call<Project>(`/projects`, { method: "POST", body: JSON.stringify({ name, description, dataset_ids }) }),
+  updateProject: (id: number, patch: { name?: string; description?: string }) =>
+    call<Project>(`/projects/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteProject: (id: number) => call(`/projects/${id}`, { method: "DELETE" }),
+  addProjectDataset: (id: number, dataset_id: string) =>
+    call<Project>(`/projects/${id}/datasets`, { method: "POST", body: JSON.stringify({ dataset_id }) }),
+  removeProjectDataset: (id: number, dataset_id: string) =>
+    call<Project>(`/projects/${id}/datasets/${enc(dataset_id)}`, { method: "DELETE" }),
+  createPage: (projectId: number, page: { title: string; columns?: number; components?: PageComponent[] }) =>
+    call<Page>(`/projects/${projectId}/pages`, { method: "POST", body: JSON.stringify(page) }),
+  updatePage: (id: number, patch: { title?: string; columns?: number; position?: number; components?: PageComponent[] }) =>
+    call<Page>(`/pages/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deletePage: (id: number) => call(`/pages/${id}`, { method: "DELETE" }),
   registerFiles: (body: { uri: string; format: string; name: string; location: string; description?: string }) =>
     call<Dataset>(`/datasets/files`, { method: "POST", body: JSON.stringify(body) }),
 };
