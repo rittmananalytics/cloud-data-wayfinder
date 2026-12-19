@@ -227,7 +227,9 @@ export default function ExplorePage() {
         </div>
         <div className="mode-tabs">
           <span className="active"><Icon name="grid" size={15} /> Explore</span>
-          <span className="disabled" title="Built in step 3"><Icon name="refresh" size={15} /> Transform</span>
+          <Link to={`/datasets/${encodeURIComponent(id)}/transform${refinements.length ? `?r=${encodeURIComponent(JSON.stringify(refinements))}` : ""}`} className="mode-tab">
+            <Icon name="wrench" size={15} /> Transform
+          </Link>
         </div>
       </div>
 

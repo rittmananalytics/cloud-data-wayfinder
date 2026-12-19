@@ -24,6 +24,13 @@ const paths: Record<string, string> = {
   list: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",
   back: "M19 12H5M11 6l-6 6 6 6",
   save: "M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-7h8v7",
+  wrench: "M14.7 6.3a4 4 0 0 0 5 5L21 13l-8 8-3-3 6.7-6.7a4 4 0 0 1-5-5L13 5zM3 21l6-6",
+  chevron: "M6 9l6 6 6-6",
+  undo: "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3",
+  up: "M12 19V5M6 11l6-6 6 6",
+  down: "M12 5v14M6 13l6 6 6-6",
+  play: "M7 4v16l13-8z",
+  code: "M8 7l-5 5 5 5M16 7l5 5-5 5",
   compass: "M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20zm4-14-2.5 5.5L8 16l2.5-5.5z",
 };
 

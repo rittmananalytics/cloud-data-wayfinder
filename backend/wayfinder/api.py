@@ -366,6 +366,16 @@ def preview_script(dataset_id: str, body: PreviewIn,
                                              measure_last=body.measure_last))
 
 
+class ValuesIn(ScriptIn):
+    attribute: str
+
+
+@app.post("/api/datasets/{dataset_id}/transform/values")
+def script_values(dataset_id: str, body: ValuesIn,
+                  t: Transformer = Depends(get_transformer)) -> list[dict[str, Any]]:
+    return _transform_call(lambda: t.values(dataset_id, _steps(body), body.attribute))
+
+
 @app.post("/api/datasets/{dataset_id}/transform/commit")
 def commit_script(dataset_id: str, body: ScriptIn,
                   t: Transformer = Depends(get_transformer)) -> dict[str, Any]:

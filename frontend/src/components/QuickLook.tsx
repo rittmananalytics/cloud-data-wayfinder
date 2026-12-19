@@ -152,6 +152,9 @@ export default function QuickLook({
           <button className="link" onClick={() => navigate(`/datasets/${encodeURIComponent(ds.id)}/explore`)} disabled={ds.status !== "ready"}>
             Explore
           </button>
+          <button className="link" onClick={() => navigate(`/datasets/${encodeURIComponent(ds.id)}/transform`)} disabled={ds.status !== "ready"}>
+            Transform
+          </button>
           <button className="link" onClick={onPreview}>Preview</button>
           <button className="link" onClick={reprofile}>Re-profile</button>
           <button className="link danger" onClick={remove}>Remove from catalog</button>

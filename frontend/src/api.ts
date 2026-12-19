@@ -107,6 +107,63 @@ export interface Preview {
   rows: Record<string, unknown>[];
 }
 
+export interface TransformStep {
+  kind: string;
+  attribute?: string;
+  params?: Record<string, unknown>;
+  new_attribute?: string;
+  condition?: Refinement[];
+}
+
+export interface TransformColumn {
+  name: string;
+  bq_type: string;
+  kind: string;
+  nulls: number;
+  distinct: number | null;
+}
+
+export interface TransformPreview {
+  columns: TransformColumn[];
+  rows: Record<string, unknown>[];
+  total: number;
+  labels: string[];
+  effect: { changed?: number; filled?: number; removed?: number } | null;
+  sql: string;
+}
+
+export interface TransformRun {
+  id: number;
+  dataset_id: string;
+  target_table: string;
+  name: string;
+  description: string;
+  sqlx_path: string;
+  sqlx: string;
+  invocation: string;
+  state: "starting" | "running" | "succeeded" | "failed" | "cancelled";
+  error: string;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface TransformScript {
+  steps: TransformStep[];
+  labels: string[];
+  committed_steps: number;
+  updated_at: string | null;
+  runs: TransformRun[];
+}
+
+/** An API error. ``step`` is the script step that failed, counted from 0. */
+export class ApiError extends Error {
+  step?: number;
+  constructor(message: string, step?: number) {
+    super(message);
+    this.step = step;
+  }
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
     headers: { "Content-Type": "application/json" },
@@ -114,7 +171,10 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.detail ?? `${res.status} ${res.statusText}`);
+    const d = body.detail;
+    if (d && typeof d === "object" && !Array.isArray(d)) throw new ApiError(String(d.message), d.step);
+    if (Array.isArray(d)) throw new ApiError(d.map((x: { msg?: string }) => x.msg).join("; "));
+    throw new ApiError(d ?? `${res.status} ${res.statusText}`);
   }
   return res.json();
 }
@@ -153,6 +213,27 @@ export const api = {
   saveChart: (id: string, title: string, config: Record<string, unknown>) =>
     call<{ id: number }>(`/datasets/${enc(id)}/charts`, { method: "POST", body: JSON.stringify({ title, config }) }),
   deleteChart: (chartId: number) => call(`/charts/${chartId}`, { method: "DELETE" }),
+  script: (id: string) => call<TransformScript>(`/datasets/${enc(id)}/transform`),
+  saveScript: (id: string, steps: TransformStep[]) =>
+    call<TransformScript>(`/datasets/${enc(id)}/transform`, { method: "PUT", body: JSON.stringify({ steps }) }),
+  previewScript: (id: string, steps: TransformStep[], refinements: Refinement[], measureLast: boolean) =>
+    call<TransformPreview>(`/datasets/${enc(id)}/transform/preview`, {
+      method: "POST",
+      body: JSON.stringify({ steps, refinements, measure_last: measureLast }),
+    }),
+  scriptValues: (id: string, steps: TransformStep[], attribute: string) =>
+    call<{ value: string | null; count: number }[]>(`/datasets/${enc(id)}/transform/values`, {
+      method: "POST",
+      body: JSON.stringify({ steps, attribute }),
+    }),
+  commitScript: (id: string, steps: TransformStep[]) =>
+    call<TransformScript>(`/datasets/${enc(id)}/transform/commit`, { method: "POST", body: JSON.stringify({ steps }) }),
+  createFromScript: (id: string, steps: TransformStep[], name: string, description: string) =>
+    call<TransformRun>(`/datasets/${enc(id)}/transform/create`, {
+      method: "POST",
+      body: JSON.stringify({ steps, name, description }),
+    }),
+  transformRun: (runId: number) => call<TransformRun>(`/transform-runs/${runId}`),
   registerFiles: (body: { uri: string; format: string; name: string; location: string; description?: string }) =>
     call<Dataset>(`/datasets/files`, { method: "POST", body: JSON.stringify(body) }),
 };

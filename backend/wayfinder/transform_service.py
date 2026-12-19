@@ -15,6 +15,7 @@ from .transform import (Compiled, Step, TransformError, column_stats_sql, compil
                         effect_sql, sqlx)
 
 PREVIEW_ROWS = 100
+VALUE_LIMIT = 1000
 TABLE_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,1023}$")
 
 
@@ -120,6 +121,22 @@ class Transformer:
             "columns": columns, "rows": rows, "total": total,
             "labels": compiled.labels, "effect": effect, "sql": compiled.sql,
         }
+
+    def values(self, dataset_id: str, steps: list[Step], attribute: str,
+               limit: int = VALUE_LIMIT) -> list[dict[str, Any]]:
+        """Value counts of an attribute after the script, for the Group values editor."""
+        ds, _, table, cols = self._base(dataset_id)
+        compiled = compile_script(table, cols, steps)
+        col = next((c for c in compiled.columns if c.name == attribute), None)
+        if col is None:
+            raise TransformError(f"Unknown attribute: {attribute}")
+        if col.repeated or col.bq_type in ("GEOGRAPHY", "RECORD", "STRUCT", "JSON"):
+            raise TransformError(f"Cannot list the values of {attribute}")
+        q = prof.quote(attribute)
+        sql = (f"WITH t AS (\n{compiled.sql}\n)\n"
+               f"SELECT CAST({q} AS STRING) AS value, COUNT(*) AS count FROM t "
+               f"GROUP BY 1 ORDER BY count DESC, value LIMIT {int(limit)}")
+        return [{"value": r["value"], "count": int(r["count"])} for r in self._q(ds, sql)]
 
     # Commit to the sample
 

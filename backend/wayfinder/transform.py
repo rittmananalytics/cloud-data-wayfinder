@@ -127,7 +127,10 @@ def describe(step: Step) -> str:
         names = [g.get("name", "") for g in p.get("groups") or []]
         return f"Group {a}: {', '.join(names[:3])}{'…' if len(names) > 3 else ''}{target}"
     if k == "bin":
-        return f"Bin {a}{target}"
+        if p.get("method", "width") == "width":
+            return f"Bin {a} by {p.get('width')}{target}"
+        edges = ", ".join(str(e) for e in p.get("edges") or [])
+        return f"Bin {a} at {edges}{target}"
     if k == "date_trunc":
         return f"Truncate {a} to {str(p.get('grain', '')).lower()}{target}"
     if k == "date_part":

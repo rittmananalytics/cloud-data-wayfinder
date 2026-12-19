@@ -4,7 +4,7 @@ Open-source data discovery for BigQuery and Google Cloud Storage, inspired by Or
 
 Wayfinder lets you find, profile, explore, prepare and present data held in BigQuery tables and views, and in CSV, JSON, Parquet, ORC, Avro and Iceberg files on Cloud Storage. Optional LLM features add natural-language search and suggestions; everything works without them.
 
-Status: early development. The Catalog works. Explore, Transform (with Dataform) and Discover are next. See [docs/ui-feature-reference.md](docs/ui-feature-reference.md) for the full feature list.
+Status: early development. Catalog, Explore and Transform work. Discover is next. See [docs/ui-feature-reference.md](docs/ui-feature-reference.md) for the full feature list.
 
 ## How it works
 
@@ -22,6 +22,27 @@ Screen mockups are in [docs/ui-feature-reference.md](docs/ui-feature-reference.m
 ## Explore
 
 Open a data set from the Catalog and choose Explore. Each attribute shows as a tile with a chart that suits its type. Click a value or a bar to refine; every tile updates. Click a tile name for statistics, a box plot and the value list. The relationship button sorts the other attributes by how much they tell you about the chosen one. Add up to four attributes to the scratchpad to build a chart, then save it. Explore queries run on the sample table made during profiling.
+
+## Transform
+
+Choose Transform from Explore or the Catalog. The data grid shows the sample after your script. Open a column's menu for quick transforms (change type, trim, case, round, truncate or extract dates, delete) or an editor (group values, bin numbers, split, find and replace, fill missing values, convert with a format, rename). **Add attribute** opens the transformation editor for any BigQuery SQL expression, with function and attribute lists. Click a grid value to refine, then **Delete records** or **Keep records**.
+
+Each step is compiled to BigQuery SQL, one CTE per step. **Preview** runs the script on the sample and highlights what changes. The script panel lists the steps, with edit, reorder, delete and undo.
+
+- **Commit to project (sample)** writes the script's output over the sample, so Explore shows the transformed data. The source table is not changed.
+- **Create data set** writes the script as a Dataform SQLX file to `definitions/wayfinder/<name>.sqlx` in a Wayfinder Dataform repository, runs it on the full source table, and adds the output table (in `wayfinder_out_<location>`) to the Catalog when the run finishes.
+
+### Dataform setup
+
+Dataform runs workflows as a service account ([strict act-as mode](https://cloud.google.com/dataform/docs/strict-act-as-mode)). Once per project:
+
+1. Enable the Dataform API.
+2. Create a service account, for example `wayfinder-dataform@my-project.iam.gserviceaccount.com`, and give it BigQuery Job User on the project, BigQuery Data Editor on the project (or on the `wayfinder_out_*` datasets), and BigQuery Data Viewer on the source datasets.
+3. Give your own account Dataform Editor and Service Account User on that service account.
+4. Give the Dataform service agent (`service-<project number>@gcp-sa-dataform.iam.gserviceaccount.com`) Service Account Token Creator on that service account.
+5. Set `WAYFINDER_DATAFORM_SERVICE_ACCOUNT` to its email.
+
+Wayfinder creates the repository (no Git remote) and a `wayfinder` workspace on first use.
 
 ## Requirements
 
@@ -65,6 +86,10 @@ Open http://localhost:5173, choose **+ Data set**, and register a BigQuery datas
 | `WAYFINDER_WORK_DATASET_PREFIX` | `wayfinder_work` | Prefix for working datasets |
 | `WAYFINDER_META_DB` | `wayfinder.db` | SQLite metadata file |
 | `WAYFINDER_BIGLAKE_CONNECTION` | none | `project.location.connection` for Iceberg and BigLake tables |
+| `WAYFINDER_DATAFORM_SERVICE_ACCOUNT` | none | Service account Dataform runs as. Needed for Create data set |
+| `WAYFINDER_DATAFORM_REGION` | `europe-west2` | Region of the Dataform repository |
+| `WAYFINDER_DATAFORM_REPOSITORY` | `wayfinder` | Dataform repository id |
+| `WAYFINDER_OUTPUT_DATASET_PREFIX` | `wayfinder_out` | Prefix for datasets that hold Create data set output |
 
 ## Tests
 

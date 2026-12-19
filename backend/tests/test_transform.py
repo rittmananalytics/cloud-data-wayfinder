@@ -238,3 +238,11 @@ def test_runner_failure_is_recorded(transformer):
     transformer.fake_runner.start = boom
     run = transformer.create_dataset("p.sales.orders", [], "orders_copy")
     assert run["state"] == "failed" and "no service account" in run["error"]
+
+
+def test_values(transformer):
+    transformer.wh.query = lambda sql, location=None: (
+        [{"value": "UK", "count": 20}] if "GROUP BY 1 ORDER BY count DESC" in sql else [])
+    assert transformer.values("p.sales.orders", [], "country") == [{"value": "UK", "count": 20}]
+    with pytest.raises(TransformError):
+        transformer.values("p.sales.orders", [], "nope")
