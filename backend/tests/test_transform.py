@@ -246,3 +246,24 @@ def test_values(transformer):
     assert transformer.values("p.sales.orders", [], "country") == [{"value": "UK", "count": 20}]
     with pytest.raises(TransformError):
         transformer.values("p.sales.orders", [], "nope")
+
+
+def test_google_runner_names_failing_stage(monkeypatch):
+    from unittest import mock
+
+    import pytest
+    from google.api_core import exceptions
+    from google.cloud import dataform_v1
+
+    from wayfinder import dataform
+
+    monkeypatch.setattr(dataform, "READY_WAIT_SECONDS", 0)
+    runner = dataform.GoogleDataformRunner.__new__(dataform.GoogleDataformRunner)
+    runner.df = dataform_v1
+    runner.client = mock.Mock()
+    runner.client.workspace_path.return_value = "ws"
+    runner.client.write_file.side_effect = exceptions.NotFound("gone")
+    runner.project, runner.region, runner.repository = "p", "europe-west2", "wayfinder"
+    runner.repo, runner.service_account, runner._ready = "repo", "sa@p.iam", False
+    with pytest.raises(dataform.DataformError, match="Dataform write workflow_settings.yaml: 404"):
+        runner.start("definitions/x.sqlx", "select 1", "p", "europe-west2", "s", "x")
