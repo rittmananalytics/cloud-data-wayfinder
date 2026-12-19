@@ -59,6 +59,28 @@ CREATE TABLE IF NOT EXISTS saved_charts (
     config TEXT NOT NULL,             -- JSON: chart type, attributes, refinements
     created_at TEXT
 );
+CREATE TABLE IF NOT EXISTS transform_scripts (
+    dataset_id TEXT PRIMARY KEY,
+    steps TEXT NOT NULL,              -- JSON list of transform steps
+    base_sample_table TEXT DEFAULT '',-- sample before any committed steps
+    committed_table TEXT DEFAULT '',  -- sample table holding the committed steps
+    committed_steps INTEGER DEFAULT 0,
+    updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS transform_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    dataset_id TEXT NOT NULL,         -- source dataset
+    target_table TEXT NOT NULL,       -- project.dataset.table written by Dataform
+    name TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    sqlx_path TEXT NOT NULL,
+    sqlx TEXT NOT NULL,
+    invocation TEXT DEFAULT '',       -- Dataform workflow invocation resource name
+    state TEXT DEFAULT 'starting',    -- starting, running, succeeded, failed, cancelled
+    error TEXT DEFAULT '',
+    created_at TEXT,
+    finished_at TEXT
+);
 CREATE TABLE IF NOT EXISTS tags (
     dataset_id TEXT NOT NULL,
     tag TEXT NOT NULL,
@@ -207,3 +229,52 @@ class MetaStore:
 
     def delete_chart(self, chart_id: int) -> None:
         self._exec("DELETE FROM saved_charts WHERE id = ?", (chart_id,))
+
+    # Transform: scripts and Dataform runs
+
+    def get_script(self, dataset_id: str) -> dict[str, Any]:
+        rows = self._exec("SELECT * FROM transform_scripts WHERE dataset_id = ?", (dataset_id,))
+        if not rows:
+            return {"dataset_id": dataset_id, "steps": [], "base_sample_table": "",
+                    "committed_table": "", "committed_steps": 0, "updated_at": None}
+        r = dict(rows[0])
+        r["steps"] = json.loads(r["steps"])
+        return r
+
+    def save_script(self, dataset_id: str, steps: list[dict[str, Any]], **fields: Any) -> None:
+        current = self.get_script(dataset_id)
+        merged = {k: fields.get(k, current[k])
+                  for k in ("base_sample_table", "committed_table", "committed_steps")}
+        self._exec(
+            "INSERT INTO transform_scripts (dataset_id, steps, base_sample_table, committed_table, "
+            "committed_steps, updated_at) VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(dataset_id) DO UPDATE SET steps = excluded.steps, "
+            "base_sample_table = excluded.base_sample_table, "
+            "committed_table = excluded.committed_table, "
+            "committed_steps = excluded.committed_steps, updated_at = excluded.updated_at",
+            (dataset_id, json.dumps(steps), merged["base_sample_table"], merged["committed_table"],
+             int(merged["committed_steps"]), _now()),
+        )
+
+    def add_run(self, **fields: Any) -> int:
+        fields.setdefault("created_at", _now())
+        cols = ", ".join(fields)
+        marks = ", ".join("?" for _ in fields)
+        with self._lock:
+            cur = self._conn.execute(f"INSERT INTO transform_runs ({cols}) VALUES ({marks})",
+                                     tuple(fields.values()))
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def update_run(self, run_id: int, **fields: Any) -> None:
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        self._exec(f"UPDATE transform_runs SET {sets} WHERE id = ?", (*fields.values(), run_id))
+
+    def get_run(self, run_id: int) -> dict[str, Any] | None:
+        rows = self._exec("SELECT * FROM transform_runs WHERE id = ?", (run_id,))
+        return dict(rows[0]) if rows else None
+
+    def list_runs(self, dataset_id: str) -> list[dict[str, Any]]:
+        rows = self._exec("SELECT * FROM transform_runs WHERE dataset_id = ? ORDER BY id DESC",
+                          (dataset_id,))
+        return [dict(r) for r in rows]

@@ -37,6 +37,26 @@ class Settings:
         default_factory=lambda: os.getenv("WAYFINDER_BIGLAKE_CONNECTION", "")
     )
 
+    # Transform: Dataform repository that runs "Create data set".
+    # Region of the Dataform repository (BigQuery location is set per run).
+    dataform_region: str = field(
+        default_factory=lambda: os.getenv("WAYFINDER_DATAFORM_REGION", "europe-west2")
+    )
+    # Repository id. Created on first use if it does not exist.
+    dataform_repository: str = field(
+        default_factory=lambda: os.getenv("WAYFINDER_DATAFORM_REPOSITORY", "wayfinder")
+    )
+    # Service account that Dataform runs as. Required by Dataform's strict act-as mode.
+    # The person running Wayfinder needs Service Account User on it.
+    dataform_service_account: str = field(
+        default_factory=lambda: os.getenv("WAYFINDER_DATAFORM_SERVICE_ACCOUNT", "")
+    )
+    # Prefix for the datasets that hold Transform output, one per location,
+    # e.g. wayfinder_out_europe_west2.
+    output_dataset_prefix: str = field(
+        default_factory=lambda: os.getenv("WAYFINDER_OUTPUT_DATASET_PREFIX", "wayfinder_out")
+    )
+
     @property
     def projects(self) -> list[str]:
         return self.source_projects or ([self.gcp_project] if self.gcp_project else [])

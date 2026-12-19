@@ -151,38 +151,48 @@ class Catalog:
                                      native=info.table_type == "TABLE")
             self.wh.query(f"CREATE OR REPLACE TABLE {prof.quote(sample_table)} AS\n{sample}",
                           location=info.location)
-            stats = self.wh.query(prof.stats_sql(sample_table, info.columns),
-                                  location=info.location)[0]
-            first = prof.summarise(info.columns, stats)
-            ranged = []
-            for col, p in zip(info.columns, first):
-                if (col.is_numeric or col.is_date) and p.min is not None and p.max is not None:
-                    lo, hi = prof.to_number(col, p.min), prof.to_number(col, p.max)
-                    if lo is not None and hi is not None and hi > lo:
-                        ranged.append((col, lo, hi))
-            histograms: dict[str, list[tuple[int, int]]] = {}
-            hsql = prof.histogram_sql(sample_table, ranged)
-            if hsql:
-                for r in self.wh.query(hsql, location=info.location):
-                    histograms.setdefault(r["attribute"], []).append((int(r["bucket"]), int(r["n"])))
-            profiles = prof.summarise(info.columns, stats, histograms)
-            self.store.save_profiles(table_id, profiles)
-            self.store.update_dataset(
-                table_id,
-                status="ready",
-                num_rows=num_rows,
-                sample_rows=int(stats.get("_rows") or 0),
-                sample_table=sample_table,
-                num_attributes=len(profiles),
-                has_dates=int(any(p.kind == "date" or p.semantic_type == "date" for p in profiles)),
-                has_geo=int(any(p.kind == "geo" or p.semantic_type in ("geo", "place")
-                                for p in profiles)),
-                profiled_at=prof_now(),
-            )
+            self.profile_sample(table_id, sample_table, info.columns, info.location,
+                                num_rows=num_rows)
         except Exception as exc:  # noqa: BLE001 - recorded for the user, then re-raised
             self.store.update_dataset(table_id, status="error", error=str(exc)[:2000])
             raise
         return self.store.get_dataset(table_id)
+
+    def profile_sample(self, dataset_id: str, sample_table: str, columns: list[prof.Column],
+                       location: str, num_rows: int | None = None) -> None:
+        """Profile an existing sample table and make it the dataset's sample.
+
+        Used after sampling a source, and when Transform commits a script to
+        the sample.
+        """
+        stats = self.wh.query(prof.stats_sql(sample_table, columns), location=location)[0]
+        first = prof.summarise(columns, stats)
+        ranged = []
+        for col, p in zip(columns, first):
+            if (col.is_numeric or col.is_date) and p.min is not None and p.max is not None:
+                lo, hi = prof.to_number(col, p.min), prof.to_number(col, p.max)
+                if lo is not None and hi is not None and hi > lo:
+                    ranged.append((col, lo, hi))
+        histograms: dict[str, list[tuple[int, int]]] = {}
+        hsql = prof.histogram_sql(sample_table, ranged)
+        if hsql:
+            for r in self.wh.query(hsql, location=location):
+                histograms.setdefault(r["attribute"], []).append((int(r["bucket"]), int(r["n"])))
+        profiles = prof.summarise(columns, stats, histograms)
+        self.store.save_profiles(dataset_id, profiles)
+        fields: dict[str, Any] = dict(
+            status="ready",
+            sample_rows=int(stats.get("_rows") or 0),
+            sample_table=sample_table,
+            num_attributes=len(profiles),
+            has_dates=int(any(p.kind == "date" or p.semantic_type == "date" for p in profiles)),
+            has_geo=int(any(p.kind == "geo" or p.semantic_type in ("geo", "place")
+                            for p in profiles)),
+            profiled_at=prof_now(),
+        )
+        if num_rows is not None:
+            fields["num_rows"] = num_rows
+        self.store.update_dataset(dataset_id, **fields)
 
     # Browsing
 

@@ -1,0 +1,240 @@
+import pytest
+
+from test_catalog import FakeWarehouse
+from wayfinder.catalog import Catalog
+from wayfinder.config import Settings
+from wayfinder.dataform import RunStatus, workflow_settings
+from wayfinder.explore import Refinement
+from wayfinder.meta import MetaStore
+from wayfinder.profiling import Column
+from wayfinder.transform import (Step, TransformError, column_stats_sql, compile_script, describe,
+                                 effect_sql, sqlx)
+from wayfinder.transform_service import Transformer
+
+COLS = [Column("ride_id", "INT64"), Column("weather_raw", "STRING"), Column("price", "FLOAT64"),
+        Column("start_time", "TIMESTAMP"), Column("ride_type", "STRING")]
+
+
+def compiled(*steps, refinements=None):
+    return compile_script("p.d.t", COLS, [Step.from_dict(s) for s in steps], refinements)
+
+
+def test_empty_script_selects_source():
+    c = compiled()
+    assert c.sql == "WITH s0 AS (\n  SELECT * FROM `p.d.t`\n)\nSELECT * FROM s0"
+    assert [x.name for x in c.columns] == [x.name for x in COLS]
+
+
+def test_in_place_and_new_attribute():
+    c = compiled({"kind": "trim", "attribute": "weather_raw"},
+                 {"kind": "case", "attribute": "ride_type", "params": {"mode": "title"},
+                  "new_attribute": "ride_title"})
+    assert "SELECT * REPLACE (NULLIF(REGEXP_REPLACE(TRIM(`weather_raw`)" in c.sql
+    assert "SELECT *, INITCAP(`ride_type`) AS `ride_title` FROM s1" in c.sql
+    assert c.columns[-1].name == "ride_title" and c.labels == ["Trim weather_raw",
+                                                               "Title case ride_type as ride_title"]
+
+
+def test_convert_tracks_type_and_cleans_numbers():
+    c = compiled({"kind": "convert", "attribute": "weather_raw", "params": {"to": "FLOAT64"}})
+    assert "SAFE_CAST(REGEXP_REPLACE(TRIM(`weather_raw`), r'[,£$€[:space:]]', '') AS FLOAT64)" in c.sql
+    assert c.columns[1].bq_type == "FLOAT64"
+    d = compiled({"kind": "convert", "attribute": "weather_raw",
+                  "params": {"to": "DATE", "format": "%d/%m/%Y"}})
+    assert "SAFE.PARSE_DATE('%d/%m/%Y', TRIM(`weather_raw`))" in d.sql
+    b = compiled({"kind": "convert", "attribute": "weather_raw", "params": {"to": "BOOL"}})
+    assert "THEN TRUE" in b.sql and b.columns[1].bq_type == "BOOL"
+
+
+def test_group_values_with_other():
+    c = compiled({"kind": "group", "attribute": "ride_type", "new_attribute": "setting",
+                  "params": {"groups": [{"name": "Indoor", "values": ["Turbo", "Zwift"]}],
+                             "other": "other", "other_label": "Outdoor"}})
+    assert ("CASE WHEN `ride_type` IS NULL THEN NULL WHEN `ride_type` IN ('Turbo', 'Zwift') "
+            "THEN 'Indoor' ELSE 'Outdoor' END AS `setting`") in c.sql
+    passed = compiled({"kind": "group", "attribute": "ride_type",
+                       "params": {"groups": [{"name": "Indoor", "values": ["Turbo"]}]}})
+    assert "ELSE `ride_type` END" in passed.sql
+    with pytest.raises(TransformError, match="more than one group"):
+        compiled({"kind": "group", "attribute": "ride_type",
+                  "params": {"groups": [{"name": "A", "values": ["x"]}, {"name": "B", "values": ["x"]}]}})
+
+
+def test_bins():
+    c = compiled({"kind": "bin", "attribute": "price", "new_attribute": "band",
+                  "params": {"method": "edges", "edges": [20, 10]}})
+    assert ("WHEN `price` < 10 THEN 'Under 10' WHEN `price` < 20 THEN '10 to 20' "
+            "ELSE '20 and over' END") in c.sql
+    w = compiled({"kind": "bin", "attribute": "price", "params": {"width": 5}})
+    assert "0 + FLOOR((`price` - 0) / 5) * 5" in w.sql
+    with pytest.raises(TransformError, match="must be a number"):
+        compiled({"kind": "bin", "attribute": "ride_type", "params": {"width": 5}})
+
+
+def test_dates():
+    c = compiled({"kind": "date_trunc", "attribute": "start_time", "params": {"grain": "week"}},
+                 {"kind": "date_part", "attribute": "start_time", "new_attribute": "dow",
+                  "params": {"part": "DAY_NAME"}})
+    assert "TIMESTAMP_TRUNC(`start_time`, WEEK(MONDAY))" in c.sql
+    assert "FORMAT_TIMESTAMP('%A', `start_time`) AS `dow`" in c.sql
+
+
+def test_custom_with_refinement_condition():
+    c = compiled({"kind": "custom", "attribute": "ride_type", "params": {"expression": "'Indoor'"},
+                  "condition": [{"attribute": "weather_raw", "values": ["n/a"]}]})
+    assert ("IF(COALESCE((`weather_raw` IN ('n/a')), FALSE), SAFE_CAST(('Indoor') AS STRING), "
+            "SAFE_CAST(`ride_type` AS STRING)) AS `ride_type`") in c.sql
+
+
+def test_custom_expression_checks():
+    for expr, msg in [("1; DROP TABLE x", "semicolons"), ("${ref('x')}", "Dataform"),
+                      ("1 -- x", "Comments"), ("  ", "empty")]:
+        with pytest.raises(TransformError, match=msg) as err:
+            compiled({"kind": "custom", "new_attribute": "x", "params": {"expression": expr}})
+        assert err.value.step == 0
+    # A semicolon inside a string is fine.
+    compiled({"kind": "custom", "new_attribute": "x", "params": {"expression": "'a;b'"}})
+
+
+def test_filter_rename_delete():
+    c = compiled({"kind": "filter", "condition": [{"attribute": "ride_type", "values": ["Turbo"]}]},
+                 {"kind": "filter", "params": {"mode": "keep", "expression": "price > 0"}},
+                 {"kind": "rename", "attribute": "price", "new_attribute": "fare"},
+                 {"kind": "delete_attribute", "attribute": "weather_raw"})
+    assert "WHERE NOT COALESCE((`ride_type` IN ('Turbo')), FALSE)" in c.sql
+    assert "WHERE COALESCE(price > 0, FALSE)" in c.sql
+    assert "`price` AS `fare`" in c.sql and "EXCEPT (`weather_raw`)" in c.sql
+    assert [x.name for x in c.columns] == ["ride_id", "fare", "start_time", "ride_type"]
+
+
+def test_name_checks():
+    with pytest.raises(TransformError, match="already an attribute"):
+        compiled({"kind": "trim", "attribute": "weather_raw", "new_attribute": "price"})
+    with pytest.raises(TransformError, match="letters, numbers"):
+        compiled({"kind": "trim", "attribute": "weather_raw", "new_attribute": "bad name"})
+    with pytest.raises(TransformError, match="Unknown attribute") as err:
+        compiled({"kind": "trim", "attribute": "weather_raw"}, {"kind": "trim", "attribute": "nope"})
+    assert err.value.step == 1
+
+
+def test_refinements_apply_to_output_and_skip_removed_attributes():
+    c = compiled({"kind": "rename", "attribute": "price", "new_attribute": "fare"},
+                 refinements=[Refinement("fare", op="range", lo=5), Refinement("price", values=["1"])])
+    assert c.sql.endswith("SELECT * FROM s1 WHERE (CAST(`fare` AS FLOAT64) >= 5.0)")
+
+
+def test_effect_sql():
+    steps = [Step("trim", "weather_raw")]
+    assert "COUNTIF(CAST((NULLIF" in effect_sql("p.d.t", COLS, steps)
+    assert "AS changed" in effect_sql("p.d.t", COLS, steps)
+    assert "AS filled" in effect_sql("p.d.t", COLS, [Step("trim", "weather_raw", new_attribute="w")])
+    f = [Step("filter", params={"expression": "price > 0"})]
+    assert "AS removed" in effect_sql("p.d.t", COLS, f)
+    assert effect_sql("p.d.t", COLS, []) is None
+
+
+def test_stats_and_sqlx():
+    c = compiled({"kind": "trim", "attribute": "weather_raw"})
+    s = column_stats_sql(c.sql, c.columns)
+    assert "COUNTIF(`price` IS NULL) AS n2" in s and "APPROX_COUNT_DISTINCT(`price`) AS d2" in s
+    x = sqlx(c, "wayfinder_out_eu", "rides_clean", 'Say "hi"', "p.d.t")
+    assert x.startswith('config {\n  type: "table",\n  schema: "wayfinder_out_eu",\n  name: "rides_clean",')
+    assert 'description: "Say \\"hi\\""' in x and "-- 1. Trim weather_raw" in x
+    assert workflow_settings("p", "EU", "out").startswith("defaultProject: p\ndefaultLocation: EU\n")
+
+
+def test_describe_filter():
+    s = Step("filter", condition=[Refinement("ride_type", values=["x"])])
+    assert describe(s) == "Delete records matching refinements on ride_type"
+
+
+# Service
+
+
+class FakeRunner:
+    def __init__(self):
+        self.started = []
+        self.state = "running"
+
+    def start(self, path, contents, project, location, schema, name):
+        self.started.append((path, contents, project, location, schema, name))
+        return "projects/p/locations/europe-west2/repositories/wayfinder/workflowInvocations/1"
+
+    def status(self, invocation):
+        return RunStatus(self.state)
+
+
+class TransformWarehouse(FakeWarehouse):
+    def query(self, sql, location=None):
+        if sql.startswith("WITH t AS ("):
+            self.queries.append(sql)
+            return [{"_rows": 50, "n0": 0, "d0": 50, "n1": 3, "d1": 3, "n2": 0, "d2": 10}]
+        if "AS changed FROM a" in sql:
+            self.queries.append(sql)
+            return [{"changed": 7}]
+        if sql.startswith("WITH s0 AS"):
+            self.queries.append(sql)
+            return [{"order_id": 1, "country": "UK", "order_date": None}]
+        return super().query(sql, location)
+
+
+@pytest.fixture
+def transformer(tmp_path):
+    settings = Settings(gcp_project="p", source_projects=["p"],
+                        meta_db=str(tmp_path / "m.db"), sample_rows=100)
+    catalog = Catalog(settings, MetaStore(settings.meta_db), TransformWarehouse())
+    catalog.scan_dataset("p.sales")
+    runner = FakeRunner()
+    t = Transformer(catalog, lambda: runner)
+    t.fake_runner = runner
+    return t
+
+
+def test_preview_save_and_commit(transformer):
+    steps = [Step("case", "country", {"mode": "lower"})]
+    res = transformer.preview("p.sales.orders", steps, [])
+    assert res["total"] == 50 and res["effect"] == {"changed": 7}
+    assert res["columns"][1] == {"name": "country", "bq_type": "STRING", "kind": "string",
+                                 "nulls": 3, "distinct": 3}
+    assert res["labels"] == ["Lower case country"]
+    saved = transformer.save_script("p.sales.orders", steps)
+    assert saved["steps"][0]["kind"] == "case" and saved["committed_steps"] == 0
+    committed = transformer.commit("p.sales.orders", steps)
+    assert committed["committed_steps"] == 1
+    ds = transformer.store.get_dataset("p.sales.orders")
+    assert ds["sample_table"] == "p.wayfinder_work_eu.tsample_p_sales_orders"
+    assert any(q.startswith("CREATE OR REPLACE TABLE `p.wayfinder_work_eu.tsample_p_sales_orders`")
+               for q in transformer.wh.queries)
+    # Previews still start from the base sample, not the committed one.
+    transformer.preview("p.sales.orders", steps, [])
+    assert "`p.wayfinder_work_eu.sample_p_sales_orders`" in transformer.wh.queries[-1]
+    # Committing an empty script goes back to the base sample.
+    transformer.commit("p.sales.orders", [])
+    assert transformer.store.get_dataset("p.sales.orders")["sample_table"].endswith(".sample_p_sales_orders")
+
+
+def test_create_dataset_and_run(transformer):
+    steps = [Step("case", "country", {"mode": "upper"})]
+    run = transformer.create_dataset("p.sales.orders", steps, "orders_clean")
+    assert run["state"] == "running"
+    path, contents, project, location, schema, name = transformer.fake_runner.started[0]
+    assert path == "definitions/wayfinder/orders_clean.sqlx"
+    assert (project, location, schema, name) == ("p", "EU", "wayfinder_out_eu", "orders_clean")
+    assert "SELECT * FROM `p.sales.orders`" in contents  # full source, not the sample
+    assert transformer.refresh_run(run["id"])["state"] == "running"
+    transformer.fake_runner.state = "succeeded"
+    transformer.wh.tables["p.wayfinder_out_eu.orders_clean"] = transformer.wh.tables["p.sales.orders"]
+    done = transformer.refresh_run(run["id"])
+    assert done["state"] == "succeeded" and done["profile_needed"]
+    assert transformer.store.get_dataset("p.wayfinder_out_eu.orders_clean")["name"] == "orders_clean"
+    assert "wayfinder-transform" in transformer.store.get_tags("p.wayfinder_out_eu.orders_clean")
+    with pytest.raises(TransformError):
+        transformer.create_dataset("p.sales.orders", steps, "bad name")
+
+
+def test_runner_failure_is_recorded(transformer):
+    def boom(*a):
+        raise RuntimeError("no service account")
+    transformer.fake_runner.start = boom
+    run = transformer.create_dataset("p.sales.orders", [], "orders_copy")
+    assert run["state"] == "failed" and "no service account" in run["error"]

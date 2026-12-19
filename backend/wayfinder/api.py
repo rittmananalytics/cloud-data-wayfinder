@@ -15,6 +15,9 @@ from .catalog import Catalog, CatalogError
 from .config import get_settings
 from .explore import Dimension, Explorer, ExploreError, Measure, Refinement
 from .meta import MetaStore
+from .dataform import DataformError, GoogleDataformRunner
+from .transform import Step, TransformError
+from .transform_service import Transformer
 
 log = logging.getLogger("wayfinder")
 
@@ -280,3 +283,106 @@ def save_chart(dataset_id: str, body: SavedChartIn,
 def delete_chart(chart_id: int, catalog: Catalog = Depends(get_catalog)) -> dict[str, str]:
     catalog.store.delete_chart(chart_id)
     return {"status": "deleted"}
+
+
+# Transform
+
+@lru_cache
+def get_transformer() -> Transformer:
+    catalog = get_catalog()
+    settings = catalog.settings
+
+    def runner() -> GoogleDataformRunner:
+        return GoogleDataformRunner(settings.gcp_project or settings.projects[0],
+                                    settings.dataform_region, settings.dataform_repository,
+                                    settings.dataform_service_account)
+
+    return Transformer(catalog, runner)
+
+
+class StepIn(BaseModel):
+    kind: str
+    attribute: str = ""
+    params: dict[str, Any] = {}
+    new_attribute: str = ""
+    condition: list[RefinementIn] = []
+
+
+class ScriptIn(BaseModel):
+    steps: list[StepIn] = []
+
+
+class PreviewIn(ScriptIn):
+    refinements: list[RefinementIn] = []
+    limit: int = 100
+    measure_last: bool = True
+
+
+class CreateDatasetIn(ScriptIn):
+    name: str
+    description: str = ""
+
+
+def _steps(body: ScriptIn) -> list[Step]:
+    return [Step.from_dict(s.model_dump()) for s in body.steps]
+
+
+def _transform_call(fn: Any) -> Any:
+    try:
+        return fn()
+    except KeyError as exc:
+        raise HTTPException(404, "Not found") from exc
+    except TransformError as exc:
+        detail: dict[str, Any] = {"message": str(exc)}
+        if exc.step is not None:
+            detail["step"] = exc.step
+        raise HTTPException(400, detail) from exc
+    except (ExploreError, DataformError) as exc:
+        raise HTTPException(400, {"message": str(exc)}) from exc
+    except Exception as exc:  # noqa: BLE001 - BigQuery errors in user expressions
+        message = getattr(exc, "message", None) or str(exc)
+        if type(exc).__name__ in ("BadRequest", "NotFound", "Forbidden"):
+            raise HTTPException(400, {"message": message}) from exc
+        raise
+
+
+@app.get("/api/datasets/{dataset_id}/transform")
+def get_script(dataset_id: str, t: Transformer = Depends(get_transformer)) -> dict[str, Any]:
+    return _transform_call(lambda: t.get_script(dataset_id))
+
+
+@app.put("/api/datasets/{dataset_id}/transform")
+def save_script(dataset_id: str, body: ScriptIn,
+                t: Transformer = Depends(get_transformer)) -> dict[str, Any]:
+    return _transform_call(lambda: t.save_script(dataset_id, _steps(body)))
+
+
+@app.post("/api/datasets/{dataset_id}/transform/preview")
+def preview_script(dataset_id: str, body: PreviewIn,
+                   t: Transformer = Depends(get_transformer)) -> dict[str, Any]:
+    refs = [Refinement(**r.model_dump()) for r in body.refinements]
+    return _transform_call(lambda: t.preview(dataset_id, _steps(body), refs,
+                                             limit=min(body.limit, 500),
+                                             measure_last=body.measure_last))
+
+
+@app.post("/api/datasets/{dataset_id}/transform/commit")
+def commit_script(dataset_id: str, body: ScriptIn,
+                  t: Transformer = Depends(get_transformer)) -> dict[str, Any]:
+    return _transform_call(lambda: t.commit(dataset_id, _steps(body)))
+
+
+@app.post("/api/datasets/{dataset_id}/transform/create")
+def create_from_script(dataset_id: str, body: CreateDatasetIn,
+                       t: Transformer = Depends(get_transformer)) -> dict[str, Any]:
+    return _transform_call(lambda: t.create_dataset(dataset_id, _steps(body), body.name,
+                                                    body.description))
+
+
+@app.get("/api/transform-runs/{run_id}")
+def transform_run(run_id: int, tasks: BackgroundTasks,
+                  t: Transformer = Depends(get_transformer)) -> dict[str, Any]:
+    run = _transform_call(lambda: t.refresh_run(run_id))
+    if run.pop("profile_needed", False):
+        tasks.add_task(_run_profile, t.catalog, run["target_table"])
+    return run
