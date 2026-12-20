@@ -48,6 +48,35 @@ def _columns(schema: Any) -> list[Column]:
     return [Column(f.name, f.field_type, f.mode or "NULLABLE") for f in schema]
 
 
+APP_SCOPES = [
+    "https://www.googleapis.com/auth/cloud-platform",
+    # External tables over Google Sheets and Drive files need a Drive scope.
+    "https://www.googleapis.com/auth/drive.readonly",
+]
+
+
+def app_credentials() -> Any:
+    """The application's own credentials (service account or local ADC), with Drive read access
+    so external tables over Google Sheets work. User ADC from gcloud keeps the scopes it was
+    created with."""
+    import google.auth
+
+    try:
+        return google.auth.default(scopes=APP_SCOPES)[0]
+    except Exception:  # noqa: BLE001 - no credentials: let the client report it
+        return None
+
+
+def explain_error(message: str) -> str:
+    """Add advice to BigQuery errors people can fix themselves."""
+    if "Drive credentials" in message or ("Drive" in message and "Permission denied" in message):
+        return ("This table reads a Google Sheet or Drive file. Sign out of Wayfinder and sign in again, "
+                "allowing Google Drive access, and check that the sheet is shared with you "
+                "(or, without Google sign-in, with the account Wayfinder runs as). "
+                f"BigQuery said: {message}")
+    return message
+
+
 class BigQueryWarehouse:
     """BigQuery access for one user.
 
@@ -66,7 +95,7 @@ class BigQueryWarehouse:
         self.credentials = credentials
         # Labels on every query job, so BigQuery billing can be split by user.
         config = bigquery.QueryJobConfig(labels={"app": "wayfinder", **(labels or {})})
-        self.client = bigquery.Client(project=project or None, credentials=credentials,
+        self.client = bigquery.Client(project=project or None, credentials=credentials or app_credentials(),
                                       default_query_job_config=config)
         self.owner_email = owner_email
         self.system = system

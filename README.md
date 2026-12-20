@@ -146,6 +146,8 @@ By default Wayfinder has one local user, who is the administrator. Set `WAYFINDE
 
 Users need BigQuery Job User on the query project and read access to the data they use.
 
+External tables over Google Sheets or Drive files also need Google Drive access. Wayfinder asks for read-only Drive access at sign-in; users who signed in before this was added sign out and in again. The sheet must be shared with the user. "Create data set" from such a table also needs the sheet shared with the Dataform service account. Without Google sign-in, Wayfinder uses its own credentials with Drive read access; for local gcloud credentials, run `gcloud auth application-default login --scopes=openid,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/drive.readonly`.
+
 ## Install on Cloud Run
 
 `deploy/install.sh` installs Wayfinder in your own Google Cloud project: Cloud Run, Cloud SQL for PostgreSQL, Secret Manager, two service accounts and the IAM bindings. See [docs/install.md](docs/install.md).

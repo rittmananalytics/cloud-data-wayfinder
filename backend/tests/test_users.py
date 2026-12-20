@@ -232,3 +232,11 @@ def test_share_grants_read_on_samples_only_where_source_is_readable():
     revoke_sample_read(system, "p.w.s", "bob@example.com")
     revoke_sample_read(system, "p.w.s", "cy@example.com")
     assert system.policies["p.w.s"].bindings == []
+
+
+def test_sheets_errors_get_advice():
+    from wayfinder.bq import explain_error
+
+    msg = "403 Access Denied: BigQuery BigQuery: Permission denied while getting Drive credentials."
+    assert explain_error(msg).startswith("This table reads a Google Sheet") and msg in explain_error(msg)
+    assert explain_error("Not found: Table x") == "Not found: Table x"

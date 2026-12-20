@@ -56,7 +56,9 @@ app.add_middleware(
 def google_error(_request: Any, exc: google_exceptions.GoogleAPICallError) -> JSONResponse:
     """Show BigQuery and Cloud Storage errors (bad file, no access, wrong location) to the user."""
     log.warning("Google API error: %s", exc)
-    return JSONResponse(status_code=400, content={"detail": str(exc.message or exc)})
+    from .bq import explain_error
+
+    return JSONResponse(status_code=400, content={"detail": explain_error(str(exc.message or exc))})
 
 
 @app.exception_handler(ShareDenied)
@@ -146,7 +148,7 @@ def _local_warehouse(settings: Settings) -> Any:
 def _warehouse(settings: Settings, user: User) -> Any:
     if settings.warehouse == "local":
         return _local_warehouse(settings)
-    from .bq import BigQueryWarehouse
+    from .bq import BigQueryWarehouse, app_credentials
 
     if not settings.multi_user:
         return BigQueryWarehouse(settings.gcp_project)
@@ -158,7 +160,8 @@ def _warehouse(settings: Settings, user: User) -> Any:
     creds = user_credentials(settings, Cipher(settings.secret_key).decrypt(encrypted))
     if "system" not in _shared:
         # Wayfinder's own service account: creates each user's working datasets.
-        _shared["system"] = bigquery.Client(project=settings.gcp_project or None)
+        _shared["system"] = bigquery.Client(project=settings.gcp_project or None,
+                                            credentials=app_credentials())
     return BigQueryWarehouse(settings.gcp_project, credentials=creds, owner_email=user.email,
                              system=_shared["system"],
                              writers=(settings.dataform_service_account,),

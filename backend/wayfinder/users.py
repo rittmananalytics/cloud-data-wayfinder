@@ -30,7 +30,9 @@ DATA_SCOPES = [
     "https://www.googleapis.com/auth/bigquery",
     "https://www.googleapis.com/auth/devstorage.read_only",
 ]
-SCOPES = ["openid", "email", "profile", *DATA_SCOPES]
+# Optional: BigQuery needs it to read external tables over Google Sheets or Drive files.
+DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
+SCOPES = ["openid", "email", "profile", *DATA_SCOPES, DRIVE_SCOPE]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS wf_users (
@@ -349,4 +351,6 @@ def user_credentials(settings: Settings, refresh_token: str) -> Any:
 
     return Credentials(None, refresh_token=refresh_token, token_uri=GOOGLE_TOKEN_URL,
                        client_id=settings.google_client_id,
-                       client_secret=settings.google_client_secret, scopes=DATA_SCOPES)
+                       client_secret=settings.google_client_secret)
+    # No scopes: a refresh returns every scope the user granted, so tokens from before
+    # Drive was added keep working, and gain Drive once the user signs in again.

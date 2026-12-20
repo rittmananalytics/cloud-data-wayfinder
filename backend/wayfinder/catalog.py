@@ -10,7 +10,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from .bq import TableInfo, Warehouse, work_dataset_name
+from .bq import TableInfo, Warehouse, explain_error, work_dataset_name
 from .config import Settings
 from .meta import MetaStore
 from . import profiling as prof
@@ -250,7 +250,7 @@ class Catalog:
             self.profile_sample(table_id, sample_table, info.columns, info.location,
                                 num_rows=num_rows)
         except Exception as exc:  # noqa: BLE001 - recorded for the user, then re-raised
-            self.store.update_dataset(table_id, status="error", error=str(exc)[:2000])
+            self.store.update_dataset(table_id, status="error", error=explain_error(str(exc))[:2000])
             raise
         return self.store.get_dataset(table_id)
 
