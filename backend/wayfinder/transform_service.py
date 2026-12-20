@@ -346,10 +346,18 @@ class Transformer:
             raise TransformError(f"Unknown attribute: {attribute}")
         q = prof.quote(attribute)
         record = col.bq_type in ("RECORD", "STRUCT")
-        value = f"TO_JSON_STRING({q})" if col.bq_type == "JSON" else q
-        rows = self._q(ds, f"WITH t AS (\n{compiled.sql}\n)\nSELECT {value} AS v FROM t "
-                           f"WHERE {q} IS NOT NULL LIMIT {FIELD_SAMPLE_ROWS}")
         found: dict[str, dict[str, Any]] = {}
+        if record and hasattr(self.wh, "result_schema"):
+            # Take a record's fields and types from BigQuery, not from sampled values:
+            # a field that is empty in every sampled record would otherwise be read as text.
+            schema = self.wh.result_schema(f"WITH t AS (\n{compiled.sql}\n)\nSELECT {q} FROM t",
+                                           location=ds.get("location") or None)
+            if schema:
+                _walk_schema(list(schema[0].fields or []), "", found)
+        value = f"TO_JSON_STRING({q})" if col.bq_type == "JSON" else q
+        rows = [] if found else self._q(
+            ds, f"WITH t AS (\n{compiled.sql}\n)\nSELECT {value} AS v FROM t "
+                f"WHERE {q} IS NOT NULL LIMIT {FIELD_SAMPLE_ROWS}")
         for r in rows:
             v = r.get("v")
             if not record:
@@ -510,6 +518,22 @@ def _value_type(v: Any, record: bool) -> str:
     if record and isinstance(v, bytes):
         return "BYTES"
     return "STRING"
+
+
+_TYPE_NAMES = {"INTEGER": "INT64", "FLOAT": "FLOAT64", "BOOLEAN": "BOOL", "STRUCT": "RECORD"}
+
+
+def _walk_schema(fields: list[Any], prefix: str, found: dict[str, dict[str, Any]],
+                 depth: int = 0) -> None:
+    """Collect leaf field paths and types from a BigQuery schema, as _walk does from values."""
+    for f in fields:
+        path = f"{prefix}{f.name}"
+        t = _TYPE_NAMES.get(f.field_type, f.field_type)
+        repeated = f.mode == "REPEATED"
+        if t == "RECORD" and not repeated and depth < 2 and f.fields:
+            _walk_schema(list(f.fields), path + ".", found, depth + 1)
+            continue
+        found[path] = {"type": t, "nested": False, "repeated": repeated}
 
 
 def _walk(obj: dict[str, Any], prefix: str, found: dict[str, dict[str, Any]], record: bool,

@@ -465,6 +465,10 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
             mode = "REPEATED" if f.get("repeated") else "NULLABLE"
             if record:
                 expr = _path_sql(col.name, path)
+                if ftype == "STRING" and mode != "REPEATED":
+                    # Steps saved before field types came from the schema may call a number
+                    # text. The cast keeps the values in line with the attribute's type.
+                    expr = f"SAFE_CAST({expr} AS STRING)"
             else:
                 json_path = _string_literal("$." + path)
                 if f.get("nested"):

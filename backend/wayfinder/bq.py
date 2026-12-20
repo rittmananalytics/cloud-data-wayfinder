@@ -194,6 +194,11 @@ class BigQueryWarehouse:
         config = self._bq.QueryJobConfig(dry_run=True, use_query_cache=False)
         self.client.query(sql, job_config=config, location=location or None)
 
+    def result_schema(self, sql: str, location: str | None = None) -> list[Any]:
+        """The result columns of a query, with nested fields, from a dry run. Costs nothing."""
+        config = self._bq.QueryJobConfig(dry_run=True, use_query_cache=False)
+        return list(self.client.query(sql, job_config=config, location=location or None).schema or [])
+
     def read_head(self, uri: str, nbytes: int = 65536) -> bytes:
         """Read the first bytes of a GCS object with the application's credentials."""
         import google.auth

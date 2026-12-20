@@ -453,3 +453,31 @@ def test_enrich_text():
         compile_script("p.d.t", cols, [step(method="keywords", source="note", top=50)])
     with pytest.raises(TransformError, match="Choose what to find"):
         compile_script("p.d.t", cols, [step(method="topics", source="note")])
+
+
+def test_flatten_record_reads_types_from_schema():
+    """Fields that are empty in every sampled record keep their real type (GA4 events)."""
+    from types import SimpleNamespace as F
+
+    from wayfinder.transform_service import _walk_schema
+
+    schema = [F(name="time_zone_offset_seconds", field_type="INTEGER", mode="NULLABLE", fields=[]),
+              F(name="category", field_type="STRING", mode="NULLABLE", fields=[]),
+              F(name="value", field_type="RECORD", mode="NULLABLE", fields=[
+                  F(name="float_value", field_type="FLOAT", mode="NULLABLE", fields=[]),
+                  F(name="tags", field_type="STRING", mode="REPEATED", fields=[])])]
+    found: dict = {}
+    _walk_schema(schema, "", found)
+    assert found == {
+        "time_zone_offset_seconds": {"type": "INT64", "nested": False, "repeated": False},
+        "category": {"type": "STRING", "nested": False, "repeated": False},
+        "value.float_value": {"type": "FLOAT64", "nested": False, "repeated": False},
+        "value.tags": {"type": "STRING", "nested": False, "repeated": True}}
+    # A record field saved as text is cast, so the values match the attribute's type.
+    cols = COLS + [Column("device", "RECORD")]
+    c = compile_script("p.d.t", cols, [Step.from_dict({
+        "kind": "flatten", "attribute": "device", "params": {"fields": [
+            {"path": "time_zone_offset_seconds", "name": "tz", "type": "STRING"},
+            {"path": "category", "name": "cat", "type": "INT64"}]}})])
+    assert "SAFE_CAST(`device`.`time_zone_offset_seconds` AS STRING) AS `tz`" in c.sql
+    assert "`device`.`category` AS `cat`" in c.sql
