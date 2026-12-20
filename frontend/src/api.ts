@@ -205,6 +205,9 @@ export interface Dataset {
   updated_at: string;
   views: number;
   tags: string[];
+  /** Views across all users (Most popular only). */
+  popularity?: number;
+  viewers?: number;
 }
 
 export interface DatasetDetail extends Dataset {
@@ -495,6 +498,7 @@ export const api = {
   search: (params: Record<string, string>) =>
     call<SearchResult>(`/datasets?${new URLSearchParams(params)}`),
   detail: (id: string) => call<DatasetDetail>(`/datasets/${enc(id)}`),
+  catalogHome: () => call<{ recent: Dataset[]; popular: Dataset[] }>(`/catalog/home`),
   preview: (id: string) => call<Preview>(`/datasets/${enc(id)}/preview`),
   setTags: (id: string, tags: string[]) =>
     call<string[]>(`/datasets/${enc(id)}/tags`, { method: "PUT", body: JSON.stringify({ tags }) }),

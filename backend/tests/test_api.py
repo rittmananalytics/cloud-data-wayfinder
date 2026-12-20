@@ -147,3 +147,22 @@ def test_add_data_picker_pages_and_chosen_tables(client):
     assert bad.status_code == 400
     assert client.get("/api/sources/tables", params={"dataset": "nodot"}).status_code == 400
     assert client.get("/api/sources/buckets", params={"project": "p"}).status_code == 400
+
+
+def test_catalog_home_recent_and_popular(client, tmp_path):
+    from wayfinder.db import Database
+    from wayfinder.users import SystemStore
+    system = SystemStore(Database(str(tmp_path / "sys.db")))
+    api.app.dependency_overrides[api.get_system] = lambda: system
+    client.post("/api/sources/scan", json={"dataset": "p.sales"})
+    assert client.get("/api/catalog/home").json() == {"recent": [], "popular": []}
+    client.get("/api/datasets/p.sales.orders")
+    client.get("/api/datasets/p.sales.customers")
+    # Another user's views count towards popularity but not this user's recent list.
+    for _ in range(3):
+        system.record_dataset_view(2, "p.sales.orders")
+    system.record_dataset_view(2, "p.other.table_not_in_this_catalog")
+    home = client.get("/api/catalog/home").json()
+    assert [d["id"] for d in home["recent"]] == ["p.sales.customers", "p.sales.orders"]
+    assert [(d["id"], d["popularity"], d["viewers"]) for d in home["popular"]] == [
+        ("p.sales.orders", 4, 2), ("p.sales.customers", 1, 1)]

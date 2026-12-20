@@ -6,7 +6,7 @@ const card = (page: import("@playwright/test").Page, name: string) =>
 
 test.describe("Catalog", () => {
   test("CAT-01 lists registered data sets with description, records and attributes", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     const rides = card(page, "rides");
     await expect(rides).toBeVisible();
     await expect(rides).toContainText("1,200 made-up taxi rides");
@@ -16,7 +16,7 @@ test.describe("Catalog", () => {
   });
 
   test("CAT-02 the Source facet filters the cards to one source type", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.locator(".facet-value", { hasText: "BigQuery view" }).click();
     await expect(page.locator("article.card")).toHaveCount(1);
     await expect(card(page, "london rides")).toBeVisible();
@@ -25,7 +25,7 @@ test.describe("Catalog", () => {
   });
 
   test("CAT-03 search finds data sets by attribute name", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.getByRole("textbox", { name: "Search" }).fill("rider_note");
     await page.getByRole("textbox", { name: "Search" }).press("Enter");
     await expect(card(page, "rides")).toBeVisible();
@@ -33,7 +33,7 @@ test.describe("Catalog", () => {
   });
 
   test("CAT-04 Preview shows the first 10 rows with every column", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await card(page, "rides").getByRole("button", { name: "Preview" }).click();
     const dialog = page.getByRole("dialog", { name: "Preview of rides" });
     await expect(dialog.locator("tbody tr")).toHaveCount(10);
@@ -44,7 +44,7 @@ test.describe("Catalog", () => {
   });
 
   test("CAT-05 Quick look shows data set info, attribute profiles and related data sets", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await card(page, "rides").click();
     const ql = page.getByRole("region", { name: "Quick look" });
     await expect(ql).toContainText("rides");
@@ -61,7 +61,7 @@ test.describe("Catalog", () => {
   });
 
   test("CAT-06 tags can be added, used as a facet and removed", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await card(page, "rides").click();
     const ql = page.getByRole("region", { name: "Quick look" });
     await ql.getByRole("textbox", { name: "Add tag" }).fill("e2e-tag");
@@ -76,7 +76,7 @@ test.describe("Catalog", () => {
   });
 
   test("CAT-07 the records range filter and sort order work", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.getByRole("textbox", { name: "Number of records minimum" }).fill("1000");
     await page.locator(".facet", { hasText: "Number of records" }).getByRole("button", { name: "Apply" }).click();
     await expect(page.locator("article.card")).toHaveCount(1);
@@ -87,7 +87,7 @@ test.describe("Catalog", () => {
   });
 
   test("CAT-08 a data set can be removed and added again as a BigQuery table", async ({ page, api }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await card(page, "cities").click();
     await page.getByRole("region", { name: "Quick look" }).getByRole("button", { name: "Remove from catalog" }).click();
     await expect(card(page, "cities")).toHaveCount(0);
@@ -104,7 +104,7 @@ test.describe("Catalog", () => {
   });
 
   test("CAT-09 a CSV file on Cloud Storage is registered with its header names", async ({ page, api }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.getByRole("button", { name: "Data set", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Add data" });
     await dialog.getByRole("tab", { name: "Cloud Storage files" }).click();
@@ -127,7 +127,7 @@ test.describe("Catalog", () => {
   });
 
   test("CAT-10 a missing Cloud Storage file gives a readable error", async ({ page, consoleErrors }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.getByRole("button", { name: "Data set", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Add data" });
     await dialog.getByRole("tab", { name: "Cloud Storage files" }).click();
@@ -143,7 +143,7 @@ test.describe("Catalog", () => {
   });
 
   test("CAT-11 the BigQuery dataset picker lists the seed dataset", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.getByRole("button", { name: "Data set", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Add data" });
     await expect(dialog.getByRole("list", { name: "BigQuery data sets" }).getByRole("button", { name: /^wayfinder_e2e\b/ })).toBeVisible();

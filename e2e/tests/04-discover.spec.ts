@@ -36,7 +36,7 @@ test.describe.serial("Discover", () => {
     const card = page.locator(".project-card", { hasText: "E2E rides project" });
     await expect(card).toContainText("1 page · 1 data set");
     await page.getByRole("button", { name: /Data Sets/ }).click();
-    await page.locator("article.card", { has: page.locator("h3", { hasText: /^rides$/ }) }).click();
+    await page.locator("article.card", { has: page.locator("h3", { hasText: /^rides$/ }) }).first().click();
     await expect(page.getByRole("region", { name: "Quick look" })).toContainText("E2E rides project");
   });
 

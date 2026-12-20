@@ -35,6 +35,80 @@ function isNew(d: Dataset) {
   return Date.now() - new Date(d.created_at).getTime() < NEW_DAYS * 86400_000;
 }
 
+type Selection = { section: string; id: string } | null;
+
+function CardGrid({ label, items, columns, section, selected, onSelect, onPreview, onChanged }: {
+  label: string;
+  items: Dataset[];
+  columns: number;
+  section: string;
+  selected: Selection;
+  onSelect: (s: Selection) => void;
+  onPreview: (d: Dataset) => void;
+  onChanged: () => void;
+}) {
+  const selectedId = selected?.section === section ? selected.id : null;
+  const selectedIndex = items.findIndex((d) => d.id === selectedId);
+  const rowEnd = selectedIndex < 0 ? -1 : Math.min(items.length - 1, Math.floor(selectedIndex / columns) * columns + columns - 1);
+  const toggle = (id: string) => onSelect(selectedId === id ? null : { section, id });
+  return (
+    <div className="card-grid" role="list" aria-label={label} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+      {items.map((d, i) => (
+        <Fragment key={d.id}>
+          <article
+            role="listitem"
+            className={`card ${selectedId === d.id ? "selected" : ""}`}
+            onClick={() => toggle(d.id)}
+            tabIndex={0}
+            onKeyDown={(e) => e.key === "Enter" && toggle(d.id)}
+          >
+            <h3 title={d.name}>{d.name}</h3>
+            <p className="desc">{d.description}</p>
+            <p className="meta">
+              <Icon name={sourceIcon(d.source_type)} size={14} /> <span className="meta-text" title={d.id}>{d.id.split(".").slice(-2).join(".")}</span>
+            </p>
+            <p className="meta">
+              {formatCount(d.num_rows)} records · {d.num_attributes ?? "?"} attributes
+              {d.has_dates ? <Icon name="calendar" size={13} className="hint" /> : null}
+              {d.has_geo ? <Icon name="pin" size={13} className="hint" /> : null}
+            </p>
+            <div className="card-foot">
+              <button
+                className="link"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPreview(d);
+                }}
+              >
+                Preview
+              </button>
+              {d.popularity ? (
+                <span className="muted small views-note" title={`${d.popularity} views by ${d.viewers} ${d.viewers === 1 ? "person" : "people"}`}>
+                  <Icon name="view" size={13} /> {d.popularity}
+                </span>
+              ) : null}
+              {d.status !== "ready" && <span className={`status ${d.status}`}>{d.status}</span>}
+              {d.status === "ready" && isNew(d) && <span className="badge">New</span>}
+            </div>
+          </article>
+          {i === rowEnd && selectedId && (
+            <div className="quicklook-row">
+              <QuickLook
+                id={selectedId}
+                onClose={() => onSelect(null)}
+                onPrev={selectedIndex > 0 ? () => onSelect({ section, id: items[selectedIndex - 1].id }) : undefined}
+                onNext={selectedIndex < items.length - 1 ? () => onSelect({ section, id: items[selectedIndex + 1].id }) : undefined}
+                onChanged={onChanged}
+                onPreview={() => onPreview(items[selectedIndex])}
+              />
+            </div>
+          )}
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
 export default function CatalogPage() {
   const [params, setParams] = useSearchParams();
   const filters: Filters = useMemo(() => {
@@ -47,14 +121,17 @@ export default function CatalogPage() {
   }, [params]);
   const [result, setResult] = useState<SearchResult | null>(null);
   const [error, setError] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Selection>(null);
+  const [home, setHome] = useState<{ recent: Dataset[]; popular: Dataset[] } | null>(null);
+  const [morePopular, setMorePopular] = useState(false);
   const [preview, setPreview] = useState<Dataset | null>(null);
   const [adding, setAdding] = useState(false);
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [newProject, setNewProject] = useState(false);
   const tab = params.get("tab") === "projects" ? "projects" : "datasets";
   const [columns, setColumns] = useState(4);
-  const gridRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const showAll = params.get("view") === "all";
   const { llm } = useSession();
 
   const load = useCallback(() => {
@@ -62,6 +139,15 @@ export default function CatalogPage() {
   }, [filters]);
 
   useEffect(load, [load]);
+
+  const loadHome = useCallback(() => {
+    api.catalogHome().then(setHome).catch(() => setHome({ recent: [], popular: [] }));
+  }, []);
+  // Reload the overview each time it is shown: views since then change both lists.
+  const overviewWanted = tab === "datasets" && !showAll && Object.keys(filters).length === 0;
+  useEffect(() => {
+    if (overviewWanted) loadHome();
+  }, [overviewWanted, loadHome]);
 
   const loadProjects = useCallback(() => {
     api.projects().then(setProjects).catch((e) => setError(String(e.message ?? e)));
@@ -86,7 +172,7 @@ export default function CatalogPage() {
   useLayoutEffect(() => {
     // Measure the panel the grid sits in, not the grid, so the column count follows the window
     // and cannot widen the grid it is measured from.
-    const panel = gridRef.current?.parentElement;
+    const panel = mainRef.current;
     if (!panel) return;
     const ro = new ResizeObserver(() => {
       const style = getComputedStyle(panel);
@@ -105,14 +191,32 @@ export default function CatalogPage() {
   }
 
   const items = result?.items ?? [];
-  const selectedIndex = items.findIndex((d) => d.id === selected);
-  const rowEnd = selectedIndex < 0 ? -1 : Math.min(items.length - 1, Math.floor(selectedIndex / columns) * columns + columns - 1);
   const chips = Object.entries(filters).filter(([k]) => k !== "sort");
+  // The overview (recently viewed, most popular) shows until the user searches, refines or asks for all.
+  const overview = overviewWanted && home !== null && (home.recent.length > 0 || home.popular.length > 0);
+  const popularShown = home ? home.popular.slice(0, morePopular ? home.popular.length : columns * 2) : [];
+
+  function setView(all: boolean) {
+    const next = new URLSearchParams(params);
+    if (all) next.set("view", "all"); else next.delete("view");
+    setParams(next);
+    setSelected(null);
+  }
+
+  function reload() {
+    load();
+    if (overviewWanted) loadHome();
+  }
+
+  const grid = (label: string, section: string, list: Dataset[]) => (
+    <CardGrid label={label} section={section} items={list} columns={columns} selected={selected}
+      onSelect={setSelected} onPreview={setPreview} onChanged={reload} />
+  );
 
   return (
     <div className="catalog">
       {tab === "datasets" && <RefinePanel facets={result?.facets ?? {}} filters={filters} onChange={update} />}
-      <section className="catalog-main">
+      <section className="catalog-main" ref={mainRef}>
         <div className="catalog-tabs">
           <button className={`catalog-tab${tab === "projects" ? " active" : ""}`} onClick={() => setTab("projects")}>
             <span className="big">{projects?.length ?? "…"}</span> Projects
@@ -129,7 +233,13 @@ export default function CatalogPage() {
               <Icon name="plus" size={14} /> Data set
             </button>
           )}
-          {tab === "datasets" && <label className="sort">
+          {tab === "datasets" && overview && (
+            <button className="link view-all" onClick={() => setView(true)}>View all data sets</button>
+          )}
+          {tab === "datasets" && showAll && Object.keys(filters).length === 0 && (
+            <button className="link view-all" onClick={() => setView(false)}>Back to overview</button>
+          )}
+          {tab === "datasets" && !overview && <label className="sort">
             Sort
             <select value={filters.sort ?? "name"} onChange={(e) => update({ sort: e.target.value })}>
               <option value="name">Name</option>
@@ -167,54 +277,25 @@ export default function CatalogPage() {
           </div>
         )}
 
-        <div className="card-grid" ref={gridRef} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-          {items.map((d, i) => (
-            <Fragment key={d.id}>
-              <article
-                className={`card ${selected === d.id ? "selected" : ""}`}
-                onClick={() => setSelected(selected === d.id ? null : d.id)}
-                tabIndex={0}
-                onKeyDown={(e) => e.key === "Enter" && setSelected(selected === d.id ? null : d.id)}
-              >
-                <h3 title={d.name}>{d.name}</h3>
-                <p className="desc">{d.description}</p>
-                <p className="meta">
-                  <Icon name={sourceIcon(d.source_type)} size={14} /> <span className="meta-text" title={d.id}>{d.id.split(".").slice(-2).join(".")}</span>
-                </p>
-                <p className="meta">
-                  {formatCount(d.num_rows)} records · {d.num_attributes ?? "?"} attributes
-                  {d.has_dates ? <Icon name="calendar" size={13} className="hint" /> : null}
-                  {d.has_geo ? <Icon name="pin" size={13} className="hint" /> : null}
-                </p>
-                <div className="card-foot">
-                  <button
-                    className="link"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setPreview(d);
-                    }}
-                  >
-                    Preview
-                  </button>
-                  {d.status !== "ready" && <span className={`status ${d.status}`}>{d.status}</span>}
-                  {d.status === "ready" && isNew(d) && <span className="badge">New</span>}
-                </div>
-              </article>
-              {i === rowEnd && selected && (
-                <div className="quicklook-row">
-                  <QuickLook
-                    id={selected}
-                    onClose={() => setSelected(null)}
-                    onPrev={selectedIndex > 0 ? () => setSelected(items[selectedIndex - 1].id) : undefined}
-                    onNext={selectedIndex < items.length - 1 ? () => setSelected(items[selectedIndex + 1].id) : undefined}
-                    onChanged={load}
-                    onPreview={() => setPreview(items[selectedIndex])}
-                  />
-                </div>
+        {overview && home && <>
+          {home.recent.length > 0 && <>
+            <h2 className="catalog-section">Recently viewed data sets</h2>
+            {grid("Recently viewed data sets", "recent", home.recent.slice(0, columns))}
+          </>}
+          {home.popular.length > 0 && <>
+            <h2 className="catalog-section">
+              Most popular data sets
+              {home.popular.length > columns * 2 && (
+                <button className="link" onClick={() => setMorePopular(!morePopular)}>{morePopular ? "View less" : "View more"}</button>
               )}
-            </Fragment>
-          ))}
-        </div>
+            </h2>
+            {grid("Most popular data sets", "popular", popularShown)}
+          </>}
+          <p className="catalog-more">
+            <button className="link" onClick={() => setView(true)}>View all {result?.total ?? ""} data sets</button>
+          </p>
+        </>}
+        {!overview && grid("Data sets", "all", items)}
         </>}
       </section>
       {newProject && <NewProjectDialog onClose={() => setNewProject(false)} />}

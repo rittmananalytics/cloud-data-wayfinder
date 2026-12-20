@@ -4,7 +4,7 @@ import { enc, expect, open, test, waitReady } from "../fixtures";
 test.describe("Add data", () => {
   test("CAT-13 pick a data set, then the tables in it", async ({ page, api }) => {
     expect((await api.delete(`/api/datasets/${enc(citiesId)}`)).ok()).toBeTruthy();
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.getByRole("button", { name: "Data set", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Add data" });
     await dialog.getByLabel("Filter data sets").fill("wayfinder_e2e");
@@ -27,7 +27,7 @@ test.describe("Add data", () => {
   });
 
   test("CAT-14 browse a bucket and pick a file", async ({ page, api }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.getByRole("button", { name: "Data set", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Add data" });
     await dialog.getByRole("tab", { name: "Cloud Storage files" }).click();

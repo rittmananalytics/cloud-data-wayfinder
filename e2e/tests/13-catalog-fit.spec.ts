@@ -13,7 +13,7 @@ test("CAT-12 the catalog and quick look fit the window, even with long names", a
   await waitReady(request, (await res.json()).id);
   for (const width of [1024, 1288, 1440, 2000]) {
     await page.setViewportSize({ width, height: 900 });
-    await open(page, "/");
+    await open(page, "/?view=all");
     expect(await overflow(page)).toEqual({ page: 0, main: 0 });
     // Every card sits inside the panel.
     const outside = await page.evaluate(() => {

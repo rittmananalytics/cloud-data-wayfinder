@@ -707,3 +707,10 @@ td.picked { background: var(--highlight-soft); }
 .link-btn { background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; display: inline-flex; align-items: center; gap: 2px; font-size: 13px; }
 .link-btn:hover { text-decoration: underline; }
 .pill { font-size: 11px; padding: 1px 6px; border-radius: 9px; background: var(--primary-soft); color: var(--primary); white-space: nowrap; }
+
+/* Catalog overview */
+.catalog-section { display: flex; align-items: baseline; gap: 14px; font-size: 14px; font-weight: 600; margin: 16px 0 10px; color: var(--ink); }
+.catalog-section .link { font-size: 13px; font-weight: 400; }
+.catalog-tabs .view-all { font-size: 13px; margin-left: 12px; }
+.catalog-more { margin: 16px 0 0; font-size: 13px; }
+.views-note { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; margin-right: 8px; }

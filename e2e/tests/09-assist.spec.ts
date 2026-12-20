@@ -15,7 +15,7 @@ async function llmOn(page: Page) {
 
 test.describe("Language-model features", () => {
   test("LLM-01 the features are hidden when no model is set", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await expect(page.getByLabel("Ask a question")).toHaveCount(0);
     await open(page, `/datasets/${enc(citiesId)}/transform`);
     await expect(page.locator(".data-grid")).toBeVisible();
@@ -33,7 +33,7 @@ test.describe("Language-model features", () => {
         explanation: "The rides data set has a car attribute.",
       },
     }));
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.getByLabel("Ask a question").fill("How many exec rides were there?");
     await page.getByRole("button", { name: "Ask", exact: true }).click();
     await expect(page.getByRole("status")).toContainText("car is Exec");

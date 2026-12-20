@@ -15,7 +15,7 @@ test.describe("Permissions (BigQuery only)", () => {
   });
 
   test("PRM-02 registering a table the account cannot read shows Access Denied", async ({ page, consoleErrors }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.getByRole("button", { name: "Data set", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Add data" });
     await dialog.getByRole("tab", { name: "BigQuery table" }).click();
@@ -27,7 +27,7 @@ test.describe("Permissions (BigQuery only)", () => {
   });
 
   test("PRM-03 registering a file in a bucket the account cannot read names the missing permission", async ({ page, consoleErrors }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.getByRole("button", { name: "Data set", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Add data" });
     await dialog.getByRole("tab", { name: "Cloud Storage files" }).click();

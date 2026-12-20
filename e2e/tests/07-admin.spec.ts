@@ -4,7 +4,7 @@ import { expect, open, test } from "../fixtures";
 // Google sign-in itself is covered by the backend tests (tests/test_users.py).
 test.describe.serial("Administration", () => {
   test("ADM-01 the user menu names the administrator and opens Administration", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.getByRole("button", { name: "User" }).click();
     const menu = page.getByRole("menu");
     await expect(menu).toContainText("Local user");

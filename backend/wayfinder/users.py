@@ -67,6 +67,13 @@ CREATE TABLE IF NOT EXISTS wf_shares (
     created_at TEXT,
     UNIQUE (owner_id, project_id, email)
 );
+CREATE TABLE IF NOT EXISTS wf_dataset_views (
+    user_id INTEGER NOT NULL,
+    dataset_id TEXT NOT NULL,          -- table id; the same table counts once across users' catalogs
+    views INTEGER DEFAULT 0,
+    last_viewed TEXT,
+    PRIMARY KEY (user_id, dataset_id)
+);
 """
 
 
@@ -242,6 +249,27 @@ class SystemStore:
                     "updated_at = excluded.updated_at, updated_by = excluded.updated_by",
                     (key, value, now, by))
 
+
+    # Data set views, for Recently viewed (per user) and Most popular (across users)
+
+    def record_dataset_view(self, user_id: int, dataset_id: str) -> None:
+        self.db.execute(
+            "INSERT INTO wf_dataset_views (user_id, dataset_id, views, last_viewed) VALUES (?, ?, 1, ?) "
+            "ON CONFLICT(user_id, dataset_id) DO UPDATE SET views = wf_dataset_views.views + 1, "
+            "last_viewed = excluded.last_viewed",
+            (user_id, dataset_id, _now().isoformat(timespec="microseconds")))
+
+    def recent_dataset_views(self, user_id: int, limit: int = 50) -> list[str]:
+        rows = self.db.execute(
+            "SELECT dataset_id FROM wf_dataset_views WHERE user_id = ? "
+            "ORDER BY last_viewed DESC, dataset_id LIMIT ?", (user_id, limit))
+        return [r["dataset_id"] for r in rows]
+
+    def popular_datasets(self, limit: int = 200) -> list[dict[str, Any]]:
+        rows = self.db.execute(
+            "SELECT dataset_id, SUM(views) AS views, COUNT(*) AS viewers FROM wf_dataset_views "
+            "GROUP BY dataset_id ORDER BY SUM(views) DESC, COUNT(*) DESC, dataset_id LIMIT ?", (limit,))
+        return [{"id": r["dataset_id"], "views": int(r["views"]), "viewers": int(r["viewers"])} for r in rows]
 
     # Projects shared with other users
 

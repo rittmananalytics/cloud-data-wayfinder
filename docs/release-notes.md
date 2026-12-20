@@ -12,11 +12,12 @@
 
 - **Add data, BigQuery.** The data set list shows the first page at once and loads the rest in the background, with a filter. Choose a data set to see its tables and views, then tick the ones to add. Tables already in the catalog are marked.
 - **Add data, Cloud Storage.** Browse buckets and folders, then pick a file or use every file of one type in a folder. The URI, format, name and BigQuery location are filled in. A bucket you can read but not list can be opened by name.
+- **Catalog overview.** The Data Sets tab opens on Recently viewed (your own views) and Most popular (views by all users, with a View more link). View all shows every data set; a search or refinement shows the full list of matches.
 - The catalog grid stays inside the window.
 
 ### Tests
 
-- Backend: 97 tests. Playwright: 74 criteria; local mode 68 pass, 6 skipped (BigQuery-only checks).
+- Backend: 98 tests. Playwright: 75 criteria; local mode 69 pass, 6 skipped (BigQuery-only checks).
 
 ## v1 (2026-12-20)
 

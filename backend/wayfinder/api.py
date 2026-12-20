@@ -573,13 +573,33 @@ def register_files(body: RegisterFiles, tasks: BackgroundTasks,
 
 
 @app.get("/api/datasets/{dataset_id}")
-def dataset_detail(dataset_id: str, catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+def dataset_detail(dataset_id: str, catalog: Catalog = Depends(get_catalog),
+                   user: User = Depends(current_user),
+                   system: SystemStore = Depends(get_system)) -> dict[str, Any]:
     try:
         ds = catalog.detail(dataset_id)
     except KeyError as exc:
         raise HTTPException(404, "Dataset not found") from exc
     catalog.store.record_view(dataset_id)
+    system.record_dataset_view(user.id, dataset_id)
     return ds
+
+
+@app.get("/api/catalog/home")
+def catalog_home(recent: int = Query(12, ge=1, le=100), popular: int = Query(48, ge=1, le=200),
+                 catalog: Catalog = Depends(get_catalog), user: User = Depends(current_user),
+                 system: SystemStore = Depends(get_system)) -> dict[str, Any]:
+    """Recently viewed (by this user) and most popular (across all users) data sets,
+    limited to the data sets in this user's catalog."""
+    items = {d["id"]: d for d in catalog.search()["items"]}
+    recent_items = [items[i] for i in system.recent_dataset_views(user.id, recent * 4) if i in items][:recent]
+    popular_items = []
+    for p in system.popular_datasets(popular * 4):
+        if p["id"] in items:
+            popular_items.append({**items[p["id"]], "popularity": p["views"], "viewers": p["viewers"]})
+        if len(popular_items) == popular:
+            break
+    return {"recent": recent_items, "popular": popular_items}
 
 
 @app.get("/api/datasets/{dataset_id}/preview")
