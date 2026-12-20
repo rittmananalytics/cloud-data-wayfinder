@@ -161,7 +161,7 @@ export default function CatalogPage() {
           </div>
         )}
 
-        <div className="card-grid" ref={gridRef} style={{ gridTemplateColumns: `repeat(${columns}, 1fr)` }}>
+        <div className="card-grid" ref={gridRef} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
           {items.map((d, i) => (
             <Fragment key={d.id}>
               <article
@@ -173,7 +173,7 @@ export default function CatalogPage() {
                 <h3 title={d.name}>{d.name}</h3>
                 <p className="desc">{d.description}</p>
                 <p className="meta">
-                  <Icon name={sourceIcon(d.source_type)} size={14} /> {d.id.split(".").slice(-2).join(".")}
+                  <Icon name={sourceIcon(d.source_type)} size={14} /> <span className="meta-text" title={d.id}>{d.id.split(".").slice(-2).join(".")}</span>
                 </p>
                 <p className="meta">
                   {formatCount(d.num_rows)} records · {d.num_attributes ?? "?"} attributes

@@ -19,6 +19,7 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | CAT-09 | A CSV file on Cloud Storage is registered with its header names | `01-catalog.spec.ts` |
 | CAT-10 | A missing Cloud Storage file gives a readable error | `01-catalog.spec.ts` |
 | CAT-11 | The BigQuery dataset picker lists the seed dataset | `01-catalog.spec.ts` |
+| CAT-12 | The catalog and quick look fit the window, with no sideways scrolling, even with long data set names | `13-catalog-fit.spec.ts` |
 
 ## Explore
 
