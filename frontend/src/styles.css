@@ -849,3 +849,11 @@ td.picked { background: var(--highlight-soft); }
 .modal .project-ds-list li { min-width: 0; overflow-wrap: anywhere; }
 .form-rows > .link { align-self: flex-start; }
 .join-key { align-items: center; }
+
+/* Transform: refresh schedule */
+.schedule-box { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border, #E1E1E9); }
+.schedule-box h4 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
+.schedule-box .schedule-summary { margin: 0 0 2px; font-weight: 500; }
+.schedule-box .schedule-last.failed { color: #B42318; }
+.schedule-box .form-rows label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.schedule-box .editor-buttons { margin-top: 6px; }

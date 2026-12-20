@@ -66,7 +66,7 @@ Wayfinder signs people in with Google and then uses each person's own Google acc
 
 | Resource | Purpose |
 |---|---|
-| Service account `wayfinder-app` | Cloud Run identity. BigQuery User (creates each user's datasets), Cloud SQL Client, Dataform Editor, Service Account User on `wayfinder-dataform` |
+| Service account `wayfinder-app` | Cloud Run identity. BigQuery User (creates each user's datasets), Cloud SQL Client, Dataform Editor, Service Account User on `wayfinder-dataform`, Cloud Scheduler Admin and Service Account User on itself (one Cloud Scheduler job per scheduled refresh, which calls Wayfinder with an OIDC token for this account) |
 | Service account `wayfinder-dataform` | Runs "Create data set". BigQuery Job User and Data Editor on the project. Narrow these if Transform should reach fewer tables |
 | Cloud SQL instance `wayfinder` | PostgreSQL 16 holding users, settings, catalogs and projects. Daily backups |
 | Secrets `wayfinder-*` | OAuth client, encryption key for refresh tokens, database URL |

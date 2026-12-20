@@ -57,6 +57,7 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | TRN-07 | Steps can be reordered and deleted, and the SQL is shown | `03-transform.spec.ts` |
 | TRN-08 | Commit to project applies the script to the sample used by Explore | `03-transform.spec.ts` |
 | TRN-09 | Create data set runs the script on the full table and adds it to the Catalog | `03-transform.spec.ts` |
+| TRN-10 | A created data set can be refreshed now, or hourly, daily or weekly on a schedule | `03-transform.spec.ts` |
 
 ## Discover
 

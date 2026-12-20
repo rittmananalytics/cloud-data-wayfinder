@@ -150,4 +150,27 @@ test.describe.serial("Transform", () => {
     await expect(page.locator(".explore-counts")).toContainText("432 of 432");
     await expect(page.locator(".tile-title", { hasText: /^price_band$/ })).toBeVisible();
   });
+
+  test("TRN-10 A created data set can be refreshed now or on a schedule", async ({ page }) => {
+    test.setTimeout(isBigQuery ? 600_000 : 60_000);
+    await open(page, url);
+    const box = page.getByLabel("Refresh schedule");
+    await expect(box).toContainText("Not scheduled");
+    await box.getByRole("button", { name: "Schedule refresh…" }).click();
+    await box.getByLabel("Repeat").selectOption("weekly");
+    await box.getByLabel("Day").selectOption("Wednesday");
+    await box.getByLabel("Time").fill("07:30");
+    await box.getByRole("button", { name: "Save" }).click();
+    await expect(box.locator(".schedule-summary")).toHaveText(/^Every Wednesday at 07:30 \(.+\)$/);
+    await expect(box).toContainText("Next refresh:");
+    // Refresh now reruns the latest SQLX.
+    await box.getByRole("button", { name: "Refresh now" }).click();
+    await expect(page.locator(".dataform-box")).toContainText("earlier run");
+    await expect(page.locator(".run-state")).toContainText("Done.", { timeout: isBigQuery ? 540_000 : 30_000 });
+    // Turn the schedule off again.
+    await box.getByRole("button", { name: "Change" }).click();
+    await box.getByLabel("Repeat").selectOption("off");
+    await box.getByRole("button", { name: "Save" }).click();
+    await expect(box).toContainText("Not scheduled");
+  });
 });

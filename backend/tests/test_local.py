@@ -272,3 +272,53 @@ def test_join_runs_locally(catalog):
     run_ = t.refresh_run(t.create_dataset(rides, [Step.from_dict(join)], "rides_with_nation")["id"])
     assert run_["state"] == "succeeded"
     assert wh.query(f"SELECT COUNT(*) AS n FROM `{run_['target_table']}` WHERE nation = 'Scotland'")[0]["n"] == 120
+
+
+def test_scheduled_refresh_api(catalog, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from fastapi.testclient import TestClient
+
+    from wayfinder import api
+    from wayfinder import schedules as sched
+    from wayfinder.db import Database
+    from wayfinder.explore import Explorer
+    from wayfinder.transform import Step
+    from wayfinder.transform_service import Transformer
+
+    rides = "p.wayfinder_e2e.rides"
+    catalog.register_table(rides, profile=True)
+    wh = catalog.wh
+    t = Transformer(catalog, lambda: LocalDataformRunner(wh))
+    ws = api.Workspace(catalog, Explorer(catalog.store, wh), t)
+    store = sched.Schedules(Database(catalog.settings.meta_db))
+    monkeypatch.setattr(api, "get_schedules", lambda: store)
+    monkeypatch.setattr(api, "_transformer_for", lambda uid: t)
+    api.app.dependency_overrides[api.get_workspace] = lambda: ws
+    try:
+        c = TestClient(api.app)
+        step = Step.from_dict({"kind": "filter", "params": {"mode": "keep"},
+                               "condition": [{"attribute": "city", "op": "in", "values": ["London"]}]})
+        run_ = t.refresh_run(t.create_dataset(rides, [step], "london")["id"])
+        table = run_["target_table"]
+        assert c.get("/api/schedules", params={"table": rides}).status_code == 404
+        assert c.get("/api/schedules", params={"table": table}).json() == {"schedule": None}
+        bad = c.put("/api/schedules", json={"table": table, "frequency": "daily", "hour": 25})
+        assert bad.status_code == 400
+        s = c.put("/api/schedules", json={"table": table, "frequency": "weekly", "hour": 7,
+                                          "minute": 30, "weekday": 2, "timezone": "Europe/London"}).json()
+        assert s["schedule"]["summary"] == "Every Wednesday at 07:30 (Europe/London)"
+        # New source rows are picked up by the refresh.
+        wh.query(f"INSERT INTO `{rides}` SELECT * FROM `{rides}` WHERE city = 'London' LIMIT 3")
+        later = datetime.now(timezone.utc) + timedelta(days=8)
+        counts = sched.tick(store, lambda uid: t, now=later)
+        assert counts["started"] == 1
+        sched.tick(store, lambda uid: t, now=later + timedelta(minutes=1))
+        assert c.get("/api/schedules", params={"table": table}).json()["schedule"]["last_state"] == "succeeded"
+        n = wh.query(f"SELECT COUNT(*) AS n FROM `{table}`")[0]["n"]
+        assert n == wh.query(f"SELECT COUNT(*) AS n FROM `{rides}` WHERE city = 'London'")[0]["n"]
+        now_run = c.post("/api/schedules/run-now", json={"table": table}).json()
+        assert now_run["state"] == "running" and now_run["sqlx"] == run_["sqlx"]
+        assert c.delete("/api/schedules", params={"table": table}).json() == {"schedule": None}
+    finally:
+        api.app.dependency_overrides.clear()

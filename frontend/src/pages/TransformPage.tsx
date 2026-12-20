@@ -9,6 +9,7 @@ import { formatNumber, formatValue, KIND_LABELS, percent, refinementLabel } from
 import { useSession } from "../auth/session";
 import AssistPanel from "../transform/AssistPanel";
 import ColumnMenu from "../transform/ColumnMenu";
+import ScheduleBox from "../transform/ScheduleBox";
 import ShapeEditor, { SHAPE_KINDS, ShapeKind } from "../transform/ShapeEditor";
 import StepEditor, { EditorKind } from "../transform/StepEditor";
 
@@ -632,6 +633,9 @@ export default function TransformPage() {
                 <button className="link small" onClick={() => setSqlxRun(sqlxRun ? null : latestRun)}>{sqlxRun ? "Hide SQLX" : "Show SQLX"}</button>
                 {sqlxRun && <pre className="sql-box">{sqlxRun.sqlx}</pre>}
                 {runs.length > 1 && <p className="muted small">{runs.length - 1} earlier run{runs.length > 2 ? "s" : ""}</p>}
+                {runs.some((r) => r.state === "succeeded" && r.target_table === latestRun.target_table) && (
+                  <ScheduleBox table={latestRun.target_table} onRun={(run) => setRuns((r) => [run, ...r])} />
+                )}
               </>
             ) : <p className="muted small">Not run yet.</p>}
           </div>

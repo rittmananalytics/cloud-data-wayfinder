@@ -53,6 +53,17 @@ class Settings:
     dataform_service_account: str = field(
         default_factory=lambda: os.getenv("WAYFINDER_DATAFORM_SERVICE_ACCOUNT", "")
     )
+    # Scheduled refresh of Transform output. The server checks schedules every minute
+    # while it runs. On Cloud Run, where a server can stop between requests, a Cloud
+    # Scheduler job also calls /api/schedules/tick with an OIDC token for this service account.
+    scheduler_service_account: str = field(
+        default_factory=lambda: os.getenv("WAYFINDER_SCHEDULER_SERVICE_ACCOUNT", "")
+    )
+    # Region for the Cloud Scheduler jobs. Defaults to the Dataform region.
+    scheduler_region: str = field(default_factory=lambda: os.getenv("WAYFINDER_SCHEDULER_REGION", ""))
+    schedule_loop: bool = field(
+        default_factory=lambda: os.getenv("WAYFINDER_SCHEDULE_LOOP", "true").lower() not in ("0", "false", "no")
+    )
     # Prefix for the datasets that hold Transform output, one per location,
     # e.g. wayfinder_out_europe_west2.
     output_dataset_prefix: str = field(

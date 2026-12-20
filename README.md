@@ -56,6 +56,8 @@ Steps that change the shape of the data:
 | Aggregate | Toolbar | One record per group, with count, count distinct, sum, average, minimum and maximum. |
 | Validation rule | Toolbar | Keeps records that pass. **Create data set** also writes the records that fail, with the rule name, to a table ending in `_errors`. |
 | Predict | Toolbar or column menu (BigQuery only) | Fills missing values, or adds a new attribute, with BigQuery `AI.PREDICT`. No model training is needed. The sample's predictions are saved to a work table for 7 days, so previews do not run the prediction again. `AI.PREDICT` is in Preview at Google and is charged as a query. |
+| Extract from text | Toolbar or column menu (BigQuery only) | Pulls a value out of text, described in words (such as "customer name"), with BigQuery `AI.GENERATE`. Fills missing values of another attribute or adds a new one. |
+| Join | Toolbar | Adds attributes from another Catalog data set, matched on up to four keys. Keeps all records here, matching only, or all from both. |
 
 **Suggestions** above the grid lists steps found by checking the sample, with no AI: text columns that hold numbers, dates or true/false words (common in CSV files), whitespace, case differences, JSON text, records and lists, empty attributes and duplicate records. **Apply** adds the step; **Open** starts its editor.
 
@@ -63,6 +65,7 @@ Each step is compiled to BigQuery SQL, one CTE per step. **Preview** runs the sc
 
 - **Commit to project (sample)** writes the script's output over the sample, so Explore shows the transformed data. The source table is not changed.
 - **Create data set** writes the script as a Dataform SQLX file to `definitions/wayfinder/<name>.sqlx` in a Wayfinder Dataform repository, runs it on the full source table, and adds the output table (in `wayfinder_out_<location>`) to the Catalog when the run finishes.
+- **Refresh schedule** reruns the latest SQLX for a created data set now, or every hour, day or week. On Cloud Run each schedule has a Cloud Scheduler job that calls Wayfinder at the set time.
 
 ### Dataform setup
 

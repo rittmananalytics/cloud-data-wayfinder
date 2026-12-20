@@ -83,10 +83,13 @@ The buttons above the grid add steps that work on whole records:
 | **Keep records** | Keeps only the records that match the refinements |
 | **Predict** | Adds an attribute predicted by BigQuery `AI.PREDICT` from attributes you choose |
 | **Extract from text** | Pulls a value out of text with a language model, described in words (see below) |
+| **Join** | Adds attributes from another data set in the Catalog, matched on one to four keys (see below) |
 
 Prediction learns from the records that already have a value for the attribute, and fills only the records that are empty. It needs at least 20 records with a value. For text or true/false it can only predict values it has seen, and needs at least 3 records for each value on average. With fewer, the step reports an error instead of guessing the same value for every record. Choose attributes to predict from that are related to the one you predict: a free-text name or ID usually gives poor results.
 
 **Extract from text** reads each value of a text attribute and returns the part you describe in plain words, such as "customer name" from an opportunity name like "Rapha - Data Migration + BQ". It can fill the missing values of another text attribute, leaving existing values as they are, or create a new attribute. It is not a pattern or regular expression: a Gemini model in BigQuery (`AI.GENERATE`) reads the text. Records where the model finds nothing stay empty. The model runs once for each record, so previews on the sample stop at 10,000 records, and Google charges for each call. Previews run with your own Google credentials, so you need the Vertex AI User role (`roles/aiplatform.user`) in the Wayfinder project; **Create data set** runs it as the Dataform service account, which the installer gives the same role. Check a sample of the results: a model can return a wrong value.
+
+**Join** adds attributes from another data set in the Catalog. Choose the data set, then the key pairs: an attribute here and the matching attribute there (the same name is chosen when there is one). Choose the attributes to add; by default all of them except the keys. **Keep all records here** keeps records with no match, with the new attributes empty. **Keep matching records only** drops them. **Keep all records from both** also adds the other data set's records that match nothing here. **One match per record** (on by default) takes one matching record when the other data set has several, so records are not repeated. If an added attribute has the same name as one here, enter a **Prefix**. Both data sets must be in the same BigQuery location. Joined data sets are read in full, not from their sample.
 
 **Show whitespace** marks leading and trailing spaces in the grid.
 
@@ -114,4 +117,16 @@ You have two choices.
 2. Choose **Run in Dataform**. Wayfinder writes a Dataform SQLX file and runs it.
 3. **Dataform output** shows the file path and the run state. When it shows **Done**, choose **Explore** with the new name. The new table is in your output data set and in the Catalog.
 
-**Show SQLX** shows the Dataform file. Dataform runs as the service account your administrator set, so that account needs to read the source table. See [Troubleshooting](troubleshooting.md#dataform).
+**Show SQLX** shows the Dataform file.
+
+### Refreshing a data set
+
+After a data set is created, **Refresh schedule** shows under **Dataform output**. A refresh runs the latest SQLX again on the full source table, so the table picks up new source data. If you change the script, create the data set again with the same table name: later refreshes use the new SQLX.
+
+- **Refresh now** runs it at once.
+- **Schedule refresh…** runs it every hour (at the minutes past the hour you choose), every day at a time, or every week on a day and time. Times are in your browser's time zone. The box shows the next and last refresh, and the error if the last one failed.
+- **Change**, then **Repeat: Off**, removes the schedule.
+
+A refresh that is still running when the next one is due skips that one. Refreshes run as you: if your Wayfinder account is disabled, or your Google sign-in is revoked, they fail until you sign in again. On Cloud Run, each schedule has a Cloud Scheduler job that wakes Wayfinder at the set time (the installer grants what it needs).
+
+Dataform runs as the service account your administrator set, so that account needs to read the source table. See [Troubleshooting](troubleshooting.md#dataform).

@@ -306,6 +306,31 @@ export class ApiError extends Error {
   }
 }
 
+export interface RefreshSchedule {
+  id: number;
+  target_table: string;
+  frequency: "hourly" | "daily" | "weekly";
+  hour: number;
+  minute: number;
+  weekday: number;
+  timezone: string;
+  next_run_at: string;
+  last_run_id: number | null;
+  last_state: string;
+  last_error: string;
+  last_started_at: string | null;
+  summary: string;
+}
+
+export interface ScheduleIn {
+  table: string;
+  frequency: "hourly" | "daily" | "weekly";
+  hour: number;
+  minute: number;
+  weekday: number;
+  timezone: string;
+}
+
 export interface User {
   id: number;
   email: string;
@@ -711,6 +736,13 @@ export const api = {
       body: JSON.stringify({ steps, name, description }),
     }),
   transformRun: (runId: number) => call<TransformRun>(`/transform-runs/${runId}`),
+  schedule: (table: string) => call<{ schedule: RefreshSchedule | null }>(`/schedules?table=${enc(table)}`),
+  saveSchedule: (body: ScheduleIn) =>
+    call<{ schedule: RefreshSchedule; warning?: string }>(`/schedules`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteSchedule: (table: string) =>
+    call<{ schedule: null }>(`/schedules?table=${enc(table)}`, { method: "DELETE" }),
+  refreshNow: (table: string) =>
+    call<TransformRun>(`/schedules/run-now`, { method: "POST", body: JSON.stringify({ table }) }),
   records: (id: string, body: { columns: string[]; sort?: string | null; descending?: boolean; limit: number; offset: number }, refinements: Refinement[]) =>
     call<RecordsResult>(`/datasets/${enc(id)}/records`, { method: "POST", body: JSON.stringify({ ...body, refinements }) }),
   projects: () => call<Project[]>(`/projects`),

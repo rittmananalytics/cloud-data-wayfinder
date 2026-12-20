@@ -80,7 +80,8 @@ read_secret() { gcloud secrets versions access latest --secret "$1" "${G[@]}" 2>
 step "Enabling APIs (takes a minute the first time)"
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
   sqladmin.googleapis.com secretmanager.googleapis.com bigquery.googleapis.com \
-  storage.googleapis.com dataform.googleapis.com iam.googleapis.com aiplatform.googleapis.com "${G[@]}"
+  storage.googleapis.com dataform.googleapis.com iam.googleapis.com aiplatform.googleapis.com \
+  cloudscheduler.googleapis.com "${G[@]}"
 
 step "Google sign-in (OAuth client)"
 CLIENT_ID="${CLIENT_ID:-$(read_secret wayfinder-google-client-id)}"
@@ -114,6 +115,11 @@ done
 bind "serviceAccount:$APP_SA" roles/bigquery.user
 bind "serviceAccount:$APP_SA" roles/cloudsql.client
 bind "serviceAccount:$APP_SA" roles/dataform.editor
+# Scheduled refresh: the app keeps one Cloud Scheduler job per schedule, which calls
+# Wayfinder with an OIDC token for the app's own service account.
+bind "serviceAccount:$APP_SA" roles/cloudscheduler.admin
+gcloud iam service-accounts add-iam-policy-binding "$APP_SA" --member "serviceAccount:$APP_SA" \
+  --role roles/iam.serviceAccountUser "${G[@]}" >/dev/null
 gcloud iam service-accounts add-iam-policy-binding "$DATAFORM_SA" --member "serviceAccount:$APP_SA" \
   --role roles/iam.serviceAccountUser "${G[@]}" >/dev/null
 # Dataform's identity: reads the source tables and writes Transform output.
@@ -185,6 +191,7 @@ step "Building and deploying $SERVICE (Cloud Build, about 5 minutes)"
 ENV_VARS="WAYFINDER_AUTH=google,WAYFINDER_GCP_PROJECT=$PROJECT,WAYFINDER_PUBLIC_URL=$URL"
 ENV_VARS="$ENV_VARS,WAYFINDER_ADMIN_EMAILS=$ADMIN,WAYFINDER_DATAFORM_REGION=$REGION"
 ENV_VARS="$ENV_VARS,WAYFINDER_DATAFORM_SERVICE_ACCOUNT=$DATAFORM_SA"
+ENV_VARS="$ENV_VARS,WAYFINDER_SCHEDULER_SERVICE_ACCOUNT=$APP_SA,WAYFINDER_SCHEDULER_REGION=$REGION"
 [ -z "$DOMAIN" ] || ENV_VARS="$ENV_VARS,WAYFINDER_ALLOWED_DOMAINS=$DOMAIN"
 case "$LLM" in
   anthropic|vertex) ENV_VARS="$ENV_VARS,WAYFINDER_LLM_PROVIDER=$LLM" ;;
@@ -196,6 +203,10 @@ gcloud run deploy "$SERVICE" --source "$ROOT" --region "$REGION" \
   --set-secrets "$SECRETS" \
   --memory 1Gi --cpu 1 --no-cpu-throttling --min-instances 0 --max-instances 3 \
   --timeout 3600 --allow-unauthenticated "${G[@]}"
+# Cloud Scheduler calls the service as the app service account, also when an organization
+# policy blocks public access.
+gcloud run services add-iam-policy-binding "$SERVICE" --region "$REGION" \
+  --member "serviceAccount:$APP_SA" --role roles/run.invoker "${G[@]}" >/dev/null
 
 cat <<EOT
 

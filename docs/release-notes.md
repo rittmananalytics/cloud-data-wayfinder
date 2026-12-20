@@ -1,5 +1,12 @@
 # Cloud Data Wayfinder release notes
 
+## v1.5 (2026-12-20)
+
+- **Join** (Transform). Adds attributes from another data set in the Catalog, matched on up to four key pairs. Keep all records here, matching records only, or all records from both. One match per record (on by default) stops records repeating. A prefix avoids name clashes. Both data sets must be in the same location.
+- **Scheduled refresh** (Transform). A created data set can be refreshed now, or every hour, day or week at a time in your time zone. A refresh reruns the latest SQLX on the full source table, as the user who set it. Schedules are kept in the metadata database. The server checks them every minute while it runs; on Cloud Run each schedule also has a Cloud Scheduler job that calls `/api/schedules/tick` with an OIDC token, so refreshes run when nobody has Wayfinder open. Rerun `deploy/install.sh`: it enables the Cloud Scheduler API and gives `wayfinder-app` Cloud Scheduler Admin and Service Account User on itself.
+- **Discover data sets dialog**: the Add a data set box no longer runs past the right edge.
+- **Tests.** Backend: 126 tests (SQLite and Postgres). Playwright: 87 criteria (SHP-09 and TRN-10 added).
+
 ## v1.4 (2026-12-20)
 
 - **Extract from text** (Transform, BigQuery only). Describe what to pull out of a text attribute in plain words, such as "customer name" from an opportunity name. A Gemini model in BigQuery (`AI.GENERATE`) reads each value. Fill the missing values of another attribute or create a new one. Previews are capped at 10,000 records of the sample. The installer gives users and the Dataform service account the Vertex AI User role and enables the Vertex AI API.

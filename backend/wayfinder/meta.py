@@ -327,6 +327,13 @@ class MetaStore:
         rows = self._exec("SELECT * FROM transform_runs WHERE id = ?", (run_id,))
         return dict(rows[0]) if rows else None
 
+    def latest_run(self, target_table: str) -> dict[str, Any] | None:
+        """The latest successful run that wrote ``target_table``, else the latest run."""
+        rows = self._exec("SELECT * FROM transform_runs WHERE target_table = ? "
+                          "ORDER BY CASE WHEN state = 'succeeded' THEN 0 ELSE 1 END, id DESC LIMIT 1",
+                          (target_table,))
+        return dict(rows[0]) if rows else None
+
     def list_runs(self, dataset_id: str) -> list[dict[str, Any]]:
         rows = self._exec("SELECT * FROM transform_runs WHERE dataset_id = ? ORDER BY id DESC",
                           (dataset_id,))

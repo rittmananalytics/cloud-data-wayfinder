@@ -432,6 +432,28 @@ class Transformer:
         self.store.update_run(run_id, invocation=invocation, state="running")
         return self.store.get_run(run_id) or {}
 
+    def rerun(self, target_table: str) -> dict[str, Any]:
+        """Run the latest SQLX for an output table again, on the current source data."""
+        last = self.store.latest_run(target_table)
+        if not last:
+            raise TransformError("This table was not created in Transform")
+        project, schema, table = target_table.split(".")
+        ds = self.store.get_dataset(last["dataset_id"]) or self.store.get_dataset(target_table) or {}
+        location = ds.get("location") or "US"
+        run_id = self.store.add_run(dataset_id=last["dataset_id"], target_table=target_table,
+                                    name=last["name"], description=last["description"],
+                                    sqlx_path=last["sqlx_path"], sqlx=last["sqlx"])
+        try:
+            if self.catalog.settings.multi_user:
+                self.wh.ensure_dataset(f"{project}.{schema}", location)
+            invocation = self._runner_get().start(last["sqlx_path"], last["sqlx"], project,
+                                                  location, schema, table)
+        except Exception as exc:  # noqa: BLE001 - shown to the user on the run
+            self.store.update_run(run_id, state="failed", error=str(exc)[:2000])
+            return self.store.get_run(run_id) or {}
+        self.store.update_run(run_id, invocation=invocation, state="running")
+        return self.store.get_run(run_id) or {}
+
     def refresh_run(self, run_id: int) -> dict[str, Any]:
         """Check a running Dataform invocation; register the output when it succeeds."""
         run = self.store.get_run(run_id)

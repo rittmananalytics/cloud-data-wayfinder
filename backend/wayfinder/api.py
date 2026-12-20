@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import csv
 import dataclasses
 import io
@@ -37,13 +38,27 @@ from .sharing import (ROLES, SharedStore, ShareDenied, check_source_access, gran
 from .dataform import DataformError, GoogleDataformRunner
 from .transform import Step, TransformError
 from .transform_service import Transformer
+from . import schedules as sched
 from .users import (LOCAL_USER, SESSION_COOKIE, STATE_COOKIE, AuthError, Cipher, SystemStore, User,
                     check_allowed, check_configured, exchange_code, login_url, redirect_uri,
                     user_credentials, verify_id_token)
 
 log = logging.getLogger("wayfinder")
 
-app = FastAPI(title="Wayfinder", version=__version__)
+@contextlib.asynccontextmanager
+async def _lifespan(_app: FastAPI) -> Any:
+    # Check scheduled refreshes every minute while the server runs.
+    loop = sched.Loop(lambda: run_schedules()) if get_settings().schedule_loop else None
+    if loop:
+        loop.start()
+    try:
+        yield
+    finally:
+        if loop:
+            loop.stop()
+
+
+app = FastAPI(title="Wayfinder", version=__version__, lifespan=_lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
@@ -1085,6 +1100,148 @@ def transform_run(run_id: int, tasks: BackgroundTasks,
     if run.pop("profile_needed", False):
         tasks.add_task(_run_profile, t.catalog, run["target_table"])
     return run
+
+
+# Scheduled refresh of data sets created in Transform
+
+def get_schedules() -> sched.Schedules:
+    return sched.Schedules(Database(get_settings().meta_db))
+
+
+class ScheduleIn(BaseModel):
+    table: str = Field(max_length=1024)
+    frequency: Literal["hourly", "daily", "weekly"]
+    hour: int = 0
+    minute: int = 0
+    weekday: int = 0
+    timezone: str = Field(default="UTC", max_length=64)
+
+
+class ScheduleTable(BaseModel):
+    table: str = Field(max_length=1024)
+
+
+def _own_output(ws: Workspace, table: str) -> None:
+    """Only the owner may schedule a table, and only one they created in Transform."""
+    if ws.share:
+        raise HTTPException(403, "Schedules are not available in a project shared with you")
+    if not ws.transformer.store.latest_run(table):
+        raise HTTPException(404, "This table was not created in Transform")
+
+
+@app.get("/api/schedules")
+def get_schedule(table: str, user: User = Depends(current_user),
+                 ws: Workspace = Depends(get_workspace)) -> dict[str, Any]:
+    _own_output(ws, table)
+    return {"schedule": get_schedules().get(user.id, table)}
+
+
+def cloud_scheduler() -> sched.CloudScheduler | None:
+    """Cloud Scheduler jobs, when Wayfinder runs on Cloud Run with a scheduler service account."""
+    s = effective_settings()
+    if not (s.multi_user and s.scheduler_service_account and s.warehouse == "bigquery" and s.public_url):
+        return None
+    return sched.CloudScheduler(s.gcp_project, s.scheduler_region or s.dataform_region,
+                                s.scheduler_service_account, s.public_url)
+
+
+@app.put("/api/schedules")
+def save_schedule(body: ScheduleIn, user: User = Depends(current_user),
+                  ws: Workspace = Depends(get_workspace)) -> dict[str, Any]:
+    _own_output(ws, body.table)
+    try:
+        s = get_schedules().save(user.id, body.table, body.frequency, body.hour, body.minute,
+                                 body.weekday, body.timezone)
+    except sched.ScheduleError as exc:
+        raise HTTPException(400, {"message": str(exc)}) from exc
+    out: dict[str, Any] = {"schedule": s}
+    cloud = cloud_scheduler()
+    if cloud:
+        try:
+            cloud.save(s)
+        except Exception as exc:  # noqa: BLE001 - the schedule still runs while a server is up
+            log.exception("Cloud Scheduler job for %s", body.table)
+            out["warning"] = (f"Saved, but {exc} The refresh runs only while Wayfinder has a "
+                              "server running. Ask an administrator to rerun deploy/install.sh.")
+    return out
+
+
+@app.delete("/api/schedules")
+def delete_schedule(table: str, user: User = Depends(current_user),
+                    ws: Workspace = Depends(get_workspace)) -> dict[str, Any]:
+    _own_output(ws, table)
+    store = get_schedules()
+    s = store.get(user.id, table)
+    store.delete(user.id, table)
+    cloud = cloud_scheduler()
+    if s and cloud:
+        try:
+            cloud.delete(s)
+        except Exception:  # noqa: BLE001 - a left-over job finds no schedule and does nothing
+            log.exception("Removing Cloud Scheduler job for %s", table)
+    return {"schedule": None}
+
+
+@app.post("/api/schedules/run-now")
+def run_schedule_now(body: ScheduleTable, user: User = Depends(current_user),
+                     ws: Workspace = Depends(get_workspace)) -> dict[str, Any]:
+    """Refresh the table now, with the latest SQLX."""
+    _own_output(ws, body.table)
+    run = _transform_call(lambda: ws.transformer.rerun(body.table))
+    store = get_schedules()
+    s = store.get(user.id, body.table)
+    if s:
+        store.update(s["id"], last_run_id=run["id"], last_state=run["state"],
+                     last_error=run.get("error") or "", last_started_at=sched._iso(sched._now()))
+    return run
+
+
+def _transformer_for(user_id: int) -> Transformer:
+    if not get_settings().multi_user:
+        user = LOCAL_USER
+    else:
+        found = get_system().get_user(user_id)
+        if found is None or found.disabled:
+            raise RuntimeError("The user who set this schedule is disabled or removed")
+        user = found
+    with _workspace_lock:
+        ws = _workspaces.get(user.id)
+        if ws is None:
+            ws = _workspaces[user.id] = _build_workspace(user)
+    return ws.transformer
+
+
+def run_schedules(wait: float = 0) -> dict[str, int]:
+    return sched.tick(get_schedules(), _transformer_for, wait=wait)
+
+
+def _check_scheduler(request: Request) -> None:
+    """Cloud Scheduler calls the tick with an OIDC token for the scheduler service account."""
+    settings = get_settings()
+    if not settings.multi_user:
+        return  # one local user, no sign-in
+    expected = settings.scheduler_service_account
+    auth = request.headers.get("authorization", "")
+    if not expected or not auth.lower().startswith("bearer "):
+        raise HTTPException(403, "Not allowed")
+    from google.auth.transport.requests import Request as GoogleRequest
+    from google.oauth2 import id_token
+
+    audience = (settings.public_url or str(request.base_url)).rstrip("/")
+    try:
+        claims = id_token.verify_oauth2_token(auth[7:].strip(), GoogleRequest(), audience)
+    except Exception as exc:  # noqa: BLE001 - any bad token
+        raise HTTPException(403, "Not allowed") from exc
+    if claims.get("email") != expected or not claims.get("email_verified"):
+        raise HTTPException(403, "Not allowed")
+
+
+@app.post("/api/schedules/tick")
+def schedules_tick(request: Request) -> dict[str, int]:
+    _check_scheduler(request)
+    # Called at the scheduled time: wait for the runs, so their results are recorded
+    # even if no one opens Wayfinder.
+    return run_schedules(wait=1500 if get_settings().multi_user else 0)
 
 
 # Discover: projects and pages
