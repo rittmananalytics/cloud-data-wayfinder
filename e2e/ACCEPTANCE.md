@@ -110,6 +110,14 @@ checks that answers naming unknown data sets, attributes or invalid steps are dr
 | LLM-03 | A suggested transform step can be added to the script | `09-assist.spec.ts` |
 | LLM-04 | A suggested description can be edited and saved | `09-assist.spec.ts` |
 
+## Analyze (BigQuery mode; local mode checks the button is hidden)
+
+| ID | Criterion | Test file |
+|---|---|---|
+| ANL-01 | Forecast (AI.FORECAST) shows history, forecast and prediction interval | `10-analyze.spec.ts` |
+| ANL-02 | Anomalies (AI.DETECT_ANOMALIES) checks the latest periods against the earlier ones | `10-analyze.spec.ts` |
+| ANL-03 | Key drivers (AI.KEY_DRIVERS) compares refined records with the rest | `10-analyze.spec.ts` |
+
 ## Permissions (BigQuery mode only)
 
 | ID | Criterion | Test file |

@@ -625,3 +625,22 @@ td.picked { background: var(--highlight-soft); }
 .desc-edit ul { margin: 0; padding-left: 18px; }
 .row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 4px 0 8px; }
 .row-actions .link { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Analyze (forecast, anomalies, key drivers) */
+.analyze-panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; margin: 0 0 12px; }
+.analyze-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.analyze-head h2 { font-size: 15px; }
+.analyze-head .link { margin-left: auto; }
+.analyze-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 8px; }
+.analyze-controls > label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--ink-2); }
+.analyze-dims { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink-2); }
+.analyze-dims legend { padding: 0; margin-bottom: 2px; }
+.analyze-dims .check { display: inline-flex; align-items: center; gap: 4px; color: var(--ink); }
+.series-chart svg { width: 100%; max-width: 900px; height: auto; display: block; }
+.series-tip { font-size: 12px; min-height: 18px; margin: 2px 0; }
+.series-legend { display: flex; gap: 14px; font-size: 12px; color: var(--ink-2); }
+.series-legend .key { display: inline-block; width: 18px; height: 0; border-top: 2px solid #4F60FF; vertical-align: middle; margin-right: 4px; }
+.series-legend .key.dashed { border-top-style: dashed; }
+.series-legend .key.band { height: 10px; border: 0; background: #BFC6FF; }
+.series-legend .key.alert { width: 10px; height: 10px; border: 0; border-radius: 50%; background: #c2413a; }
+.drivers-table td:first-child { white-space: normal; }

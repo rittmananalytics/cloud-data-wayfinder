@@ -319,6 +319,54 @@ export interface SuggestedDescription {
   attribute_notes: { attribute: string; note: string }[];
 }
 
+export interface SeriesPoint { t: string; v: number | null; lo?: number | null; hi?: number | null }
+
+export interface ForecastResult {
+  history: SeriesPoint[];
+  forecast: SeriesPoint[];
+  confidence: number;
+  sql: string;
+}
+
+export interface AnomalyResult {
+  history: SeriesPoint[];
+  checked: (SeriesPoint & { anomaly: boolean; p: number | null })[];
+  split: string;
+  threshold: number;
+  sql: string;
+}
+
+export interface Driver {
+  segment: string[];
+  metric_interest: number | null;
+  metric_reference: number | null;
+  difference: number | null;
+  relative_difference: number | null;
+  unexpected_difference: number | null;
+  contribution: number | null;
+  apriori_support: number | null;
+}
+
+export interface DriversResult { overall: Driver | null; drivers: Driver[]; sql: string }
+
+export interface SeriesSpec {
+  date_attribute: string;
+  grain: string;
+  fn: string;
+  attribute: string;
+  horizon?: number;
+  recent?: number;
+}
+
+export interface DriversSpec {
+  fn: string;
+  attribute: string;
+  dimensions: string[];
+  compare: "refined" | "period";
+  date_attribute?: string;
+  split?: string;
+}
+
 export interface LLMStatus {
   provider: string;
   model: string;
@@ -471,6 +519,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ steps, attribute }),
     }),
+  forecast: (id: string, spec: SeriesSpec, refinements: Refinement[]) =>
+    call<ForecastResult>(`/datasets/${enc(id)}/analyze/forecast`, { method: "POST", body: JSON.stringify({ ...spec, refinements }) }),
+  anomalies: (id: string, spec: SeriesSpec, refinements: Refinement[]) =>
+    call<AnomalyResult>(`/datasets/${enc(id)}/analyze/anomalies`, { method: "POST", body: JSON.stringify({ ...spec, refinements }) }),
+  drivers: (id: string, spec: DriversSpec, refinements: Refinement[]) =>
+    call<DriversResult>(`/datasets/${enc(id)}/analyze/drivers`, { method: "POST", body: JSON.stringify({ ...spec, refinements }) }),
   ask: (question: string) =>
     call<AskAnswer>(`/ask`, { method: "POST", body: JSON.stringify({ question }) }),
   assistSteps: (id: string, steps: TransformStep[], request: string) =>

@@ -23,6 +23,14 @@ Screen mockups are in [docs/ui-feature-reference.md](docs/ui-feature-reference.m
 
 Open a data set from the Catalog and choose Explore. Each attribute shows as a tile with a chart that suits its type. Click a value or a bar to refine; every tile updates. Click a tile name for statistics, a box plot and the value list. The relationship button sorts the other attributes by how much they tell you about the chosen one. Add up to four attributes to the scratchpad to build a chart, then save it. Explore queries run on the sample table made during profiling.
 
+### Analyze
+
+With BigQuery, **Analyze** in Explore runs BigQuery's AI functions on the sample, with the current refinements. None of them needs a model to be trained first.
+
+- **Forecast**: a measure (records, or the sum or average of a number) by day, week, month, quarter or year, forecast ahead with `AI.FORECAST` and a 90% prediction interval.
+- **Anomalies**: `AI.DETECT_ANOMALIES` checks the latest quarter of the periods against the ones before them and marks the outliers.
+- **Key drivers**: `AI.KEY_DRIVERS` finds the segments (combinations of up to 6 attributes) that explain the difference between the refined records and the rest, or between records after and before a date.
+
 ## Transform
 
 Choose Transform from Explore or the Catalog. The data grid shows the sample after your script. Open a column's menu for quick transforms (change type, trim, case, round, truncate or extract dates, delete) or an editor (group values, bin numbers, split, find and replace, fill missing values, convert with a format, rename). **Add attribute** opens the transformation editor for any BigQuery SQL expression, with function and attribute lists. Click a grid value to refine, then **Delete records** or **Keep records**.

@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from . import __version__
 from . import profiling as prof
 from . import assist, llm
+from .analytics import Analyst
 from .catalog import Catalog, CatalogError
 from .config import ADMIN_SETTINGS, Settings, apply_overrides, get_settings
 from .db import Database, is_postgres
@@ -699,6 +700,50 @@ def chart(dataset_id: str, body: ChartQuery,
     measures = [Measure(**m.model_dump()) for m in body.measures]
     return _explore_call(lambda: explorer.chart(dataset_id, dims, measures, body.type,
                                                 _refinements(body)))
+
+
+class SeriesQuery(ExploreQuery):
+    date_attribute: str
+    grain: str = "month"
+    fn: str = "count"
+    attribute: str = ""
+    horizon: int = Field(12, ge=1, le=365)
+    confidence: float = Field(0.9, ge=0.5, le=0.99)
+    recent: float = Field(0.25, ge=0.05, le=0.75)
+    threshold: float = Field(0.95, ge=0.5, le=0.999)
+
+
+class DriversQuery(ExploreQuery):
+    fn: str = "count"
+    attribute: str = ""
+    dimensions: list[str] = []
+    compare: Literal["refined", "period"] = "refined"
+    date_attribute: str = ""
+    split: str = ""
+
+
+@app.post("/api/datasets/{dataset_id}/analyze/forecast")
+def analyze_forecast(dataset_id: str, body: SeriesQuery,
+                     explorer: Explorer = Depends(get_explorer)) -> dict[str, Any]:
+    return _explore_call(lambda: Analyst(explorer).forecast(
+        dataset_id, body.date_attribute, body.grain, body.fn, body.attribute,
+        _refinements(body), body.horizon, body.confidence))
+
+
+@app.post("/api/datasets/{dataset_id}/analyze/anomalies")
+def analyze_anomalies(dataset_id: str, body: SeriesQuery,
+                      explorer: Explorer = Depends(get_explorer)) -> dict[str, Any]:
+    return _explore_call(lambda: Analyst(explorer).anomalies(
+        dataset_id, body.date_attribute, body.grain, body.fn, body.attribute,
+        _refinements(body), body.recent, body.threshold))
+
+
+@app.post("/api/datasets/{dataset_id}/analyze/drivers")
+def analyze_drivers(dataset_id: str, body: DriversQuery,
+                    explorer: Explorer = Depends(get_explorer)) -> dict[str, Any]:
+    return _explore_call(lambda: Analyst(explorer).drivers(
+        dataset_id, body.fn, body.attribute, body.dimensions, _refinements(body),
+        body.compare, body.date_attribute, body.split))
 
 
 class RecordsQuery(ExploreQuery):

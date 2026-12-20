@@ -5,6 +5,7 @@ import Icon from "../components/Icon";
 import AttributeDetail from "../explore/AttributeDetail";
 import AttributeTile from "../explore/AttributeTile";
 import { formatNumber, formatValue, KIND_LABELS, percent, refinementLabel } from "../explore/format";
+import AnalyzePanel from "../explore/AnalyzePanel";
 import Scratchpad, { SCRATCHPAD_MAX, ScratchpadState } from "../explore/Scratchpad";
 
 const TILE_MIN_WIDTH = 264;
@@ -41,6 +42,11 @@ export default function ExplorePage() {
   const [relTarget, setRelTarget] = useState<string | null>(null);
   const [scores, setScores] = useState<Record<string, number> | null>(null);
   const [view, setView] = useState<"tiles" | "table">("tiles");
+  const [analyze, setAnalyze] = useState(false);
+  const [bigquery, setBigquery] = useState(false);
+  useEffect(() => {
+    api.health().then((h) => setBigquery(h.warehouse !== "local")).catch(() => setBigquery(false));
+  }, []);
   const [open, setOpen] = useState<string | null>(null);
   const [columns, setColumns] = useState(4);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -267,7 +273,16 @@ export default function ExplorePage() {
         }}
       />
 
+      {analyze && (
+        <AnalyzePanel datasetId={id} attributes={base.attributes} refinements={refinements} onClose={() => setAnalyze(false)} />
+      )}
+
       <div className="explore-toolbar">
+        {bigquery && (
+          <button className={`toggle${analyze ? " on" : ""}`} onClick={() => setAnalyze(!analyze)}>
+            <Icon name="chart" size={14} /> Analyze
+          </button>
+        )}
         <button className={`toggle${favOnly ? " on" : ""}`} onClick={() => setFavOnly(!favOnly)}>
           <Icon name="star" size={14} /> Favourites
         </button>
