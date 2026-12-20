@@ -1,0 +1,56 @@
+# Wayfinder release notes
+
+## v1 (2026-12-20)
+
+First full version. Covers all four areas of the Big Data Discovery workflow, plus sharing, users and optional language-model features.
+
+### Catalog
+
+- Browse BigQuery tables and Cloud Storage files (CSV, JSON, Parquet, Avro through external tables) as data sets.
+- Quick look with attribute profiles, description, tags and actions.
+- Dataset picker: choose a project, then its datasets.
+- **Ask** (language model, optional): a question in plain words opens Explore on a chosen data set with refinements applied.
+- **Suggest description** (language model, optional): description, tags and attribute notes to edit before saving.
+
+### Explore
+
+- Attribute tiles with charts picked by type, refinements, detail panel, relationship sort and scratchpad.
+- Thematic maps (country and region outlines, no web tiles).
+- **Analyze** (BigQuery only): forecast with `AI.FORECAST`, anomalies with `AI.DETECT_ANOMALIES`, key drivers with `AI.KEY_DRIVERS`.
+
+### Transform
+
+- Data grid with column menu and editors; steps compile to BigQuery SQL.
+- Flatten JSON and STRUCT columns, unnest arrays, remove duplicates, aggregate, validation rules, type suggestions, rule-based suggestion cards, `AI.PREDICT` step.
+- Commit to the sample, or create a new data set through a Dataform run.
+- **Describe a change** (language model, optional): proposed steps, each compiled before it is shown.
+
+### Discover
+
+- Projects with pages of one to three columns.
+- Components: chart (column, bar, line, area, scatter, pie, box plot, timeline), summary bar, results table, pivot table, tag cloud, map.
+- Refine by panel, click-to-refine on charts, maps, tables and tag clouds; drag across a timeline to refine to a date range. Refinements are kept in the page URL.
+
+### Share
+
+- Bookmarks, snapshots (component or page), galleries with a print-to-PDF viewer.
+- Export refined records to CSV, a BigQuery table, or Cloud Storage (CSV or Parquet).
+- Share a project with other users, view or edit.
+
+### Users and install
+
+- Google sign-in; each user's queries run with their own Google Cloud access.
+- Administrators set the project, service accounts and language model on the Administration page.
+- Per-user work and output datasets.
+- Cloud Run install script (`deploy/install.sh`) with Cloud SQL Postgres and Secret Manager. See [install.md](install.md).
+- Local mode on DuckDB for trying Wayfinder without Google Cloud.
+
+### Tests
+
+- Backend: 93 tests.
+- Playwright acceptance suite: 68 criteria in `e2e/ACCEPTANCE.md`. Local mode: 62 pass, 6 skipped (BigQuery-only checks). BigQuery mode needs `npm run test:bq`.
+
+### Known gaps
+
+- Links between data sets in a project, container components, drag and drop on pages.
+- Enrichment modules (TF-IDF, language detection, geotagging, sentiment), interest sort in the Catalog, per-dataset sample size and browser upload.

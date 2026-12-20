@@ -95,7 +95,7 @@ The model sees metadata only: data set names, descriptions and tags, attribute n
 
 Set `WAYFINDER_LLM_PROVIDER` (or **Language model** on the Administration page) to `anthropic` for the Claude API, with `ANTHROPIC_API_KEY` set, or `vertex` for Claude on Vertex AI in the query project. The default model is `claude-opus-5-5`. Install the extra with `pip install -e "backend[llm]"`.
 
-Not yet built: links between data sets in a project, container components, and drag and drop on pages.
+Not yet built: links between data sets in a project, container components, and drag and drop on pages. See [docs/release-notes.md](docs/release-notes.md) for what v1 includes.
 
 ## Requirements
 
