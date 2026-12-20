@@ -319,7 +319,7 @@ export default function CatalogPage() {
             </span>
           </div>
         )}
-        {tab === "projects" && <ProjectList projects={shownProjects} onChanged={loadProjects} onNew={() => setNewProject(true)} />}
+        {tab === "projects" && <ProjectList projects={shownProjects} columns={columns} onChanged={loadProjects} onNew={() => setNewProject(true)} />}
         {tab === "datasets" && <>
         {llm && <AskBar initial={filters.q && filters.q.trim().includes(" ") ? filters.q : undefined} />}
 

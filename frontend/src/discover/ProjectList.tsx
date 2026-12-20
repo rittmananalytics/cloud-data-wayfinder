@@ -13,7 +13,12 @@ function ago(iso: string): string {
   return new Date(iso).toLocaleDateString();
 }
 
-export default function ProjectList({ projects, onChanged, onNew }: { projects: Project[] | null; onChanged: () => void; onNew: () => void }) {
+export default function ProjectList({ projects, onChanged, onNew, columns }: {
+  projects: Project[] | null; onChanged: () => void; onNew: () => void;
+  /** Cards per row, as on the data sets tab. Without it the grid fits as many as there is room for. */
+  columns?: number;
+}) {
+  const gridStyle = columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined;
   const [error, setError] = useState("");
   const [shared, setShared] = useState<SharedProject[]>([]);
   const session = useSession();
@@ -25,7 +30,7 @@ export default function ProjectList({ projects, onChanged, onNew }: { projects: 
   const sharedList = shared.length > 0 && (
     <section className="shared-projects" aria-label="Shared with me">
       <h2 className="section-title">Shared with me</h2>
-      <div className="card-grid project-grid">
+      <div className="card-grid project-grid" style={gridStyle}>
         {shared.map((p) => (
           <article key={p.share_id} className="card project-card">
             <Link to={`/shared/${p.share_id}`} className="card-link"><h3 title={p.name}>{p.name}</h3></Link>
@@ -64,7 +69,7 @@ export default function ProjectList({ projects, onChanged, onNew }: { projects: 
   return (
     <>
       {error && <p className="error">{error}</p>}
-      <div className="card-grid project-grid">
+      <div className="card-grid project-grid" style={gridStyle}>
         {projects.map((p) => (
           <article key={p.id} className="card project-card">
             <Link to={`/projects/${p.id}`} className="card-link"><h3 title={p.name}>{p.name}</h3></Link>

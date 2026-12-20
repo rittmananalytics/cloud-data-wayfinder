@@ -540,6 +540,7 @@ td.picked { background: var(--highlight-soft); }
 .project-ds-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .project-ds-actions { display: flex; gap: 10px; flex-shrink: 0; }
 .modal .row select { flex: 1; min-width: 0; }
+.project-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
 .project-card .card-link { text-decoration: none; }
 .modal-actions a.btn { text-decoration: none; }
 
