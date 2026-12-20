@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, Attribute, ExploreResult, Page, PageComponent, Project, Refinement } from "../api";
+import { toPng } from "html-to-image";
+import { api, Attribute, Bookmark, ExploreResult, Gallery, Page, PageComponent, Project, Refinement, Snapshot } from "../api";
 import Icon from "../components/Icon";
 import { formatNumber, refinementLabel } from "../explore/format";
 import ComponentEditor from "../discover/ComponentEditor";
@@ -8,6 +9,18 @@ import { ComponentBody } from "../discover/components";
 import ProjectDatasetsDialog from "../discover/ProjectDatasetsDialog";
 import { PageRefinements } from "../discover/refine";
 import RefineBy from "../discover/RefineBy";
+import { BookmarkDialog, bookmarkUrl, BookmarksPanel, ExportDialog, GalleryViewer, SnapshotDialog, SnapshotsPanel } from "../discover/share";
+
+type LeftTab = "refine" | "bookmarks" | "snapshots";
+type Viewer = { gallery: Gallery } | { snapshot: Snapshot };
+
+async function capture(el: HTMLElement): Promise<string> {
+  return toPng(el, {
+    pixelRatio: 2,
+    backgroundColor: "#ffffff",
+    filter: (node) => !(node instanceof HTMLElement && node.classList.contains("frame-actions")),
+  });
+}
 
 const BODY_HEIGHT: Record<string, number> = { chart: 280, summary: 0, table: 320, pivot: 320, tagcloud: 0, map: 300 };
 
@@ -35,9 +48,10 @@ interface FrameProps {
   onRemove: () => void;
   onMove: (delta: number) => void;
   onMaximise: () => void;
+  onSnapshot?: () => void;
 }
 
-function Frame({ component, datasetName, showDataset, attrs, baseAttrs, refinements, maximised, first, last, onRefine, onEdit, onRemove, onMove, onMaximise }: FrameProps) {
+function Frame({ component, datasetName, showDataset, attrs, baseAttrs, refinements, maximised, first, last, onRefine, onEdit, onRemove, onMove, onMaximise, onSnapshot }: FrameProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(400);
   useLayoutEffect(() => {
@@ -52,7 +66,7 @@ function Frame({ component, datasetName, showDataset, attrs, baseAttrs, refineme
   }, []);
   const height = maximised ? Math.max(360, window.innerHeight - 220) : BODY_HEIGHT[component.type] || 280;
   return (
-    <section className={`frame frame-${component.type}${maximised ? " maximised" : ""}`} aria-label={component.title}>
+    <section className={`frame frame-${component.type}${maximised ? " maximised" : ""}`} aria-label={component.title} data-component-id={component.id}>
       <header className="frame-head">
         <h3 title={component.title}>{component.title}</h3>
         {showDataset && <span className="frame-ds">{datasetName}</span>}
@@ -62,6 +76,7 @@ function Frame({ component, datasetName, showDataset, attrs, baseAttrs, refineme
               <button className="icon-btn" onClick={() => onMove(-1)} disabled={first} title="Move earlier" aria-label="Move earlier"><Icon name="chevronLeft" size={15} /></button>
               <button className="icon-btn" onClick={() => onMove(1)} disabled={last} title="Move later" aria-label="Move later"><Icon name="chevronRight" size={15} /></button>
               <button className="icon-btn" onClick={onEdit} title="Edit" aria-label={`Edit ${component.title}`}><Icon name="edit" size={15} /></button>
+              {onSnapshot && <button className="icon-btn" onClick={onSnapshot} title="Snapshot" aria-label={`Snapshot ${component.title}`}><Icon name="camera" size={15} /></button>}
             </>
           )}
           <button className="icon-btn" onClick={onMaximise} title={maximised ? "Restore" : "Maximise"} aria-label={maximised ? "Restore" : "Maximise"}>
@@ -99,11 +114,42 @@ export default function DiscoverPage() {
   const [maximised, setMaximised] = useState<string | null>(null);
   const [managing, setManaging] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [leftTab, setLeftTab] = useState<LeftTab>("refine");
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
+  const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
+  const [galleries, setGalleries] = useState<Gallery[]>([]);
+  const [addingBookmark, setAddingBookmark] = useState(false);
+  const [draft, setDraft] = useState<{ image: string; title: string; componentId: string } | null>(null);
+  const [viewer, setViewer] = useState<Viewer | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const load = useCallback(() => {
     api.project(projectId).then(setProject).catch((e) => setError(String(e.message ?? e)));
   }, [projectId]);
   useEffect(load, [load]);
+
+  const loadShare = useCallback(() => {
+    const id = Number(projectId);
+    if (!id) return;
+    api.bookmarks(id).then(setBookmarks).catch(() => {});
+    api.snapshots(id).then(setSnapshots).catch(() => {});
+    api.galleries(id).then(setGalleries).catch(() => {});
+  }, [projectId]);
+  useEffect(loadShare, [loadShare]);
+
+  // ?gallery=<id> opens a gallery (from a copied gallery link).
+  const galleryParam = params.get("gallery");
+  useEffect(() => {
+    if (!galleryParam) return;
+    const g = galleries.find((x) => String(x.id) === galleryParam);
+    if (g) {
+      setViewer({ gallery: g });
+      setLeftTab("snapshots");
+      const p = new URLSearchParams(params);
+      p.delete("gallery");
+      setParams(p, { replace: true });
+    }
+  }, [galleryParam, galleries, params, setParams]);
 
   const pages = project?.pages ?? [];
   const page: Page | undefined = pages.find((p) => String(p.id) === pageId) ?? pages[0];
@@ -221,6 +267,32 @@ export default function DiscoverPage() {
 
   const max = components.find((c) => c.id === maximised);
 
+  async function snapshot(el: Element | null, title: string, componentId: string) {
+    if (!(el instanceof HTMLElement)) return;
+    try {
+      setDraft({ image: await capture(el), title, componentId });
+    } catch (e) {
+      setError(`Could not take the snapshot: ${(e as Error).message ?? e}`);
+    }
+  }
+
+  async function updateGallery(g: Gallery, patch: Partial<Pick<Gallery, "title" | "items">>) {
+    if (!Object.keys(patch).length) return;
+    const saved = await api.updateGallery(g.id, patch);
+    setGalleries((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+    setViewer({ gallery: saved });
+  }
+
+  async function newGallery(ids: number[]) {
+    const title = window.prompt("Gallery title", `${project!.name} gallery`);
+    if (!title?.trim()) return;
+    const g = await api.addGallery(project!.id, { title: title.trim(), items: ids.map((id) => ({ snapshot_id: id, caption: "" })) });
+    setGalleries((list) => [g, ...list]);
+    setViewer({ gallery: g });
+  }
+
+  const counts = Object.fromEntries(readyIds.filter((id) => base[id]).map((id) => [id, { total: base[id].total, count: refined[id]?.count ?? base[id].total }]));
+
   return (
     <div className="discover">
       <div className="explore-header discover-header">
@@ -270,7 +342,25 @@ export default function DiscoverPage() {
       {error && <div className="error small discover-error">{error} <button className="link small" onClick={() => setError("")}>Dismiss</button></div>}
 
       <div className="discover-body">
-        {refineDs && refineBase ? (
+        <div className="discover-left">
+        <div className="left-tabs" role="tablist" aria-label="Side panel">
+          {(["refine", "bookmarks", "snapshots"] as LeftTab[]).map((t) => (
+            <button key={t} role="tab" aria-selected={leftTab === t} className={leftTab === t ? "active" : ""} onClick={() => setLeftTab(t)}>
+              {t === "refine" ? "Refine" : t === "bookmarks" ? `Bookmarks${bookmarks.length ? ` (${bookmarks.length})` : ""}` : `Snapshots${snapshots.length ? ` (${snapshots.length})` : ""}`}
+            </button>
+          ))}
+        </div>
+        {leftTab === "bookmarks" && (
+          <BookmarksPanel bookmarks={bookmarks} nameOf={nameOf} onAdd={() => setAddingBookmark(true)} onChanged={loadShare}
+            onOpen={(b) => navigate(bookmarkUrl(b))} />
+        )}
+        {leftTab === "snapshots" && (
+          <SnapshotsPanel snapshots={snapshots} galleries={galleries} nameOf={nameOf}
+            onSnapshotPage={() => snapshot(document.querySelector(".page-grid"), page?.title ?? project.name, "")}
+            onOpenSnapshot={(s) => setViewer({ snapshot: s })} onOpenGallery={(g) => setViewer({ gallery: g })}
+            onNewGallery={newGallery} />
+        )}
+        {leftTab === "refine" && (refineDs && refineBase ? (
           <RefineBy
             datasets={datasets.filter((d) => d.status === "ready")}
             datasetId={refineDs}
@@ -283,7 +373,8 @@ export default function DiscoverPage() {
           />
         ) : (
           <aside className="refine-panel refine-by"><h2>Refine by</h2><p className="muted small refine-by-empty">{datasets.length ? "Loading…" : "Add a data set to this project."}</p></aside>
-        )}
+        ))}
+        </div>
 
         <section className="discover-main">
           <div className="page-toolbar">
@@ -299,6 +390,8 @@ export default function DiscoverPage() {
                   </select>
                 </label>
                 <button className="btn" onClick={() => setManaging(true)}><Icon name="database" size={14} /> Data sets ({datasets.length})</button>
+                <button className="btn" onClick={() => setAddingBookmark(true)}><Icon name="bookmark" size={14} /> Bookmark</button>
+                <button className="btn" onClick={() => setExporting(true)} disabled={!readyIds.length}><Icon name="download" size={14} /> Export</button>
                 <button className="btn primary" onClick={() => setEditing("new")} disabled={!readyIds.length}>
                   <Icon name="plus" size={14} /> Add component
                 </button>
@@ -335,6 +428,7 @@ export default function DiscoverPage() {
                   onRemove={() => window.confirm(`Remove "${c.title}" from the page?`) && savePage({ components: components.filter((x) => x.id !== c.id) })}
                   onMove={(d) => moveComponent(i, d)}
                   onMaximise={() => setMaximised(c.id)}
+                  onSnapshot={() => snapshot(document.querySelector(`[data-component-id="${c.id}"]`), c.title, c.id)}
                 />
               </div>
             ))}
@@ -367,6 +461,55 @@ export default function DiscoverPage() {
               onMaximise={() => setMaximised(null)} />
           </div>
         </div>
+      )}
+
+      {addingBookmark && (
+        <BookmarkDialog refinements={refs} nameOf={nameOf} onClose={() => setAddingBookmark(false)}
+          onSave={async (name, description) => {
+            const b = await api.addBookmark(project.id, { name, description, page_id: page?.id ?? null, refinements: refs });
+            setBookmarks((list) => [b, ...list]);
+            setAddingBookmark(false);
+            setLeftTab("bookmarks");
+          }} />
+      )}
+
+      {draft && (
+        <SnapshotDialog image={draft.image} defaultTitle={draft.title} refinements={refs} nameOf={nameOf}
+          onClose={() => setDraft(null)}
+          onSave={async (title, comment) => {
+            const s = await api.addSnapshot(project.id, { title, comment, page_id: page?.id ?? null, component_id: draft.componentId, image: draft.image, refinements: refs });
+            setSnapshots((list) => [s, ...list]);
+            setDraft(null);
+            setLeftTab("snapshots");
+          }} />
+      )}
+
+      {viewer && "gallery" in viewer && (
+        <GalleryViewer key={viewer.gallery.id} gallery={viewer.gallery} snapshots={snapshots} nameOf={nameOf}
+          onClose={() => setViewer(null)}
+          onChange={(patch) => updateGallery(viewer.gallery, patch)}
+          onDelete={async () => {
+            if (!window.confirm(`Delete the gallery "${viewer.gallery.title}"? Its snapshots are kept.`)) return;
+            await api.deleteGallery(viewer.gallery.id);
+            setGalleries((list) => list.filter((g) => g.id !== viewer.gallery.id));
+            setViewer(null);
+          }} />
+      )}
+      {viewer && "snapshot" in viewer && (
+        <GalleryViewer key={`s${viewer.snapshot.id}`} gallery={{ id: 0, title: viewer.snapshot.title, items: [{ snapshot_id: viewer.snapshot.id, caption: "" }] }}
+          snapshots={snapshots} nameOf={nameOf} onClose={() => setViewer(null)}
+          onChange={async () => loadShare()}
+          onDelete={async () => {
+            if (!window.confirm(`Delete the snapshot "${viewer.snapshot.title}"?`)) return;
+            await api.deleteSnapshot(viewer.snapshot.id);
+            setViewer(null);
+            loadShare();
+          }} />
+      )}
+
+      {exporting && (
+        <ExportDialog datasets={datasets.filter((d) => d.status === "ready")} defaultDataset={refineDs || readyIds[0]}
+          refinements={refs} counts={counts} onClose={() => setExporting(false)} />
       )}
 
       {editing && page && (

@@ -586,3 +586,16 @@ class Explorer:
             total = int(self._q(ds, count)[0]["n"])
         return {"columns": names, "rows": [[r[n] for n in names] for r in rows], "total": total,
                 "offset": offset, "sql": sql}
+
+
+    def export_sql(self, dataset_id: str, names: list[str],
+                   refinements: list[Refinement]) -> tuple[dict[str, Any], str]:
+        """SELECT for the refined records of the sample, for Export."""
+        ds, _, columns = self._context(dataset_id)
+        names = names or list(columns)
+        for n in names:
+            if n not in columns:
+                raise ExploreError(f"Unknown attribute: {n}")
+        where = where_sql(refinements, columns)
+        sql = f"SELECT {', '.join(prof.quote(n) for n in names)} FROM {prof.quote(ds['sample_table'])}"
+        return ds, sql + (f" WHERE {where}" if where else "")

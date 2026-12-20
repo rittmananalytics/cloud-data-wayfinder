@@ -282,6 +282,53 @@ export interface AdminUser extends User {
   last_login: string;
 }
 
+export type RefinementMap = Record<string, Refinement[]>;
+
+export interface Bookmark {
+  id: number;
+  project_id: number;
+  page_id: number | null;
+  name: string;
+  description: string;
+  refinements: RefinementMap;
+  created_at: string;
+}
+
+export interface Snapshot {
+  id: number;
+  project_id: number;
+  page_id: number | null;
+  component_id: string;
+  title: string;
+  comment: string;
+  refinements: RefinementMap;
+  created_at: string;
+}
+
+export interface GalleryItem {
+  snapshot_id: number;
+  caption: string;
+}
+
+export interface Gallery {
+  id: number;
+  project_id: number;
+  title: string;
+  description: string;
+  items: GalleryItem[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExportRequest {
+  refinements: Refinement[];
+  columns?: string[];
+  destination: "csv" | "bigquery" | "gcs";
+  table?: string;
+  uri?: string;
+  file_format?: "csv" | "parquet";
+}
+
 /** Fired when the API says the user is no longer signed in. */
 export const SIGNED_OUT_EVENT = "wayfinder:signed-out";
 
@@ -362,6 +409,39 @@ export const api = {
     }),
   health: () => call<{ status: string; version: string; warehouse: string }>("/health"),
   me: () => call<Me>("/me"),
+  bookmarks: (pid: number) => call<Bookmark[]>(`/projects/${pid}/bookmarks`),
+  addBookmark: (pid: number, b: { name: string; description: string; page_id: number | null; refinements: RefinementMap }) =>
+    call<Bookmark>(`/projects/${pid}/bookmarks`, { method: "POST", body: JSON.stringify(b) }),
+  deleteBookmark: (id: number) => call<{ status: string }>(`/bookmarks/${id}`, { method: "DELETE" }),
+  snapshots: (pid: number) => call<Snapshot[]>(`/projects/${pid}/snapshots`),
+  addSnapshot: (pid: number, s: { title: string; comment: string; page_id: number | null; component_id: string; image: string; refinements: RefinementMap }) =>
+    call<Snapshot>(`/projects/${pid}/snapshots`, { method: "POST", body: JSON.stringify(s) }),
+  updateSnapshot: (id: number, patch: { title?: string; comment?: string }) =>
+    call<Snapshot>(`/snapshots/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteSnapshot: (id: number) => call<{ status: string }>(`/snapshots/${id}`, { method: "DELETE" }),
+  snapshotImage: (id: number) => `/api/snapshots/${id}/image`,
+  galleries: (pid: number) => call<Gallery[]>(`/projects/${pid}/galleries`),
+  addGallery: (pid: number, g: { title: string; description?: string; items: GalleryItem[] }) =>
+    call<Gallery>(`/projects/${pid}/galleries`, { method: "POST", body: JSON.stringify(g) }),
+  updateGallery: (id: number, patch: { title?: string; description?: string; items?: GalleryItem[] }) =>
+    call<Gallery>(`/galleries/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteGallery: (id: number) => call<{ status: string }>(`/galleries/${id}`, { method: "DELETE" }),
+  exportData: async (datasetId: string, req: ExportRequest): Promise<{ blob?: Blob; rows?: number; truncated?: boolean; table?: string; uri?: string }> => {
+    const res = await fetch(`/api/datasets/${enc(datasetId)}/export`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req),
+    });
+    if (res.status === 401) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      const d = body.detail;
+      throw new ApiError(typeof d === "string" ? d : d?.message ?? `${res.status} ${res.statusText}`);
+    }
+    if (req.destination === "csv") {
+      return { blob: await res.blob(), rows: Number(res.headers.get("X-Wayfinder-Rows") ?? 0),
+        truncated: res.headers.get("X-Wayfinder-Truncated") === "true" };
+    }
+    return res.json();
+  },
   logout: () => call<{ status: string }>("/auth/logout", { method: "POST" }),
   adminSettings: () => call<AdminSettings>("/admin/settings"),
   saveAdminSettings: (values: Record<string, string | null>) =>

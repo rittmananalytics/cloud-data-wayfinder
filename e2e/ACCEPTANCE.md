@@ -88,6 +88,16 @@ The errors table that Create data set writes for validation rules is checked by 
 Google sign-in, roles, allowed domains and per-user isolation are tested in the backend
 (`backend/tests/test_users.py`), with Google's sign-in calls faked.
 
+## Share
+
+| ID | Criterion | Test file |
+|---|---|---|
+| SHR-01 | A bookmark keeps the page refinements and reopens them | `08-share.spec.ts` |
+| SHR-02 | A component snapshot is saved and its image is shown | `08-share.spec.ts` |
+| SHR-03 | A whole-page snapshot, and a gallery of both snapshots | `08-share.spec.ts` |
+| SHR-04 | Refined records download as CSV with the right row count | `08-share.spec.ts` |
+| SHR-05 | Refined records export to a new BigQuery table, and an existing table is refused | `08-share.spec.ts` |
+
 ## Permissions (BigQuery mode only)
 
 | ID | Criterion | Test file |
@@ -102,4 +112,4 @@ Google sign-in, roles, allowed domains and per-user isolation are tested in the 
 - Map points from latitude and longitude, and thematic maps in Explore tiles (the seed has no coordinates).
 - Parquet, JSON, ORC, Avro and Iceberg files (only CSV is tested).
 - Dataform failure paths, such as a missing service account permission (these need a second backend configuration).
-- Share features and the LLM layer, which are not built yet.
+- Export to Cloud Storage files.

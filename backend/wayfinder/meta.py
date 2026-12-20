@@ -104,6 +104,35 @@ CREATE TABLE IF NOT EXISTS pages (
     created_at TEXT,
     updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS bookmarks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL,
+    page_id INTEGER,
+    name TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    refinements TEXT DEFAULT '{}',    -- JSON: data set id -> refinements
+    created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL,
+    page_id INTEGER,
+    component_id TEXT DEFAULT '',
+    title TEXT NOT NULL,
+    comment TEXT DEFAULT '',
+    image TEXT NOT NULL,              -- PNG as a data: URL
+    refinements TEXT DEFAULT '{}',
+    created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS galleries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    items TEXT DEFAULT '[]',          -- JSON list of {snapshot_id, caption}
+    created_at TEXT,
+    updated_at TEXT
+);
 CREATE TABLE IF NOT EXISTS tags (
     dataset_id TEXT NOT NULL,
     tag TEXT NOT NULL,
@@ -337,7 +366,8 @@ class MetaStore:
         return p
 
     def delete_project(self, project_id: int) -> None:
-        self._exec("DELETE FROM pages WHERE project_id = ?", (project_id,))
+        for table in ("bookmarks", "snapshots", "galleries", "pages"):
+            self._exec(f"DELETE FROM {table} WHERE project_id = ?", (project_id,))
         self._exec("DELETE FROM project_datasets WHERE project_id = ?", (project_id,))
         self._exec("DELETE FROM projects WHERE id = ?", (project_id,))
 
@@ -396,3 +426,88 @@ class MetaStore:
 
     def delete_page(self, page_id: int) -> None:
         self._exec("DELETE FROM pages WHERE id = ?", (page_id,))
+
+    # Share: bookmarks, snapshots and galleries
+
+    def add_bookmark(self, project_id: int, page_id: int | None, name: str, description: str,
+                     refinements: dict[str, Any]) -> int:
+        return self.db.insert(
+            "INSERT INTO bookmarks (project_id, page_id, name, description, refinements, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (project_id, page_id, name, description, json.dumps(refinements), _now()))
+
+    def list_bookmarks(self, project_id: int) -> list[dict[str, Any]]:
+        rows = self._exec("SELECT * FROM bookmarks WHERE project_id = ? ORDER BY id DESC", (project_id,))
+        return [{**r, "refinements": json.loads(r["refinements"] or "{}")} for r in rows]
+
+    def get_bookmark(self, bookmark_id: int) -> dict[str, Any] | None:
+        rows = self._exec("SELECT * FROM bookmarks WHERE id = ?", (bookmark_id,))
+        return {**rows[0], "refinements": json.loads(rows[0]["refinements"] or "{}")} if rows else None
+
+    def delete_bookmark(self, bookmark_id: int) -> None:
+        self._exec("DELETE FROM bookmarks WHERE id = ?", (bookmark_id,))
+
+    def add_snapshot(self, project_id: int, page_id: int | None, component_id: str, title: str,
+                     comment: str, image: str, refinements: dict[str, Any]) -> int:
+        return self.db.insert(
+            "INSERT INTO snapshots (project_id, page_id, component_id, title, comment, image, "
+            "refinements, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (project_id, page_id, component_id, title, comment, image, json.dumps(refinements), _now()))
+
+    @staticmethod
+    def _snapshot(row: dict[str, Any]) -> dict[str, Any]:
+        d = {k: v for k, v in row.items() if k != "image"}
+        d["refinements"] = json.loads(d.get("refinements") or "{}")
+        return d
+
+    def list_snapshots(self, project_id: int) -> list[dict[str, Any]]:
+        rows = self._exec(
+            "SELECT id, project_id, page_id, component_id, title, comment, refinements, created_at "
+            "FROM snapshots WHERE project_id = ? ORDER BY id DESC", (project_id,))
+        return [self._snapshot(r) for r in rows]
+
+    def get_snapshot(self, snapshot_id: int, image: bool = False) -> dict[str, Any] | None:
+        rows = self._exec("SELECT * FROM snapshots WHERE id = ?", (snapshot_id,))
+        if not rows:
+            return None
+        d = self._snapshot(rows[0])
+        if image:
+            d["image"] = rows[0]["image"]
+        return d
+
+    def update_snapshot(self, snapshot_id: int, **fields: Any) -> None:
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        self._exec(f"UPDATE snapshots SET {sets} WHERE id = ?", (*fields.values(), snapshot_id))
+
+    def delete_snapshot(self, snapshot_id: int) -> None:
+        self._exec("DELETE FROM snapshots WHERE id = ?", (snapshot_id,))
+        for g in self._exec("SELECT id, items FROM galleries"):
+            items = json.loads(g["items"] or "[]")
+            kept = [i for i in items if i.get("snapshot_id") != snapshot_id]
+            if len(kept) != len(items):
+                self.update_gallery(int(g["id"]), items=kept)
+
+    def add_gallery(self, project_id: int, title: str, description: str,
+                    items: list[dict[str, Any]]) -> int:
+        return self.db.insert(
+            "INSERT INTO galleries (project_id, title, description, items, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (project_id, title, description, json.dumps(items), _now(), _now()))
+
+    def list_galleries(self, project_id: int) -> list[dict[str, Any]]:
+        rows = self._exec("SELECT * FROM galleries WHERE project_id = ? ORDER BY id DESC", (project_id,))
+        return [{**r, "items": json.loads(r["items"] or "[]")} for r in rows]
+
+    def get_gallery(self, gallery_id: int) -> dict[str, Any] | None:
+        rows = self._exec("SELECT * FROM galleries WHERE id = ?", (gallery_id,))
+        return {**rows[0], "items": json.loads(rows[0]["items"] or "[]")} if rows else None
+
+    def update_gallery(self, gallery_id: int, **fields: Any) -> None:
+        if "items" in fields:
+            fields["items"] = json.dumps(fields["items"])
+        fields["updated_at"] = _now()
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        self._exec(f"UPDATE galleries SET {sets} WHERE id = ?", (*fields.values(), gallery_id))
+
+    def delete_gallery(self, gallery_id: int) -> None:
+        self._exec("DELETE FROM galleries WHERE id = ?", (gallery_id,))

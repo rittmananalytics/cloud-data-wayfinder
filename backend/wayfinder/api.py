@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import base64
+import csv
 import dataclasses
+import io
+import json
 import logging
+import re
 import secrets
 import threading
 import uuid
@@ -14,11 +19,12 @@ from typing import Any, Literal
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from google.api_core import exceptions as google_exceptions
 from pydantic import BaseModel, Field
 
 from . import __version__
+from . import profiling as prof
 from .catalog import Catalog, CatalogError
 from .config import ADMIN_SETTINGS, Settings, apply_overrides, get_settings
 from .db import Database, is_postgres
@@ -923,3 +929,230 @@ def _mount_frontend() -> None:
 
 
 _mount_frontend()
+
+
+# Share: bookmarks, snapshots, galleries and export
+
+MAX_SNAPSHOT_BYTES = 4_000_000
+CSV_EXPORT_ROWS = 200_000
+TABLE_REF = re.compile(r"^[A-Za-z0-9_-]+\.[A-Za-z0-9_]+\.[A-Za-z_][A-Za-z0-9_]{0,1023}$")
+
+
+class BookmarkIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    description: str = ""
+    page_id: int | None = None
+    refinements: dict[str, list[RefinementIn]] = {}
+
+
+class SnapshotIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    comment: str = ""
+    page_id: int | None = None
+    component_id: str = ""
+    image: str
+    refinements: dict[str, list[RefinementIn]] = {}
+
+
+class SnapshotPatch(BaseModel):
+    title: str | None = Field(None, min_length=1, max_length=200)
+    comment: str | None = None
+
+
+class GalleryItem(BaseModel):
+    snapshot_id: int
+    caption: str = ""
+
+
+class GalleryIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = ""
+    items: list[GalleryItem] = []
+
+
+class GalleryPatch(BaseModel):
+    title: str | None = Field(None, min_length=1, max_length=200)
+    description: str | None = None
+    items: list[GalleryItem] | None = None
+
+
+class ExportIn(ExploreQuery):
+    columns: list[str] = []
+    destination: Literal["csv", "bigquery", "gcs"] = "csv"
+    table: str = ""          # project.dataset.table for BigQuery
+    uri: str = ""            # gs://bucket/folder for Cloud Storage
+    file_format: Literal["csv", "parquet"] = "csv"
+
+
+def _refs_json(refs: dict[str, list[RefinementIn]]) -> dict[str, Any]:
+    return {k: [r.model_dump() for r in v] for k, v in refs.items() if v}
+
+
+def _owned(store: MetaStore, item: dict[str, Any] | None, what: str) -> dict[str, Any]:
+    if not item or not store.get_project(int(item["project_id"])):
+        raise HTTPException(404, f"{what} not found")
+    return item
+
+
+@app.get("/api/projects/{project_id}/bookmarks")
+def list_bookmarks(project_id: int, catalog: Catalog = Depends(get_catalog)) -> list[dict[str, Any]]:
+    _project(catalog.store, project_id)
+    return catalog.store.list_bookmarks(project_id)
+
+
+@app.post("/api/projects/{project_id}/bookmarks")
+def add_bookmark(project_id: int, body: BookmarkIn,
+                 catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    p = _project(catalog.store, project_id)
+    if body.page_id is not None and body.page_id not in {pg["id"] for pg in p["pages"]}:
+        raise HTTPException(400, "That page is not in this project")
+    bid = catalog.store.add_bookmark(project_id, body.page_id, body.name.strip(), body.description,
+                                     _refs_json(body.refinements))
+    return catalog.store.get_bookmark(bid) or {}
+
+
+@app.delete("/api/bookmarks/{bookmark_id}")
+def delete_bookmark(bookmark_id: int, catalog: Catalog = Depends(get_catalog)) -> dict[str, str]:
+    _owned(catalog.store, catalog.store.get_bookmark(bookmark_id), "Bookmark")
+    catalog.store.delete_bookmark(bookmark_id)
+    return {"status": "deleted"}
+
+
+@app.get("/api/projects/{project_id}/snapshots")
+def list_snapshots(project_id: int, catalog: Catalog = Depends(get_catalog)) -> list[dict[str, Any]]:
+    _project(catalog.store, project_id)
+    return catalog.store.list_snapshots(project_id)
+
+
+@app.post("/api/projects/{project_id}/snapshots")
+def add_snapshot(project_id: int, body: SnapshotIn,
+                 catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    _project(catalog.store, project_id)
+    if not body.image.startswith("data:image/png;base64,"):
+        raise HTTPException(400, "A snapshot image must be a PNG")
+    if len(body.image) > MAX_SNAPSHOT_BYTES:
+        raise HTTPException(400, "The snapshot image is too large")
+    sid = catalog.store.add_snapshot(project_id, body.page_id, body.component_id, body.title.strip(),
+                                     body.comment, body.image, _refs_json(body.refinements))
+    return catalog.store.get_snapshot(sid) or {}
+
+
+@app.get("/api/snapshots/{snapshot_id}/image")
+def snapshot_image(snapshot_id: int, catalog: Catalog = Depends(get_catalog)) -> Response:
+    snap = _owned(catalog.store, catalog.store.get_snapshot(snapshot_id, image=True), "Snapshot")
+    data = base64.b64decode(snap["image"].split(",", 1)[1])
+    return Response(data, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.patch("/api/snapshots/{snapshot_id}")
+def update_snapshot(snapshot_id: int, body: SnapshotPatch,
+                    catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    _owned(catalog.store, catalog.store.get_snapshot(snapshot_id), "Snapshot")
+    fields = body.model_dump(exclude_none=True)
+    if fields:
+        catalog.store.update_snapshot(snapshot_id, **fields)
+    return catalog.store.get_snapshot(snapshot_id) or {}
+
+
+@app.delete("/api/snapshots/{snapshot_id}")
+def delete_snapshot(snapshot_id: int, catalog: Catalog = Depends(get_catalog)) -> dict[str, str]:
+    _owned(catalog.store, catalog.store.get_snapshot(snapshot_id), "Snapshot")
+    catalog.store.delete_snapshot(snapshot_id)
+    return {"status": "deleted"}
+
+
+def _check_items(store: MetaStore, project_id: int, items: list[GalleryItem]) -> list[dict[str, Any]]:
+    ids = {s["id"] for s in store.list_snapshots(project_id)}
+    for i in items:
+        if i.snapshot_id not in ids:
+            raise HTTPException(400, f"Snapshot {i.snapshot_id} is not in this project")
+    return [i.model_dump() for i in items]
+
+
+@app.get("/api/projects/{project_id}/galleries")
+def list_galleries(project_id: int, catalog: Catalog = Depends(get_catalog)) -> list[dict[str, Any]]:
+    _project(catalog.store, project_id)
+    return catalog.store.list_galleries(project_id)
+
+
+@app.post("/api/projects/{project_id}/galleries")
+def add_gallery(project_id: int, body: GalleryIn,
+                catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    _project(catalog.store, project_id)
+    items = _check_items(catalog.store, project_id, body.items)
+    gid = catalog.store.add_gallery(project_id, body.title.strip(), body.description, items)
+    return catalog.store.get_gallery(gid) or {}
+
+
+@app.patch("/api/galleries/{gallery_id}")
+def update_gallery(gallery_id: int, body: GalleryPatch,
+                   catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    g = _owned(catalog.store, catalog.store.get_gallery(gallery_id), "Gallery")
+    fields: dict[str, Any] = body.model_dump(exclude_none=True, exclude={"items"})
+    if body.items is not None:
+        fields["items"] = _check_items(catalog.store, int(g["project_id"]), body.items)
+    if fields:
+        catalog.store.update_gallery(gallery_id, **fields)
+    return catalog.store.get_gallery(gallery_id) or {}
+
+
+@app.delete("/api/galleries/{gallery_id}")
+def delete_gallery(gallery_id: int, catalog: Catalog = Depends(get_catalog)) -> dict[str, str]:
+    _owned(catalog.store, catalog.store.get_gallery(gallery_id), "Gallery")
+    catalog.store.delete_gallery(gallery_id)
+    return {"status": "deleted"}
+
+
+def _csv_value(v: Any) -> Any:
+    if isinstance(v, (list, dict)):
+        return json.dumps(v, default=str)
+    return v
+
+
+@app.post("/api/datasets/{dataset_id}/export", response_model=None)
+def export_dataset(dataset_id: str, body: ExportIn,
+                   explorer: Explorer = Depends(get_explorer)) -> Any:
+    """Export the refined records: CSV download, a new BigQuery table, or files in GCS."""
+    ds, sql = _explore_call(lambda: explorer.export_sql(dataset_id, body.columns, _refinements(body)))
+    location = ds.get("location") or None
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "_", ds.get("name") or "export").strip("_") or "export"
+    if body.destination == "csv":
+        rows = explorer.wh.query(f"{sql} LIMIT {CSV_EXPORT_ROWS}", location=location)
+        out = io.StringIO()
+        writer = None
+        for r in rows:
+            if writer is None:
+                writer = csv.DictWriter(out, fieldnames=list(r))
+                writer.writeheader()
+            writer.writerow({k: _csv_value(v) for k, v in r.items()})
+        if writer is None:
+            out.write(",".join(body.columns) + "\n" if body.columns else "")
+        return Response(out.getvalue(), media_type="text/csv", headers={
+            "Content-Disposition": f'attachment; filename="{safe}.csv"',
+            "X-Wayfinder-Rows": str(len(rows)),
+            "X-Wayfinder-Truncated": "true" if len(rows) >= CSV_EXPORT_ROWS else "false"})
+    if body.destination == "bigquery":
+        table = body.table.strip().replace("`", "")
+        if not TABLE_REF.match(table):
+            raise HTTPException(400, "Name the table as project.dataset.table")
+        try:
+            explorer.wh.get_table(table)
+            exists = True
+        except Exception:  # noqa: BLE001 - not found is what we want
+            exists = False
+        if exists:
+            raise HTTPException(400, f"{table} already exists. Choose a new table name.")
+        explorer.wh.query(f"CREATE OR REPLACE TABLE {prof.quote(table)} AS\n{sql}", location=location)
+        n = explorer.wh.query(f"SELECT COUNT(*) AS n FROM {prof.quote(table)}", location=location)[0]["n"]
+        return {"destination": "bigquery", "table": table, "rows": int(n)}
+    uri = body.uri.strip().rstrip("/")
+    if not re.match(r"^gs://[a-z0-9][a-z0-9._-]{1,220}(/[^*?]*)?$", uri):
+        raise HTTPException(400, "Give a Cloud Storage folder such as gs://my-bucket/exports")
+    if type(explorer.wh).__name__ == "LocalWarehouse":
+        raise HTTPException(400, "Export to Cloud Storage needs BigQuery. It is not available in local mode.")
+    files = f"{uri}/{safe}-*.{body.file_format}"
+    options = f"uri='{files}', format='{body.file_format.upper()}', overwrite=true"
+    if body.file_format == "csv":
+        options += ", header=true"
+    explorer.wh.query(f"EXPORT DATA OPTIONS({options}) AS\n{sql}", location=location)
+    return {"destination": "gcs", "uri": files}

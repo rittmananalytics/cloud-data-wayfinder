@@ -93,3 +93,56 @@ def test_shape_steps_and_suggestions_run_locally(catalog):
     run_ = t.refresh_run(run_["id"])
     assert run_["state"] == "succeeded"
     assert wh.query(f"SELECT COUNT(*) AS n FROM `{run_['target_table']}_errors`")[0]["n"] == 366
+
+
+def test_share_and_export_api(catalog):
+    from fastapi.testclient import TestClient
+
+    from wayfinder import api
+    from wayfinder.explore import Explorer
+
+    catalog.register_table("p.wayfinder_e2e.rides", profile=True)
+    api.app.dependency_overrides[api.get_catalog] = lambda: catalog
+    api.app.dependency_overrides[api.get_explorer] = lambda: Explorer(catalog.store, catalog.wh)
+    try:
+        c = TestClient(api.app)
+        pid = c.post("/api/projects", json={"name": "P", "dataset_ids": ["p.wayfinder_e2e.rides"]}).json()["id"]
+        page = c.get(f"/api/projects/{pid}").json()["pages"][0]["id"]
+        refs = {"p.wayfinder_e2e.rides": [{"attribute": "city", "values": ["London"]}]}
+
+        b = c.post(f"/api/projects/{pid}/bookmarks", json={"name": "London", "page_id": page,
+                                                         "refinements": refs}).json()
+        assert b["refinements"]["p.wayfinder_e2e.rides"][0]["values"] == ["London"]
+        assert c.post(f"/api/projects/{pid}/bookmarks", json={"name": "x", "page_id": 999}).status_code == 400
+
+        png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        s1 = c.post(f"/api/projects/{pid}/snapshots", json={"title": "Chart", "image": png,
+                                                          "refinements": refs}).json()
+        assert "image" not in s1
+        assert c.get(f"/api/snapshots/{s1['id']}/image").headers["content-type"] == "image/png"
+        assert c.post(f"/api/projects/{pid}/snapshots", json={"title": "x", "image": "data:text/html,x"}).status_code == 400
+        g = c.post(f"/api/projects/{pid}/galleries", json={
+            "title": "Review", "items": [{"snapshot_id": s1["id"], "caption": "First"}]}).json()
+        assert c.patch(f"/api/galleries/{g['id']}", json={"items": [{"snapshot_id": 999}]}).status_code == 400
+        c.delete(f"/api/snapshots/{s1['id']}")
+        assert c.get(f"/api/projects/{pid}/galleries").json()[0]["items"] == []
+
+        r = c.post("/api/datasets/p.wayfinder_e2e.rides/export",
+                   json={"refinements": refs["p.wayfinder_e2e.rides"], "columns": ["city", "price"]})
+        lines = r.text.strip().splitlines()
+        assert r.headers["content-type"].startswith("text/csv") and lines[0] == "city,price"
+        assert all(line.startswith("London,") for line in lines[1:]) and len(lines) > 1
+        r = c.post("/api/datasets/p.wayfinder_e2e.rides/export", json={
+            "destination": "bigquery", "table": "p.wayfinder_e2e.london_export",
+            "refinements": refs["p.wayfinder_e2e.rides"]}).json()
+        assert r["rows"] == len(lines) - 1
+        again = c.post("/api/datasets/p.wayfinder_e2e.rides/export", json={
+            "destination": "bigquery", "table": "p.wayfinder_e2e.london_export"})
+        assert again.status_code == 400 and "already exists" in again.json()["detail"]
+        assert c.post("/api/datasets/p.wayfinder_e2e.rides/export", json={
+            "destination": "gcs", "uri": "gs://bucket/out"}).status_code == 400
+
+        c.delete(f"/api/projects/{pid}")
+        assert catalog.store.list_bookmarks(pid) == []
+    finally:
+        api.app.dependency_overrides.clear()
