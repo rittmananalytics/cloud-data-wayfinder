@@ -212,7 +212,7 @@ class Catalog:
             name=name or (existing or {}).get("name") or _display_name(table_id),
             description=description if description is not None
             else (existing or {}).get("description") or info.description,
-            source_type=source_type,
+            source_type="upload" if self._is_upload_table(table_id) else source_type,
             location=info.location,
             num_rows=info.num_rows,
             num_attributes=len(info.columns),
@@ -265,6 +265,27 @@ class Catalog:
         if profile:
             self.profile(table_id)
         return self.store.get_dataset(table_id) or ds
+
+    def remove(self, dataset_id: str) -> None:
+        """Remove a data set from the catalog. Source tables and files stay, except
+        for uploaded files: their table lives only in Wayfinder's working data set,
+        so it is deleted too."""
+        ds = self.store.get_dataset(dataset_id)
+        if ds and ds.get("source_type") == "upload" and self._is_upload_table(dataset_id):
+            from google.api_core.exceptions import NotFound
+
+            try:
+                self.wh.query(f"DROP TABLE IF EXISTS {prof.quote(dataset_id)}",
+                              location=ds.get("location") or None)
+            except NotFound:
+                pass
+        self.store.delete_dataset(dataset_id)
+
+    def _is_upload_table(self, table_id: str) -> bool:
+        """True for an upload_ table in one of Wayfinder's working data sets."""
+        parts = table_id.split(".")
+        return (len(parts) == 3 and parts[1].startswith(self.settings.work_prefix)
+                and parts[2].startswith("upload_"))
 
     def create_from_upload(self, table: Any, keep: list[int], names: list[str], name: str,
                            table_name: str, location: str, description: str = "",

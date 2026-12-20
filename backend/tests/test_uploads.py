@@ -78,3 +78,30 @@ def test_local_load_rows():
     assert [c.bq_type for c in info.columns] == ["INT64", "STRING", "FLOAT64", "STRING", "BOOL", "STRING"]
     with pytest.raises(Exception):
         wh.load_rows("local.w.up", [("a", "STRING")], [], "EU")
+
+
+def test_removing_an_upload_drops_its_table(client):  # noqa: F811
+    files = {"file": ("prices.csv", CSV, "text/csv")}
+    opts = {"include": [0], "names": ["id"], "name": "Prices", "table": "gone", "location": "EU"}
+    ds = client.post("/api/uploads", files=files, data={"options": json.dumps(opts)}).json()
+    client.post("/api/sources/scan", json={"dataset": "p.sales"})
+    assert client.post("/api/datasets/remove", json={"ids": [ds["id"], "p.sales.orders"]}).json() == {"removed": 2}
+    from wayfinder import api
+
+    wh = api.app.dependency_overrides[api.get_catalog]().wh
+    drops = [q for q in wh.queries if q.startswith("DROP TABLE")]
+    assert drops == ["DROP TABLE IF EXISTS `p.wayfinder_work_eu.upload_gone`"]
+
+
+def test_re_registered_upload_table_is_an_upload(client):  # noqa: F811
+    from wayfinder import api
+
+    catalog = api.app.dependency_overrides[api.get_catalog]()
+    catalog.wh.tables["p.wayfinder_work_eu.upload_old"] = catalog.wh.get_table("p.sales.orders")
+    assert catalog.register_table("p.wayfinder_work_eu.upload_old", profile=False)["source_type"] == "upload"
+    catalog.wh.tables["p.other.upload_x"] = catalog.wh.get_table("p.sales.orders")
+    assert catalog.register_table("p.other.upload_x", profile=False)["source_type"] == "table"
+    catalog.remove("p.other.upload_x")
+    catalog.remove("p.wayfinder_work_eu.upload_old")
+    assert [q for q in catalog.wh.queries if q.startswith("DROP")] == [
+        "DROP TABLE IF EXISTS `p.wayfinder_work_eu.upload_old`"]

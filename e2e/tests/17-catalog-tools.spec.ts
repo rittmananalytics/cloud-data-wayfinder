@@ -90,7 +90,10 @@ test.describe("Catalog tools", () => {
     await dialog.getByRole("button", { name: "Create" }).click();
     await expect(dialog.locator(".error")).toContainText("already exists");
     await dialog.getByRole("button", { name: "Cancel" }).click();
+    // Removing an uploaded data set deletes its table too.
     expect((await api.delete(`/api/datasets/${enc(id)}`)).ok()).toBeTruthy();
+    const left = await (await api.get(`/api/sources/tables?${new URLSearchParams({ dataset: workDataset })}`)).json();
+    expect(left.items.map((t: { id: string }) => t.id)).not.toContain(id);
   });
 
   test("CAT-18 search suggestions as you type", async ({ page, api }) => {

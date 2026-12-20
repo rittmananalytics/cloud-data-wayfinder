@@ -4,7 +4,7 @@
 
 ### Catalog
 
-- **Remove in bulk.** Select, next to + Data set, puts check boxes on the cards. Tick data sets, or Select all shown, then Remove. Only the catalog entries go; source tables and files are not changed.
+- **Remove in bulk.** Select, next to + Data set, puts check boxes on the cards. Tick data sets, or Select all shown, then Remove. Only the catalog entries go; source tables and files are not changed. A data set made from an uploaded file is the exception: its table lives only in Wayfinder's working data set, so removing it deletes the table too.
 - **File upload.** A File upload tab in Add data takes an Excel (.xlsx), CSV, TSV or TXT file, or a ZIP or GZIP file holding one delimited file, up to 30 MB. Preview the data, untick attributes to leave out, rename headers, set rows to skip and whether the file has a header row, and choose the Excel sheet. Then give a name, a description and a table name. The data is loaded into a new BigQuery table (`upload_<table name>`) in your working data set.
 - **Search as you type.** The header search shows data set refinements (original source, tags), project refinements (projects that use a matching data set), the keyword search, matching projects and matching data sets, with the match highlighted. Arrow keys and Enter work.
 
@@ -14,7 +14,7 @@
 
 ### Tests
 
-- Backend: 108 tests. Playwright: 81 criteria.
+- Backend: 110 tests. Playwright: 81 criteria. After a run, the suite deletes the tables the upload test made, including any left by earlier runs that stopped part way.
 
 ## v1.1 (2026-12-20)
 

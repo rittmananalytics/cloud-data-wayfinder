@@ -746,14 +746,14 @@ class RemoveDatasets(BaseModel):
 def remove_datasets(body: RemoveDatasets, catalog: Catalog = Depends(get_catalog)) -> dict[str, int]:
     """Remove several data sets from the catalog at once. Source tables are not touched."""
     for dataset_id in dict.fromkeys(body.ids):
-        catalog.store.delete_dataset(dataset_id)
+        catalog.remove(dataset_id)
     return {"removed": len(set(body.ids))}
 
 
 @app.delete("/api/datasets/{dataset_id}")
 def delete_dataset(dataset_id: str, catalog: Catalog = Depends(get_catalog)) -> dict[str, str]:
-    """Remove a dataset from the catalog. The source table is not touched."""
-    catalog.store.delete_dataset(dataset_id)
+    """Remove a dataset from the catalog. The source table is not touched (an uploaded file's table is deleted)."""
+    catalog.remove(dataset_id)
     return {"status": "deleted"}
 
 

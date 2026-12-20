@@ -347,7 +347,7 @@ export default function CatalogPage() {
             <span className="spacer" />
             {confirmRemove ? (
               <>
-                <span>Remove {picked.size} data {picked.size === 1 ? "set" : "sets"} from the catalog? Source tables and files are not changed.</span>
+                <span>Remove {picked.size} data {picked.size === 1 ? "set" : "sets"} from the catalog? Source tables and files are not changed; tables made from uploaded files are deleted.</span>
                 <button className="btn danger" disabled={removing} onClick={removePicked}>{removing ? "Removing…" : "Confirm remove"}</button>
                 <button className="btn" onClick={() => setConfirmRemove(false)}>Keep</button>
               </>
