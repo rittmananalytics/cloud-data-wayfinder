@@ -78,6 +78,8 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | DSC-23 | Linking two data sets on a key makes a refinement on one refine the other | `12-layout.spec.ts` |
 | DSC-24 | A tabbed container holds components in tabs, saved with the page | `12-layout.spec.ts` |
 | DSC-25 | Components can be dragged to a new place on the page and into a container tab | `12-layout.spec.ts` |
+| DSC-26 | Refine By takes a typed range (Between, At least, At most; dates include both ends) and shows the records left with a bar | `16-refine-by.spec.ts` |
+| DSC-27 | Refine By value lists have a filter and Select all for the matches; number attributes can show their values as a list | `16-refine-by.spec.ts` |
 
 ## Transform: shape and suggestions
 

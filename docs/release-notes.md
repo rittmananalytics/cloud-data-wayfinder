@@ -6,6 +6,7 @@
 
 - **Links between data sets.** Link two data sets in a project on a key (Data sets, then Links). A refinement on one refines the other to the records whose key matches. Applies to every component, the Refine by counts, the record counts and Export.
 - **Containers.** A container component holds other components in tabs, or stacked in one column.
+- **Refine By, closer to BDD.** The panel shows the data set with a bar and "N of M records". Number and date attributes take a typed range (Between, At least or At most; for dates, On or after and On or before) as well as clicks on the histogram, and can switch to a list of values. Every value list has a filter, and Select all adds every match.
 - **Drag and drop.** Drag a component by its title bar to reorder the page, or onto a container tab to move it into the container.
 
 ### Catalog
@@ -17,7 +18,7 @@
 
 ### Tests
 
-- Backend: 98 tests. Playwright: 75 criteria; local mode 69 pass, 6 skipped (BigQuery-only checks).
+- Backend: 98 tests. Playwright: 77 criteria; local mode 71 pass, 6 skipped (BigQuery-only checks).
 
 ## v1 (2026-12-20)
 

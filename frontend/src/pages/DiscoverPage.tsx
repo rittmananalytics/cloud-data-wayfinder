@@ -546,6 +546,8 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
             hidden={new Set(Object.entries(refineBase.prefs ?? {}).filter(([, p]) => p.hidden).map(([n]) => n))}
             refinements={refs[refineDs] ?? []}
             onRefine={(next) => setRefs(refineDs, next)}
+            total={refineBase.total}
+            count={refined[refineDs]?.count ?? refineBase.total}
           />
         ) : (
           <aside className="refine-panel refine-by"><h2>Refine by</h2><p className="muted small refine-by-empty">{datasets.length ? "Loading…" : "Add a data set to this project."}</p></aside>

@@ -49,6 +49,16 @@ export function formatValue(v: unknown): string {
 export function refinementLabel(r: Refinement, attr?: Attribute): string {
   if (r.op === "null") return "is missing";
   if (r.op === "not_null") return "is present";
+  if (r.op === "range" && (r.lo === null || r.lo === undefined || r.hi === null || r.hi === undefined)) {
+    // One-sided ranges, from the Refine By range form.
+    const f = (n: number) => (attr?.kind === "date" ? formatDate(boundToDate(attr, n), 0) : attr ? formatBound(attr, n) : formatNumber(n));
+    if (r.lo !== null && r.lo !== undefined) return attr?.kind === "date" ? `from ${f(r.lo)}` : `≥ ${f(r.lo)}`;
+    if (r.hi !== null && r.hi !== undefined) {
+      if (attr?.kind === "date") return r.inclusive ? `up to ${f(r.hi)}` : `before ${f(r.hi)}`;
+      return `${r.inclusive ? "≤" : "<"} ${f(r.hi)}`;
+    }
+    return "any value";
+  }
   if (r.op === "range" && attr?.kind === "date" && r.lo !== null && r.lo !== undefined && r.hi !== null && r.hi !== undefined) {
     // A range of one whole month or year (from a chart click) reads as that period.
     const days = (r.hi - r.lo) / (attr.bq_type === "DATE" ? 1 : 86400);
