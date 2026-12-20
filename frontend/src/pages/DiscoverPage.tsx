@@ -7,7 +7,8 @@ import { formatNumber, refinementLabel } from "../explore/format";
 import ComponentEditor from "../discover/ComponentEditor";
 import { ComponentBody } from "../discover/components";
 import ProjectDatasetsDialog from "../discover/ProjectDatasetsDialog";
-import { containerConfig, DropTarget, flatComponents, linkedRefinements, moveComponentTo, PageRefinements, updateTab } from "../discover/refine";
+import { containerConfig, DropTarget, flatComponents, linkedRefinements, moveComponentTo, PageRefinements, takeComponent, updateTab } from "../discover/refine";
+import { hasRoom, normalise, placeInRows, RowTarget, Side, toRows } from "../discover/rows";
 import RefineBy from "../discover/RefineBy";
 import { BookmarkDialog, bookmarkUrl, BookmarksPanel, ExportDialog, GalleryViewer, ShareDialog, SnapshotDialog, SnapshotsPanel } from "../discover/share";
 import { useSession } from "../auth/session";
@@ -309,8 +310,9 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
   if (error && !project) return <div className="page-message error">{error}</div>;
   if (!project) return <div className="page-message">Loading…</div>;
 
-  const components = page?.components ?? [];
   const columns = page?.columns ?? 2;
+  // Explicit rows, so every change keeps the layout the user sees (older pages are packed by width).
+  const components = normalise(page?.components ?? [], columns);
   const nameOf = (id: string) => datasets.find((d) => d.id === id)?.name ?? id;
   const attrsFor = (id: string) => (refined[id] ?? base[id])?.attributes ?? null;
   const allRefs = Object.entries(refs).flatMap(([ds, list]) => list.map((r) => ({ ds, r })));
@@ -327,7 +329,8 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
       const next = [...list];
       const [c] = next.splice(i, 1);
       next.splice(i + delta, 0, c);
-      return next;
+      // On the page the two components swap places: the rows keep their shape.
+      return container ? next : next.map((x, k) => ({ ...x, beside: list[k].beside }));
     });
   }
 
@@ -345,6 +348,40 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
   function endDrag() {
     setDragId(null);
     setDropAt(null);
+  }
+
+  /** Drop on a page component: its left or right edge puts the dragged one beside it, if the row has room; otherwise above or below its row. */
+  function rowSide(e: DragEvent, anchor: string): Side {
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const x = (e.clientX - box.left) / Math.max(box.width, 1);
+    if ((x < 0.3 || x > 0.7) && dragId && hasRoom(components, columns, anchor, dragId)) return x < 0.3 ? "left" : "right";
+    return e.clientY < box.top + box.height / 2 ? "above" : "below";
+  }
+
+  function rowDropProps(anchor: string) {
+    const allowed = () => !!dragged && dragged.id !== anchor;
+    return {
+      onDragOver: (e: DragEvent) => {
+        if (!allowed()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "move";
+        const key = `row:${anchor}:${rowSide(e, anchor)}`;
+        if (dropAt !== key) setDropAt(key);
+      },
+      onDrop: (e: DragEvent) => {
+        if (!allowed()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        dropOnPage({ anchor, side: rowSide(e, anchor) });
+      },
+    };
+  }
+
+  function dropOnPage(target: RowTarget) {
+    const taken = dragId ? takeComponent(components, dragId) : null;
+    endDrag();
+    if (taken) savePage({ components: placeInRows(taken.without, columns, taken.moving, target) });
   }
 
   const dragged = dragId ? flatComponents(components).find((c) => c.id === dragId) : undefined;
@@ -370,6 +407,7 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
         if (!canDrop(target)) return;
         e.preventDefault();
         e.stopPropagation();
+        if (!target.container) return dropOnPage({ anchor: null, side: "below" });
         const next = moveComponentTo(components, dragId!, target);
         endDrag();
         if (next) savePage({ components: next });
@@ -393,9 +431,10 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
   function renderItem(c: PageComponent, container: string | null, tab: number, i: number, list: PageComponent[]): ReactNode {
     const target = { container, tab, before: c.id };
     const isBox = c.type === "container";
+    const edge = !container && dropAt?.startsWith(`row:${c.id}:`) ? ` drop-${dropAt.split(":").pop()}` : "";
     return (
-      <div key={c.id} className={`drop-slot${dropAt === dropKey(target) ? " drop-before" : ""}${dragId === c.id ? " dragging" : ""}`}
-        style={container ? undefined : { gridColumn: `span ${Math.min(c.span, columns)}` }} {...(canEdit ? dropProps(target) : {})}>
+      <div key={c.id} className={`drop-slot${dropAt === dropKey(target) ? " drop-before" : ""}${edge}${dragId === c.id ? " dragging" : ""}`}
+        {...(canEdit ? (container ? dropProps(target) : rowDropProps(c.id)) : {})}>
         <Frame
           component={c}
           datasetName={nameOf(c.dataset_id)}
@@ -561,10 +600,14 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
               <>
                 <label className="layout-pick">
                   Layout
-                  <select value={columns} disabled={!canEdit} onChange={(e) => savePage({ columns: Number(e.target.value) })}>
-                    <option value={1}>1 column</option>
-                    <option value={2}>2 columns</option>
-                    <option value={3}>3 columns</option>
+                  <select value={columns} disabled={!canEdit}
+                    onChange={(e) => {
+                      const n = Number(e.target.value);
+                      savePage({ columns: n, components: normalise(components, n) });
+                    }}>
+                    <option value={1}>1 per row</option>
+                    <option value={2}>Up to 2 per row</option>
+                    <option value={3}>Up to 3 per row</option>
                   </select>
                 </label>
                 {!shared && <button className="btn" onClick={() => setManaging(true)}><Icon name="database" size={14} /> Data sets ({datasets.length})</button>}
@@ -589,8 +632,12 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
             </div>
           )}
 
-          <div className="page-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-            {components.map((c, i) => renderItem(c, null, 0, i, components))}
+          <div className="page-grid">
+            {toRows(components, columns).map((row) => (
+              <div key={row[0].id} className="page-row">
+                {row.map((c) => renderItem(c, null, 0, components.indexOf(c), components))}
+              </div>
+            ))}
             {components.length > 0 && dropZone(null, 0, false)}
           </div>
         </section>
@@ -694,12 +741,13 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
           allowContainer={!editing.container}
           datasets={datasets.filter((d) => d.status === "ready")}
           defaultDataset={refineDs || readyIds[0]}
-          columns={editing.container ? 1 : columns}
           attrsFor={(id) => base[id]?.attributes ?? null}
           onClose={() => setEditing(null)}
           onSave={(c) => {
+            // An edited component keeps its place; a new one starts a row at the end of the page.
             updateList(editing.container, editing.tab, (list) =>
-              list.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? c : x)) : [...list, c]);
+              list.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? { ...c, beside: x.beside } : x))
+                : [...list, { ...c, beside: editing.container ? null : false }]);
             setEditing(null);
           }}
         />

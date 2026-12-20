@@ -152,7 +152,7 @@ export default function UploadWizard({ onAdded, onClose }: { onAdded: () => void
 
       {step === "browse" && (
         <div
-          className="drop-zone"
+          className="upload-drop"
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); choose(e.dataTransfer.files[0]); }}
         >

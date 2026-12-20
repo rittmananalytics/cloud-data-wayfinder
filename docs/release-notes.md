@@ -3,8 +3,9 @@
 ## v1.3 (2026-12-20)
 
 - **User guide.** A guide to every part of Wayfinder, with screenshots, in `docs/user-guide`. The **?** button in the top bar opens it in the app, at the page for the screen you are on.
+- **Discover rows.** Drop a component on the left or right edge of another to put them side by side; the components in the row shrink to share its width. The top or bottom half puts it in a new row. **Layout** now sets the most components per row (1 to 3). Pages made before this keep their layout.
 - **README.** Screenshots of the Catalog, Explore, Transform and Discover replace the early mockups.
-- **Tests.** Playwright: 82 criteria (HLP-01 added). `e2e/docs-shots` retakes the guide's screenshots from the local seed data.
+- **Tests.** Playwright: 83 criteria (HLP-01 and DSC-26 added). `e2e/docs-shots` retakes the guide's screenshots from the local seed data.
 
 ## v1.2 (2026-12-20)
 

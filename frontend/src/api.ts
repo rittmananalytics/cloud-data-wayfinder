@@ -107,6 +107,8 @@ export interface PageComponent {
   title: string;
   dataset_id: string;
   span: number;
+  /** On a page: in the same row as the component before it. Absent on pages saved before rows. */
+  beside?: boolean | null;
   config: Record<string, unknown>;
 }
 

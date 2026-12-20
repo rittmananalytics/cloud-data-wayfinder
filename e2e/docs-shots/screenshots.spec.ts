@@ -140,6 +140,12 @@ test.describe.serial("Screenshots for the documentation", () => {
     await expect(frame(page, "Records")).toHaveCount(0);
     await page.locator(".layout-pick select").selectOption("2");
     await page.waitForLoadState("networkidle");
+    // Put the pivot table beside the chart: drop it on the chart's right edge.
+    const box = (await frame(page, "Rides by city").boundingBox())!;
+    await frame(page, "City by car").locator(".frame-head").first()
+      .dragTo(frame(page, "Rides by city"), { targetPosition: { x: box.width * 0.9, y: box.height / 2 } });
+    await expect(page.locator(".page-row").nth(1).locator(".frame")).toHaveCount(2);
+    await page.waitForLoadState("networkidle");
     await expect(frame(page, "Rides by city").locator("svg").first()).toBeVisible();
     await page.waitForTimeout(500);
     await shot(page, "discover");

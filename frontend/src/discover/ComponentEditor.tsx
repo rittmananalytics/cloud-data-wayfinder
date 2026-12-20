@@ -23,7 +23,6 @@ interface Props {
   initial?: PageComponent;
   datasets: ProjectDataset[];
   defaultDataset: string;
-  columns: number;
   /** False when adding a component inside a container. */
   allowContainer?: boolean;
   attrsFor: (datasetId: string) => Attribute[] | null;
@@ -58,7 +57,7 @@ function MetricPicker({ value, attrs, onChange, allowRecords = true }: {
   );
 }
 
-export default function ComponentEditor({ initial, datasets, defaultDataset, columns, allowContainer = true, attrsFor, onClose, onSave }: Props) {
+export default function ComponentEditor({ initial, datasets, defaultDataset, allowContainer = true, attrsFor, onClose, onSave }: Props) {
   const [type, setType] = useState<ComponentType>(initial?.type ?? "chart");
   const types = allowContainer ? TYPES : TYPES.filter((t) => t !== "container");
   // Container
@@ -66,7 +65,8 @@ export default function ComponentEditor({ initial, datasets, defaultDataset, col
     initial?.type === "container" ? containerConfig(initial) : { style: "tabs", tabs: [{ title: "Tab 1", components: [] }, { title: "Tab 2", components: [] }] });
   const [title, setTitle] = useState(initial?.title ?? "");
   const [datasetId, setDatasetId] = useState(initial?.dataset_id ?? defaultDataset);
-  const [span, setSpan] = useState(Math.min(initial?.span ?? 1, columns));
+  // Components share their row's width equally; span is kept for pages saved before rows.
+  const span = initial?.span ?? 1;
   const cfg = initial?.config ?? {};
   const attrs = attrsFor(datasetId) ?? [];
   const byName = useMemo(() => new Map(attrs.map((a) => [a.name, a])), [attrs]);
@@ -156,14 +156,6 @@ export default function ComponentEditor({ initial, datasets, defaultDataset, col
           <label>
             Title
             <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={defaultTitle()} />
-          </label>
-          <label className="narrow">
-            Width
-            <select value={span} onChange={(e) => setSpan(Number(e.target.value))}>
-              {Array.from({ length: columns }, (_, i) => i + 1).map((n) => (
-                <option key={n} value={n}>{n === columns ? "Full width" : `${n} of ${columns} columns`}</option>
-              ))}
-            </select>
           </label>
         </div>
         {type === "container" && (

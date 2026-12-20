@@ -56,6 +56,7 @@ test.describe.serial("Discover charts", () => {
     await clearRefinements(page);
     const chart = await addChart(page, "Rides over time", ["ride_date"], "Timeline");
     const svg = chart.getByRole("img", { name: "Timeline chart" });
+    await svg.scrollIntoViewIfNeeded();  // a new component starts a row at the end of the page
     const box = (await svg.boundingBox())!;
     await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
     await page.mouse.down();

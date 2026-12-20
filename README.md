@@ -81,7 +81,7 @@ Wayfinder creates the repository (no Git remote) and a `wayfinder` workspace on 
 
 A project groups one or more data sets with a set of pages. Create one from the **Projects** tab in the Catalog, or with **New project with this data set** in a data set's quick look. A new project starts with one page holding a record count and a results table.
 
-Each page has a layout of one to three columns and a list of components: chart (column, bar, line, area, scatter, pie, box plot and timeline), summary bar, results table, pivot table, tag cloud, map and container. Drag across a timeline to refine to a date range. Use **Add component** to pick a type, a data set and its settings. Each component can be edited, maximised or removed. Drag a component by its title bar to move it, or use the arrow buttons. Add, rename and delete pages with the tabs at the bottom.
+Each page is a set of rows of components, with up to one, two or three per row (Layout). The components: chart (column, bar, line, area, scatter, pie, box plot and timeline), summary bar, results table, pivot table, tag cloud, map and container. Drag across a timeline to refine to a date range. Use **Add component** to pick a type, a data set and its settings. Each component can be edited, maximised or removed. Drag a component by its title bar onto the left or right edge of another to put them side by side (the row's components shrink to share its width), or onto its top or bottom half to start a new row. The arrow buttons swap neighbours. Add, rename and delete pages with the tabs at the bottom.
 
 A **container** holds other components, either in tabs or stacked in one column. Add a component to it with its plus button, or drag one onto a tab. Containers cannot hold other containers.
 

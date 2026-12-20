@@ -27,7 +27,7 @@ Pages are tabs at the bottom of the screen.
 - The plus button adds a page.
 - Double-click a tab to rename it.
 - The arrows move a page earlier or later; the bin deletes it.
-- **Layout** sets 1, 2 or 3 columns.
+- **Layout** sets how many components can sit side by side in a row: 1, up to 2, or up to 3.
 
 ## Components
 
@@ -43,7 +43,7 @@ Choose **Add component**, pick a type, then choose the data set and attributes.
 | **Map** | Values shaded by country or region (**Shade by**), or locations as points |
 | **Container** | Holds other components in **Tabs**, or **Stacked** in one column. One level only |
 
-Each component also has a title and a width: **Full width**, or a number of the page's columns.
+A new component starts a row of its own at the end of the page. Drag it to place it beside or below another one. See [Arranging components](#arranging-components).
 
 Buttons on each component's title bar:
 
@@ -55,7 +55,24 @@ Buttons on each component's title bar:
 | Square | **Maximise** the component to the full page; **Restore** returns |
 | × | **Remove** the component |
 
-You can also drag a component by its title bar to a new place, or onto a container tab to move it into the container. A container must be empty before you remove it.
+A container must be empty before you remove it.
+
+## Arranging components
+
+A page is a set of rows. Components in a row sit side by side and share its width equally.
+
+Drag a component by its title bar and drop it on another component. A blue line shows where it will go:
+
+| Drop on | Result |
+|---|---|
+| The left or right edge | It joins that row, to the left or right. The components in the row shrink to make room |
+| The top or bottom half | It goes in a new row above or below |
+| **Drop here** at the end of the page | It goes in a new row at the end |
+| A container tab | It moves into the container |
+
+A row holds as many components as **Layout** allows. When a row is full, a drop on its edge goes above or below instead. If you lower **Layout**, rows with too many components wrap onto the next row.
+
+The arrows on a component swap it with the one before or after it.
 
 ## Refining
 

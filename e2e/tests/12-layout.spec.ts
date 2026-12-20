@@ -5,7 +5,15 @@ import { expect, open, test, waitReady } from "../fixtures";
 const frame = (page: Page, title: string) => page.getByRole("region", { name: title, exact: true });
 const count = async (page: Page, title: string) =>
   Number((await frame(page, title).locator(".metric-value").first().innerText()).replace(/,/g, ""));
-const titles = (page: Page) => page.locator(".page-grid > .drop-slot > .frame > .frame-head > h3").allInnerTexts();
+const titles = (page: Page) => page.locator(".page-grid > .page-row > .drop-slot > .frame > .frame-head > h3").allInnerTexts();
+/** Titles of the page's components, row by row. */
+const rows = (page: Page) => page.locator(".page-grid > .page-row").evaluateAll((els) =>
+  els.map((r) => Array.from(r.querySelectorAll(":scope > .drop-slot > .frame > .frame-head > h3")).map((h) => h.textContent ?? "")));
+/** Drag a component by its title bar to a point on another one, as fractions of its size. */
+async function dragOnto(page: Page, from: string, to: string, fx: number, fy: number) {
+  const box = (await frame(page, to).boundingBox())!;
+  await frame(page, from).locator(".frame-head").first().dragTo(frame(page, to), { targetPosition: { x: box.width * fx, y: box.height * fy } });
+}
 let projectUrl = "";
 
 test.describe.serial("Discover layout and linked data sets", () => {
@@ -40,7 +48,7 @@ test.describe.serial("Discover layout and linked data sets", () => {
 
   test("DSC-24 a tabbed container holds components in tabs", async ({ page }) => {
     await open(page, projectUrl);
-    await page.getByRole("button", { name: "Add component" }).click();
+    await page.getByRole("button", { name: "Add component", exact: true }).click();
     const d = page.getByRole("dialog", { name: "Add component" });
     await d.getByRole("radio", { name: /^Container/ }).click();
     await d.getByLabel("Tab 1 title").fill("By city");
@@ -72,7 +80,8 @@ test.describe.serial("Discover layout and linked data sets", () => {
   test("DSC-25 components can be dragged to a new place and into a container", async ({ page }) => {
     await open(page, projectUrl);
     expect(await titles(page)).toEqual(["Summary", "Records", "Breakdowns"]);
-    await frame(page, "Records").locator(".frame-head").dragTo(frame(page, "Summary"));
+    // The top half of a component puts the dragged one in a new row above it.
+    await dragOnto(page, "Records", "Summary", 0.5, 0.2);
     await expect.poll(() => titles(page)).toEqual(["Records", "Summary", "Breakdowns"]);
 
     // Drag the summary into the first tab of the container.
@@ -83,5 +92,43 @@ test.describe.serial("Discover layout and linked data sets", () => {
     await page.reload();
     await expect.poll(() => titles(page)).toEqual(["Records", "Breakdowns"]);
     await expect(frame(page, "Breakdowns").getByRole("region", { name: "Summary" })).toBeVisible();
+  });
+
+  test("DSC-26 a component dropped beside another shares its row, up to the components per row", async ({ page }) => {
+    await open(page, projectUrl);
+    expect(await rows(page)).toEqual([["Records"], ["Breakdowns"]]);
+    await page.getByLabel("Layout").selectOption("2");
+    const before = (await frame(page, "Records").boundingBox())!;
+
+    // The right edge of Records puts Breakdowns beside it; both shrink to share the row.
+    await dragOnto(page, "Breakdowns", "Records", 0.9, 0.5);
+    await expect.poll(() => rows(page)).toEqual([["Records", "Breakdowns"]]);
+    const a = (await frame(page, "Records").boundingBox())!;
+    const b = (await frame(page, "Breakdowns").boundingBox())!;
+    expect(Math.abs(a.y - b.y)).toBeLessThan(2);
+    expect(b.x).toBeGreaterThan(a.x + a.width - 1);
+    expect(a.width).toBeLessThan(before.width * 0.6);
+    expect(Math.abs(a.width - b.width)).toBeLessThan(4);
+
+    // The row is full at 2 per row: a drop on an edge of a full row goes above or below it instead.
+    await page.getByRole("button", { name: "Add component", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "Add component" });
+    await editor.getByRole("radio", { name: /^Summary/ }).click();
+    await editor.getByLabel("Title").fill("Count");
+    await editor.getByRole("button", { name: "Add to page" }).click();
+    await expect.poll(() => rows(page)).toEqual([["Records", "Breakdowns"], ["Count"]]);
+    await dragOnto(page, "Count", "Records", 0.05, 0.8);
+    await expect.poll(() => rows(page)).toEqual([["Records", "Breakdowns"], ["Count"]]);
+
+    // The left edge of Count puts Records beside it, leaving room in the first row.
+    await dragOnto(page, "Records", "Count", 0.05, 0.5);
+    await expect.poll(() => rows(page)).toEqual([["Breakdowns"], ["Records", "Count"]]);
+
+    // One per row wraps the rows; the layout is kept after a reload.
+    await page.getByLabel("Layout").selectOption("1");
+    await expect.poll(() => rows(page)).toEqual([["Breakdowns"], ["Records"], ["Count"]]);
+    await page.getByLabel("Layout").selectOption("2");
+    await page.reload();
+    await expect.poll(() => rows(page)).toEqual([["Breakdowns"], ["Records"], ["Count"]]);
   });
 });

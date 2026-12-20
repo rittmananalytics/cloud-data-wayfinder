@@ -1079,6 +1079,9 @@ class ComponentIn(BaseModel):
     title: str = ""
     dataset_id: str = ""
     span: int = Field(1, ge=1, le=3)
+    # On a page: True puts the component in the same row as the one before it. Components in
+    # a row share its width. None (pages saved before rows) lays components out by span.
+    beside: bool | None = None
     config: dict[str, Any] = {}
 
 

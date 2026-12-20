@@ -93,6 +93,12 @@ def test_projects_and_pages(client):
     assert client.post(f"/api/projects/{p['id']}/datasets", json={"dataset_id": "p.sales.customers"}).status_code == 200
     upd = client.patch(f"/api/pages/{page['id']}", json={"components": [comp], "columns": 2, "title": "Overview"}).json()
     assert upd["columns"] == 2 and upd["title"] == "Overview" and upd["components"][0]["span"] == 1
+    assert upd["components"][0]["beside"] is None  # no row flag: laid out by span
+    # Rows: the second component sits beside the first.
+    row = [{**comp, "beside": False}, {**comp, "id": "c2", "beside": True}]
+    saved = client.patch(f"/api/pages/{page['id']}", json={"components": row}).json()["components"]
+    assert [c["beside"] for c in saved] == [False, True]
+    assert [c["beside"] for c in client.get(f"/api/projects/{p['id']}").json()["pages"][0]["components"]] == [False, True]
     bad = {**comp, "type": "pie"}
     assert client.patch(f"/api/pages/{page['id']}", json={"components": [bad]}).status_code == 422
 

@@ -142,13 +142,19 @@ export interface DropTarget {
 }
 
 /**
- * Move a component (from the page or any container tab) to a drop target.
- * Returns null when the move is not allowed: a container into a container, or onto itself.
+ * Take a component out of the page or any container tab. On the page, the component after
+ * it starts the row if the taken one did, so the other rows keep their shape.
  */
-export function moveComponentTo(components: PageComponent[], id: string, target: DropTarget): PageComponent[] | null {
-  if (id === target.before || id === target.container) return null;
+export function takeComponent(components: PageComponent[], id: string): { without: PageComponent[]; moving: PageComponent } | null {
+  const i = components.findIndex((c) => c.id === id);
+  if (i >= 0) {
+    const without = components.filter((c) => c.id !== id);
+    const next = without[i];
+    if (next && next.beside && !components[i].beside) without[i] = { ...next, beside: false };
+    return { without, moving: components[i] };
+  }
   let moving: PageComponent | undefined;
-  const without = components.filter((c) => (c.id === id ? ((moving = c), false) : true)).map((c) => {
+  const without = components.map((c) => {
     if (c.type !== "container" || moving) return c;
     const cfg = containerConfig(c);
     let found = false;
@@ -158,9 +164,20 @@ export function moveComponentTo(components: PageComponent[], id: string, target:
     }));
     return found ? { ...c, config: { ...cfg, tabs } } : c;
   });
-  if (!moving) return null;
+  return moving ? { without, moving } : null;
+}
+
+/**
+ * Move a component (from the page or any container tab) into a container tab, before a component
+ * or at the end. Returns null when the move is not allowed: a container into a container, or onto itself.
+ */
+export function moveComponentTo(components: PageComponent[], id: string, target: DropTarget): PageComponent[] | null {
+  if (id === target.before || id === target.container) return null;
+  const taken = takeComponent(components, id);
+  if (!taken) return null;
+  const { without, moving } = taken;
   if (target.container && moving.type === "container") return null;
-  const m = moving;
+  const m = { ...moving, beside: null };
   const insert = (list: PageComponent[]) => {
     const i = target.before ? list.findIndex((c) => c.id === target.before) : -1;
     return i < 0 ? [...list, m] : [...list.slice(0, i), m, ...list.slice(i)];
