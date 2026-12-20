@@ -31,6 +31,7 @@ const paths: Record<string, string> = {
   back: "M19 12H5M11 6l-6 6 6 6",
   save: "M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-7h8v7",
   wrench: "M14.7 6.3a4 4 0 0 0 5 5L21 13l-8 8-3-3 6.7-6.7a4 4 0 0 1-5-5L13 5zM3 21l6-6",
+  sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z",
   chevron: "M6 9l6 6 6-6",
   undo: "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3",
   up: "M12 19V5M6 11l6-6 6 6",

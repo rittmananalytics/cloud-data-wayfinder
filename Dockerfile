@@ -14,7 +14,7 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 COPY backend/pyproject.toml backend/pyproject.toml
 COPY backend/wayfinder backend/wayfinder
-RUN pip install "./backend[postgres]"
+RUN pip install "./backend[postgres,llm]"
 COPY --from=web /web/dist /app/static
 RUN useradd --uid 10001 --no-create-home wayfinder
 USER wayfinder

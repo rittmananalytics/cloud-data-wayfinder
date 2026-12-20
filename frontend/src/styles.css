@@ -608,3 +608,20 @@ td.picked { background: var(--highlight-soft); }
 .share-people { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .share-people li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border, #E1E1E9); }
 .share-people li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* Language-model features: Ask, suggested steps, suggested descriptions */
+.ask-bar, .assist-panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; margin-bottom: 12px; }
+.assist-form { display: flex; align-items: center; gap: 8px; color: var(--primary); }
+.assist-form input { flex: 1; min-width: 0; }
+.assist-answer { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.assist-answer p { margin: 0; }
+.ask-result { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.assist-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.assist-steps li > div { display: inline-flex; flex-direction: column; gap: 2px; margin-right: 8px; vertical-align: middle; }
+.assist-steps li .btn { margin-right: 4px; vertical-align: middle; }
+.assist-answer > .btn { align-self: flex-start; }
+.desc-edit { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.desc-edit textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; resize: vertical; }
+.desc-edit ul { margin: 0; padding-left: 18px; }
+.row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 4px 0 8px; }
+.row-actions .link { display: inline-flex; align-items: center; gap: 4px; }

@@ -113,6 +113,11 @@ class Transformer:
         done = self._materialize(ds, table, cols, steps)
         return compile_script(table, cols, steps, refinements, materialized=done), done
 
+    def script_base(self, dataset_id: str) -> tuple[str, list[prof.Column], list[dict[str, Any]]]:
+        """Table, columns and attribute profiles that a new script starts from."""
+        _, _, table, cols = self._base(dataset_id)
+        return table, cols, self.store.get_profiles(dataset_id)
+
     # Script
 
     def get_script(self, dataset_id: str) -> dict[str, Any]:

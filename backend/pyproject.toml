@@ -15,11 +15,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27", "duckdb>=1.3", "sqlglot>=26", "psycopg[binary]>=3.2"]
+dev = ["pytest>=8", "anthropic>=2.0", "httpx>=0.27", "duckdb>=1.3", "sqlglot>=26", "psycopg[binary]>=3.2"]
 # Local mode (DuckDB instead of BigQuery), used by the end-to-end tests.
 local = ["duckdb>=1.3", "sqlglot>=26"]
 # Postgres metadata store (Cloud Run with Cloud SQL, or any shared server).
 postgres = ["psycopg[binary]>=3.2"]
+# Optional language-model features (Claude API or Claude on Vertex AI).
+llm = ["anthropic[vertex]>=2.0"]
 
 [build-system]
 requires = ["setuptools>=68"]

@@ -17,12 +17,18 @@
 #       [--region europe-west2] [--domain example.com] [--grant-domain example.com]
 #       [--grant-group wayfinder-users@example.com] [--service wayfinder]
 #       [--db-tier db-f1-micro] [--client-id ID --client-secret SECRET]
+#       [--llm anthropic|vertex|off]
+#
+# --llm turns on the optional language-model features (Ask, suggested steps, suggested
+# descriptions). anthropic uses the Claude API: the key is read from ANTHROPIC_API_KEY,
+# or asked for, and kept in Secret Manager. vertex uses Claude on Vertex AI in this project
+# (enable the Claude model in Vertex AI Model Garden first). off turns them off.
 #
 # Re-running is safe: existing resources are kept, and Wayfinder is rebuilt and redeployed.
 set -euo pipefail
 
 PROJECT=""; REGION="europe-west2"; ADMIN=""; DOMAIN=""; GRANT_DOMAIN=""; GRANT_GROUP=""
-SERVICE="wayfinder"; DB_TIER="db-f1-micro"; CLIENT_ID=""; CLIENT_SECRET=""
+SERVICE="wayfinder"; DB_TIER="db-f1-micro"; CLIENT_ID=""; CLIENT_SECRET=""; LLM=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) PROJECT="$2"; shift 2 ;;
@@ -35,10 +41,12 @@ while [ $# -gt 0 ]; do
     --db-tier) DB_TIER="$2"; shift 2 ;;
     --client-id) CLIENT_ID="$2"; shift 2 ;;
     --client-secret) CLIENT_SECRET="$2"; shift 2 ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    --llm) LLM="$2"; shift 2 ;;
+    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     *) echo "Unknown option $1 (see --help)"; exit 1 ;;
   esac
 done
+case "$LLM" in ""|anthropic|vertex|off) ;; *) echo "--llm must be anthropic, vertex or off"; exit 1 ;; esac
 [ -n "$PROJECT" ] || { echo "--project is required (see --help)"; exit 1; }
 [ -n "$ADMIN" ] || { echo "--admin-email is required: the Google account that administers Wayfinder"; exit 1; }
 command -v gcloud >/dev/null || { echo "Install the Google Cloud CLI first: https://cloud.google.com/sdk/docs/install"; exit 1; }
@@ -146,15 +154,37 @@ secret wayfinder-google-client-secret "$CLIENT_SECRET"
 secret wayfinder-secret-key "$SECRET_KEY"
 secret wayfinder-database-url "$DB_URL"
 
+SECRETS="WAYFINDER_GOOGLE_CLIENT_ID=wayfinder-google-client-id:latest,WAYFINDER_GOOGLE_CLIENT_SECRET=wayfinder-google-client-secret:latest,WAYFINDER_SECRET_KEY=wayfinder-secret-key:latest,WAYFINDER_DATABASE_URL=wayfinder-database-url:latest"
+if [ "$LLM" = "anthropic" ]; then
+  step "Language model: Claude API"
+  KEY="${ANTHROPIC_API_KEY:-$(read_secret wayfinder-anthropic-api-key)}"
+  [ -n "$KEY" ] || { read -r -s -p "Claude API key: " KEY; echo; }
+  [ -n "$KEY" ] || { echo "A Claude API key is required for --llm anthropic"; exit 1; }
+  secret wayfinder-anthropic-api-key "$KEY"
+elif [ "$LLM" = "vertex" ]; then
+  step "Language model: Claude on Vertex AI"
+  gcloud services enable aiplatform.googleapis.com "${G[@]}"
+  bind "serviceAccount:$APP_SA" roles/aiplatform.user
+fi
+# Keep the key mounted on later runs that do not pass --llm.
+if [ "$LLM" != "off" ] && exists gcloud secrets describe wayfinder-anthropic-api-key "${G[@]}"; then
+  SECRETS="$SECRETS,ANTHROPIC_API_KEY=wayfinder-anthropic-api-key:latest"
+  [ -n "$LLM" ] || LLM="anthropic"
+fi
+
 step "Building and deploying $SERVICE (Cloud Build, about 5 minutes)"
 ENV_VARS="WAYFINDER_AUTH=google,WAYFINDER_GCP_PROJECT=$PROJECT,WAYFINDER_PUBLIC_URL=$URL"
 ENV_VARS="$ENV_VARS,WAYFINDER_ADMIN_EMAILS=$ADMIN,WAYFINDER_DATAFORM_REGION=$REGION"
 ENV_VARS="$ENV_VARS,WAYFINDER_DATAFORM_SERVICE_ACCOUNT=$DATAFORM_SA"
 [ -z "$DOMAIN" ] || ENV_VARS="$ENV_VARS,WAYFINDER_ALLOWED_DOMAINS=$DOMAIN"
+case "$LLM" in
+  anthropic|vertex) ENV_VARS="$ENV_VARS,WAYFINDER_LLM_PROVIDER=$LLM" ;;
+  off) ENV_VARS="$ENV_VARS,WAYFINDER_LLM_PROVIDER=" ;;
+esac
 gcloud run deploy "$SERVICE" --source "$ROOT" --region "$REGION" \
   --service-account "$APP_SA" --add-cloudsql-instances "$CONNECTION" \
   --set-env-vars "$ENV_VARS" \
-  --set-secrets "WAYFINDER_GOOGLE_CLIENT_ID=wayfinder-google-client-id:latest,WAYFINDER_GOOGLE_CLIENT_SECRET=wayfinder-google-client-secret:latest,WAYFINDER_SECRET_KEY=wayfinder-secret-key:latest,WAYFINDER_DATABASE_URL=wayfinder-database-url:latest" \
+  --set-secrets "$SECRETS" \
   --memory 1Gi --cpu 1 --no-cpu-throttling --min-instances 0 --max-instances 3 \
   --timeout 3600 --allow-unauthenticated "${G[@]}"
 

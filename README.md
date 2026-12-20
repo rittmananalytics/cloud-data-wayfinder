@@ -75,6 +75,18 @@ In Explore, **Add to Discover page** on the scratchpad saves the current chart t
 - **Export** writes the refined records of a data set's sample to a CSV download (up to 200,000 rows), a new BigQuery table, or Cloud Storage files (CSV or Parquet).
 - **Share** (with Google sign-in on) gives other users view or edit access to a project. It appears under **Shared with me** in their Catalog. Queries run with the recipient's own Google access, so Wayfinder gives them read access to the project's sample tables only for data sets whose source they can already read, and warns about the rest. Editors can change pages, bookmarks, snapshots and galleries; only the owner can rename, delete, share or change the project's data sets.
 
+## Language-model features (optional)
+
+Wayfinder works fully without a language model. An administrator can turn these on:
+
+- **Ask** in the Catalog: type a question in plain words. The model picks a data set and refinements, and **Explore** opens with them applied.
+- **Describe a change** in Transform: the model proposes steps. Each step is compiled before it is shown; preview it, then add it.
+- **Suggest description** in a data set's quick look: a description, tags and notes on unclear attributes, to edit before saving.
+
+The model sees metadata only: data set names, descriptions and tags, attribute names and types, and the most common values of each attribute. It never sees whole records. Answers that name unknown data sets or attributes, or steps that do not compile, are dropped.
+
+Set `WAYFINDER_LLM_PROVIDER` (or **Language model** on the Administration page) to `anthropic` for the Claude API, with `ANTHROPIC_API_KEY` set, or `vertex` for Claude on Vertex AI in the query project. The default model is `claude-opus-5-5`. Install the extra with `pip install -e "backend[llm]"`.
+
 Not yet built: links between data sets in a project, pie, box plot and timeline components, container components, and drag and drop on pages.
 
 ## Requirements
@@ -154,6 +166,10 @@ Administrators can change the Google Cloud settings on the Administration page. 
 | `WAYFINDER_DATAFORM_REGION` | `europe-west2` | Region of the Dataform repository |
 | `WAYFINDER_DATAFORM_REPOSITORY` | `wayfinder` | Dataform repository id |
 | `WAYFINDER_OUTPUT_DATASET_PREFIX` | `wayfinder_out` | Prefix for datasets that hold Create data set output |
+| `WAYFINDER_LLM_PROVIDER` | off | `anthropic` (Claude API) or `vertex` (Claude on Vertex AI) turns on the language-model features |
+| `WAYFINDER_LLM_MODEL` | `claude-opus-5-5` | Model id |
+| `WAYFINDER_LLM_VERTEX_REGION` | `global` | Vertex AI region for Claude |
+| `ANTHROPIC_API_KEY` | none | Claude API key, for `anthropic` |
 
 ## Tests
 

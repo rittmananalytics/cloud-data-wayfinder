@@ -1,6 +1,8 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, Dataset, formatCount, Project, SearchResult } from "../api";
+import { useSession } from "../auth/session";
+import AskBar from "../catalog/AskBar";
 import AddDataDialog from "../components/AddDataDialog";
 import Icon from "../components/Icon";
 import PreviewModal from "../components/PreviewModal";
@@ -53,6 +55,7 @@ export default function CatalogPage() {
   const tab = params.get("tab") === "projects" ? "projects" : "datasets";
   const [columns, setColumns] = useState(4);
   const gridRef = useRef<HTMLDivElement>(null);
+  const { llm } = useSession();
 
   const load = useCallback(() => {
     api.search(filters).then(setResult).catch((e) => setError(String(e.message ?? e)));
@@ -133,6 +136,7 @@ export default function CatalogPage() {
 
         {tab === "projects" && <ProjectList projects={projects} onChanged={loadProjects} onNew={() => setNewProject(true)} />}
         {tab === "datasets" && <>
+        {llm && <AskBar initial={filters.q && filters.q.trim().includes(" ") ? filters.q : undefined} />}
 
         {chips.length > 0 && (
           <div className="chip-bar">

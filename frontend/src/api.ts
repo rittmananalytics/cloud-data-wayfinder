@@ -295,6 +295,35 @@ export interface Me {
   auth: "none" | "google";
   warehouse: string;
   user: User | null;
+  /** Language-model features (Ask, suggested steps and descriptions) are on. */
+  llm?: boolean;
+}
+
+export interface AskAnswer {
+  dataset: { id: string; name: string } | null;
+  refinements: Refinement[];
+  labels: string[];
+  attributes: string[];
+  explanation: string;
+}
+
+export interface AssistedSteps {
+  steps: (TransformStep & { label: string; reason?: string })[];
+  explanation: string;
+  problems: string[];
+}
+
+export interface SuggestedDescription {
+  description: string;
+  tags: string[];
+  attribute_notes: { attribute: string; note: string }[];
+}
+
+export interface LLMStatus {
+  provider: string;
+  model: string;
+  enabled: boolean;
+  problem: string;
 }
 
 export interface AdminSetting {
@@ -307,6 +336,7 @@ export interface AdminSetting {
 
 export interface AdminSettings {
   settings: AdminSetting[];
+  llm: LLMStatus;
   info: { auth: string; warehouse: string; database: string; public_url: string; admin_emails: string[] };
 }
 
@@ -441,6 +471,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ steps, attribute }),
     }),
+  ask: (question: string) =>
+    call<AskAnswer>(`/ask`, { method: "POST", body: JSON.stringify({ question }) }),
+  assistSteps: (id: string, steps: TransformStep[], request: string) =>
+    call<AssistedSteps>(`/datasets/${enc(id)}/transform/assist`, {
+      method: "POST",
+      body: JSON.stringify({ steps, request }),
+    }),
+  suggestDescription: (id: string) =>
+    call<SuggestedDescription>(`/datasets/${enc(id)}/describe`, { method: "POST" }),
+  setDescription: (id: string, description: string) =>
+    call<Dataset>(`/datasets/${enc(id)}`, { method: "PATCH", body: JSON.stringify({ description }) }),
   scriptSuggestions: (id: string, steps: TransformStep[]) =>
     call<TransformSuggestion[]>(`/datasets/${enc(id)}/transform/suggestions`, {
       method: "POST",

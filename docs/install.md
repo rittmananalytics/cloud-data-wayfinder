@@ -25,6 +25,7 @@ deploy/install.sh --project my-project --admin-email you@example.com \
 | `--service` | Cloud Run service name. Default `wayfinder` |
 | `--db-tier` | Cloud SQL machine type. Default `db-f1-micro` |
 | `--client-id`, `--client-secret` | OAuth client. If left out, the script asks for them |
+| `--llm` | `anthropic`, `vertex` or `off`. Turns the optional language-model features on or off. `anthropic` reads the key from `ANTHROPIC_API_KEY` or asks for it, and keeps it in Secret Manager. `vertex` gives the app's service account Vertex AI User; enable the Claude model in Vertex AI Model Garden first |
 
 ## One manual step: the sign-in client
 

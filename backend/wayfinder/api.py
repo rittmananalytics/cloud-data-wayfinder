@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 
 from . import __version__
 from . import profiling as prof
+from . import assist, llm
 from .catalog import Catalog, CatalogError
 from .config import ADMIN_SETTINGS, Settings, apply_overrides, get_settings
 from .db import Database, is_postgres
@@ -307,7 +308,8 @@ def me(request: Request) -> dict[str, Any]:
     except HTTPException:
         user = None
     return {"auth": settings.auth, "warehouse": settings.warehouse,
-            "user": user.public() if user else None}
+            "user": user.public() if user else None,
+            "llm": bool(user) and llm.status(effective_settings())["enabled"]}
 
 
 @app.get("/api/auth/login")
@@ -406,6 +408,7 @@ def admin_settings(_admin: User = Depends(admin_user)) -> dict[str, Any]:
         "settings": [{"key": k, "label": label, "value": show(effective, k),
                       "default": show(env, k), "saved": k in saved}
                      for k, label in ADMIN_SETTINGS.items()],
+        "llm": llm.status(effective),
         "info": {"auth": env.auth, "warehouse": env.warehouse,
                  "database": "Postgres" if is_postgres(env.meta_db) else "SQLite",
                  "public_url": env.public_url,
@@ -426,7 +429,7 @@ def save_admin_settings(body: SettingsIn, admin: User = Depends(admin_user)) -> 
         except ValueError as exc:
             raise HTTPException(400, "Rows sampled must be a whole number above 0") from exc
     get_system().save_settings({k: (v if v != "" or k in ("source_projects", "allowed_domains",
-                                                          "biglake_connection") else None)
+                                                          "biglake_connection", "llm_provider") else None)
                                 for k, v in values.items()}, admin.email)
     reset_workspaces()
     return admin_settings(admin)
@@ -558,6 +561,57 @@ def set_tags(dataset_id: str, body: Tags, catalog: Catalog = Depends(get_catalog
         raise HTTPException(404, "Dataset not found")
     catalog.store.set_tags(dataset_id, body.tags)
     return catalog.store.get_tags(dataset_id)
+
+
+class DatasetPatch(BaseModel):
+    description: str | None = Field(None, max_length=2000)
+
+
+@app.patch("/api/datasets/{dataset_id}")
+def patch_dataset(dataset_id: str, body: DatasetPatch,
+                  catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    if not catalog.store.get_dataset(dataset_id):
+        raise HTTPException(404, "Dataset not found")
+    if body.description is not None:
+        catalog.store.update_dataset(dataset_id, description=body.description.strip())
+    return catalog.store.get_dataset(dataset_id) or {}
+
+
+# Language-model features (optional)
+
+def _llm_client() -> llm.Client:
+    try:
+        return llm.get_client(effective_settings())
+    except llm.LLMError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+def _llm_call(fn: Any) -> Any:
+    try:
+        return fn()
+    except llm.LLMError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+class AskIn(BaseModel):
+    question: str = Field(max_length=1000)
+
+
+@app.post("/api/ask")
+def ask(body: AskIn, catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    client = _llm_client()
+    return _llm_call(lambda: assist.ask(client, catalog.store, body.question,
+                                       catalog.store.list_datasets()))
+
+
+@app.post("/api/datasets/{dataset_id}/describe")
+def suggest_description(dataset_id: str, catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    ds = catalog.store.get_dataset(dataset_id)
+    if not ds:
+        raise HTTPException(404, "Dataset not found")
+    client = _llm_client()
+    ds = {**ds, "tags": catalog.store.get_tags(dataset_id)}
+    return _llm_call(lambda: assist.describe(client, catalog.store, ds))
 
 
 @app.delete("/api/datasets/{dataset_id}")
@@ -772,6 +826,22 @@ def script_values(dataset_id: str, body: ValuesIn,
 def script_suggestions(dataset_id: str, body: ScriptIn,
                        t: Transformer = Depends(get_transformer)) -> list[dict[str, Any]]:
     return _transform_call(lambda: t.suggestions(dataset_id, _steps(body)))
+
+
+class AssistStepsIn(ScriptIn):
+    request: str = Field(max_length=2000)
+
+
+@app.post("/api/datasets/{dataset_id}/transform/assist")
+def script_assist(dataset_id: str, body: AssistStepsIn,
+                  t: Transformer = Depends(get_transformer)) -> dict[str, Any]:
+    client = _llm_client()
+
+    def run() -> dict[str, Any]:
+        table, cols, profiles = t.script_base(dataset_id)
+        return assist.transform_steps(client, profiles, table, cols, _steps(body), body.request)
+
+    return _llm_call(lambda: _transform_call(run))
 
 
 @app.post("/api/datasets/{dataset_id}/transform/fields")

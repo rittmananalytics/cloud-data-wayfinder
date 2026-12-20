@@ -98,6 +98,18 @@ Google sign-in, roles, allowed domains and per-user isolation are tested in the 
 | SHR-04 | Refined records download as CSV with the right row count | `08-share.spec.ts` |
 | SHR-05 | Refined records export to a new BigQuery table, and an existing table is refused | `08-share.spec.ts` |
 
+## Language-model features
+
+The suite never calls a model. These tests stand in for the model's answers; `backend/tests/test_assist.py`
+checks that answers naming unknown data sets, attributes or invalid steps are dropped.
+
+| ID | Criterion | Test file |
+|---|---|---|
+| LLM-01 | Ask and suggested steps are hidden when no model is set | `09-assist.spec.ts` |
+| LLM-02 | Ask opens Explore with the suggested refinements applied | `09-assist.spec.ts` |
+| LLM-03 | A suggested transform step can be added to the script | `09-assist.spec.ts` |
+| LLM-04 | A suggested description can be edited and saved | `09-assist.spec.ts` |
+
 ## Permissions (BigQuery mode only)
 
 | ID | Criterion | Test file |

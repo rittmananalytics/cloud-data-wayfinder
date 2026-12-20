@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, DatasetDetail, formatCount } from "../api";
+import { api, DatasetDetail, formatCount, SuggestedDescription } from "../api";
+import { useSession } from "../auth/session";
 import Icon from "./Icon";
 import NewProjectDialog from "../discover/NewProjectDialog";
 
@@ -26,11 +27,18 @@ export default function QuickLook({
   const [tagText, setTagText] = useState("");
   const [error, setError] = useState("");
   const [newProject, setNewProject] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [descText, setDescText] = useState("");
+  const [suggested, setSuggested] = useState<SuggestedDescription | null>(null);
+  const [suggesting, setSuggesting] = useState(false);
   const navigate = useNavigate();
+  const { llm } = useSession();
 
   useEffect(() => {
     setDs(null);
     setError("");
+    setEditing(false);
+    setSuggested(null);
     api.detail(id).then(setDs).catch((e) => setError(String(e.message ?? e)));
   }, [id]);
 
@@ -47,6 +55,48 @@ export default function QuickLook({
     if (!ds) return;
     const tags = await api.setTags(ds.id, ds.tags.filter((t) => t !== tag));
     setDs({ ...ds, tags });
+    onChanged();
+  }
+
+  function startEdit() {
+    setDescText(ds?.description ?? "");
+    setEditing(true);
+  }
+
+  async function saveDescription() {
+    if (!ds) return;
+    try {
+      await api.setDescription(ds.id, descText);
+      setDs({ ...ds, description: descText.trim() });
+      setEditing(false);
+      setSuggested(null);
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function suggest() {
+    if (!ds) return;
+    setSuggesting(true);
+    setError("");
+    try {
+      const s = await api.suggestDescription(ds.id);
+      setSuggested(s);
+      setDescText(s.description);
+      setEditing(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSuggesting(false);
+    }
+  }
+
+  async function addSuggestedTags() {
+    if (!ds || !suggested) return;
+    const tags = await api.setTags(ds.id, [...new Set([...ds.tags, ...suggested.tags])]);
+    setDs({ ...ds, tags });
+    setSuggested({ ...suggested, tags: [] });
     onChanged();
   }
 
@@ -98,7 +148,38 @@ export default function QuickLook({
                   ))}
                   <input value={tagText} onChange={(e) => setTagText(e.target.value)} placeholder="Add tag" aria-label="Add tag" />
                 </form>
-                {ds.description && <p>{ds.description}</p>}
+                {!editing && ds.description && <p>{ds.description}</p>}
+                {editing ? (
+                  <div className="desc-edit">
+                    <textarea value={descText} onChange={(e) => setDescText(e.target.value)} rows={3}
+                      maxLength={2000} aria-label="Description" />
+                    {suggested && suggested.tags.length > 0 && (
+                      <p className="small">Suggested tags: {suggested.tags.join(", ")}{" "}
+                        <button className="link" type="button" onClick={addSuggestedTags}>Add tags</button></p>
+                    )}
+                    {suggested && suggested.attribute_notes.length > 0 && (
+                      <ul className="small muted">
+                        {suggested.attribute_notes.map((n) => <li key={n.attribute}><strong>{n.attribute}</strong>: {n.note}</li>)}
+                      </ul>
+                    )}
+                    {suggested && <p className="muted small">Suggested by a language model from the attributes and common values. Edit before you save.</p>}
+                    <div className="row-actions">
+                      <button className="btn small primary" type="button" onClick={saveDescription}>Save description</button>
+                      <button className="btn small" type="button" onClick={() => { setEditing(false); setSuggested(null); }}>Cancel</button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="row-actions">
+                    <button className="link" type="button" onClick={startEdit}>
+                      {ds.description ? "Edit description" : "Add description"}
+                    </button>
+                    {llm && ds.status === "ready" && (
+                      <button className="link" type="button" onClick={suggest} disabled={suggesting}>
+                        <Icon name="sparkle" size={12} /> {suggesting ? "Suggesting…" : "Suggest description"}
+                      </button>
+                    )}
+                  </div>
+                )}
                 <dl>
                   <dt>Source</dt>
                   <dd>{ds.source_uri || ds.id}</dd>

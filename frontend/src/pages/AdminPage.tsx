@@ -66,6 +66,10 @@ export default function AdminPage() {
           <dt>Sign-in</dt><dd>{data.info.auth === "google" ? "Google accounts" : "None (single local user)"}</dd>
           <dt>Warehouse</dt><dd>{data.info.warehouse === "local" ? "Local (DuckDB)" : "BigQuery"}</dd>
           <dt>Metadata database</dt><dd>{data.info.database}</dd>
+          <dt>Language model</dt>
+          <dd>{data.llm.provider
+            ? `${data.llm.provider === "vertex" ? "Claude on Vertex AI" : data.llm.provider === "anthropic" ? "Claude API" : data.llm.provider}, ${data.llm.model}${data.llm.enabled ? "" : ` (not working: ${data.llm.problem})`}`
+            : "Off"}</dd>
           {data.info.public_url && (<><dt>Address</dt><dd>{data.info.public_url}</dd></>)}
           {data.info.admin_emails.length > 0 && (
             <><dt>Fixed administrators</dt><dd>{data.info.admin_emails.join(", ")}</dd></>

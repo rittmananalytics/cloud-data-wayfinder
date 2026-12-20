@@ -87,6 +87,11 @@ class Settings:
         default_factory=lambda: [d.lower() for d in _list(os.getenv("WAYFINDER_ALLOWED_DOMAINS"))])
     # Built front end to serve from the backend (the Cloud Run container sets this).
     static_dir: str = field(default_factory=lambda: os.getenv("WAYFINDER_STATIC_DIR", ""))
+    # Optional language-model features: "" (off, the default), "anthropic" (Claude API,
+    # needs ANTHROPIC_API_KEY) or "vertex" (Claude on Vertex AI in gcp_project).
+    llm_provider: str = field(default_factory=lambda: os.getenv("WAYFINDER_LLM_PROVIDER", "").strip().lower())
+    llm_model: str = field(default_factory=lambda: os.getenv("WAYFINDER_LLM_MODEL", "claude-opus-5-5"))
+    llm_vertex_region: str = field(default_factory=lambda: os.getenv("WAYFINDER_LLM_VERTEX_REGION", "global"))
     # Added to working and output dataset names so each user has their own, e.g. "_u3".
     user_suffix: str = ""
 
@@ -123,6 +128,8 @@ ADMIN_SETTINGS: dict[str, str] = {
     "dataform_region": "Dataform region",
     "dataform_repository": "Dataform repository",
     "dataform_service_account": "Service account Dataform runs as",
+    "llm_provider": "Language model for Ask and suggested steps: empty (off), anthropic or vertex",
+    "llm_model": "Language model id",
     "allowed_domains": "Email domains allowed to sign in (comma-separated). Empty allows any Google account",
 }
 LIST_SETTINGS = {"source_projects", "allowed_domains"}
@@ -144,6 +151,8 @@ def apply_overrides(settings: Settings, values: dict[str, str]) -> Settings:
                 changes[key] = max(1, int(value))
             except ValueError:
                 continue
+        elif key == "llm_provider":
+            changes[key] = value.strip().lower()
         else:
             changes[key] = value.strip()
     return dataclasses.replace(settings, **changes)

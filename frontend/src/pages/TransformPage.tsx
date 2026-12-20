@@ -6,6 +6,8 @@ import {
 } from "../api";
 import Icon from "../components/Icon";
 import { formatNumber, formatValue, KIND_LABELS, percent, refinementLabel } from "../explore/format";
+import { useSession } from "../auth/session";
+import AssistPanel from "../transform/AssistPanel";
 import ColumnMenu from "../transform/ColumnMenu";
 import ShapeEditor, { SHAPE_KINDS, ShapeKind } from "../transform/ShapeEditor";
 import StepEditor, { EditorKind } from "../transform/StepEditor";
@@ -100,6 +102,7 @@ export default function TransformPage() {
   const [suggestions, setSuggestions] = useState<TransformSuggestion[]>([]);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [showSuggestions, setShowSuggestions] = useState(true);
+  const { llm } = useSession();
   const lastAdded = useRef<number | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -418,6 +421,15 @@ export default function TransformPage() {
 
           {error && <div className="page-message error inline-error">{error}</div>}
           {notice && <div className="notice">{notice}</div>}
+
+          {llm && !editor && (
+            <AssistPanel datasetId={id} steps={steps} busy={busy}
+              onPreview={(s) => setPending(s)}
+              onAdd={async (list) => {
+                setNotice("");
+                return apply([...steps, ...list], { added: true });
+              }} />
+          )}
 
           {suggestions.filter((x) => !dismissed.has(x.id)).length > 0 && (
             <div className="suggestions">
