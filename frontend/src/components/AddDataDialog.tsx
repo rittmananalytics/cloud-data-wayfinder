@@ -6,6 +6,8 @@ type Mode = "dataset" | "table" | "files";
 
 export default function AddDataDialog({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
   const [mode, setMode] = useState<Mode>("dataset");
+  const [projects, setProjects] = useState<string[]>([]);
+  const [project, setProject] = useState("");
   const [sources, setSources] = useState<{ id: string; location: string }[] | null>(null);
   const [dataset, setDataset] = useState("");
   const [table, setTable] = useState("");
@@ -14,11 +16,23 @@ export default function AddDataDialog({ onClose, onAdded }: { onClose: () => voi
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.sources().then(setSources).catch((e) => {
+    api.sourceProjects().then((r) => {
+      setProjects(r.projects);
+      setProject(r.default);
+      if (!r.default) setSources([]);
+    }).catch((e) => setError(String(e.message ?? e)));
+  }, []);
+
+  useEffect(() => {
+    if (!project) return;
+    setSources(null);
+    setDataset("");
+    setError("");
+    api.sources(project).then(setSources).catch((e) => {
       setSources([]);
       setError(String(e.message ?? e));
     });
-  }, []);
+  }, [project]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -52,6 +66,14 @@ export default function AddDataDialog({ onClose, onAdded }: { onClose: () => voi
           ))}
         </div>
 
+        {mode === "dataset" && projects.length > 1 && (
+          <label>
+            Project
+            <select value={project} onChange={(e) => setProject(e.target.value)}>
+              {projects.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </label>
+        )}
         {mode === "dataset" && (
           <label>
             Register every table and view in a dataset

@@ -312,7 +312,9 @@ export const api = {
     call<string[]>(`/datasets/${enc(id)}/tags`, { method: "PUT", body: JSON.stringify({ tags }) }),
   remove: (id: string) => call(`/datasets/${enc(id)}`, { method: "DELETE" }),
   reprofile: (id: string) => call(`/datasets/${enc(id)}/profile`, { method: "POST" }),
-  sources: () => call<{ id: string; location: string }[]>(`/sources`),
+  sources: (project?: string) =>
+    call<{ id: string; location: string }[]>(project ? `/sources?project=${enc(project)}` : `/sources`),
+  sourceProjects: () => call<{ projects: string[]; default: string }>(`/sources/projects`),
   scan: (dataset: string) =>
     call<{ registered: string[] }>(`/sources/scan`, { method: "POST", body: JSON.stringify({ dataset }) }),
   registerTable: (table_id: string) =>

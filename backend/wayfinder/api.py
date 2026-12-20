@@ -394,8 +394,16 @@ def admin_update_user(user_id: int, body: UserPatch,
 
 
 @app.get("/api/sources")
-def sources(catalog: Catalog = Depends(get_catalog)) -> list[dict[str, str]]:
-    return catalog.list_sources()
+def sources(project: str | None = None,
+            catalog: Catalog = Depends(get_catalog)) -> list[dict[str, str]]:
+    return catalog.list_sources(project)
+
+
+@app.get("/api/sources/projects")
+def source_projects(catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    projects = catalog.source_projects()
+    default = catalog.settings.gcp_project if catalog.settings.gcp_project in projects else ""
+    return {"projects": projects, "default": default or (projects[0] if projects else "")}
 
 
 @app.post("/api/sources/scan")

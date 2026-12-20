@@ -6,6 +6,7 @@ import csv
 import io
 import logging
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -41,6 +42,7 @@ def _display_name(table_id: str) -> str:
 
 
 log = logging.getLogger("wayfinder.catalog")
+SOURCE_CACHE_SECONDS = 300
 
 
 class CatalogError(Exception):
@@ -78,31 +80,53 @@ class Catalog:
         self.settings = settings
         self.store = store
         self.wh = warehouse
+        self._cache: dict[str, tuple[float, Any]] = {}
 
     # Sources
 
-    def list_sources(self) -> list[dict[str, str]]:
-        out = []
-        projects = self.settings.projects
+    def source_projects(self) -> list[str]:
+        """Projects shown in the dataset picker."""
+        projects = list(self.settings.projects)
         if self.settings.multi_user and not self.settings.source_projects:
             # Every project this user can see in BigQuery.
-            projects = getattr(self.wh, "list_projects", lambda: projects)()
+            projects = self._cached("projects", lambda: getattr(
+                self.wh, "list_projects", lambda: projects)())
+        return projects
 
-        def datasets(project: str) -> list[dict[str, str]]:
+    def _cached(self, key: str, fn: Any) -> Any:
+        """Keep picker lists for a few minutes: listing projects is slow."""
+        now = time.monotonic()
+        hit = self._cache.get(key)
+        if hit and now - hit[0] < SOURCE_CACHE_SECONDS:
+            return hit[1]
+        value = fn()
+        self._cache[key] = (now, value)
+        return value
+
+    def _project_datasets(self, project: str) -> list[dict[str, str]]:
+        found = self._cached(f"datasets:{project}", lambda: self.wh.list_datasets(project))
+        return [d for d in found
+                if not d["id"].split(".")[-1].startswith(self.settings.work_dataset_prefix)]
+
+    def list_sources(self, project: str | None = None) -> list[dict[str, str]]:
+        """Datasets in one project, or in every source project."""
+        if project:
+            return sorted(self._project_datasets(project), key=lambda d: d["id"])
+        projects = self.source_projects()
+        out: list[dict[str, str]] = []
+
+        def datasets(p: str) -> list[dict[str, str]]:
             try:
-                return self.wh.list_datasets(project)
+                return self._project_datasets(p)
             except Exception as exc:  # noqa: BLE001 - one unreadable project should not hide the rest
                 if len(projects) == 1:
                     raise
-                log.info("Skipping project %s in Sources: %s", project, exc)
+                log.info("Skipping project %s in Sources: %s", p, exc)
                 return []
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             for found in pool.map(datasets, projects):
-                for d in found:
-                    if d["id"].split(".")[-1].startswith(self.settings.work_dataset_prefix):
-                        continue
-                    out.append(d)
+                out.extend(found)
         return sorted(out, key=lambda d: d["id"])
 
     def scan_dataset(self, bq_dataset: str, profile: bool = True) -> list[str]:

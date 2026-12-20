@@ -125,3 +125,8 @@ def test_google_errors_become_400(client):
     r = client.post("/api/datasets/files", json={"uri": "gs://b/x.csv", "format": "csv",
                                                  "name": "x", "location": "EU"})
     assert r.status_code == 400 and "Permission denied" in r.json()["detail"]
+
+
+def test_source_projects_and_datasets_by_project(client):
+    assert client.get("/api/sources/projects").json() == {"projects": ["p"], "default": "p"}
+    assert client.get("/api/sources", params={"project": "p"}).json() == [{"id": "p.sales", "location": "EU"}]
