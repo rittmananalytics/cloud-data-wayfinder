@@ -892,6 +892,22 @@ def analyze_anomalies(dataset_id: str, body: SeriesQuery,
         _refinements(body), body.recent, body.threshold))
 
 
+class OutliersQuery(ExploreQuery):
+    group_attribute: str
+    fn: str = "count"
+    attribute: str = ""
+    threshold: float = Field(3.5, ge=1.0, le=10.0)
+    min_records: int = Field(1, ge=1, le=1_000_000)
+
+
+@app.post("/api/datasets/{dataset_id}/analyze/outliers")
+def analyze_outliers(dataset_id: str, body: OutliersQuery,
+                     explorer: Explorer = Depends(get_explorer)) -> dict[str, Any]:
+    return _explore_call(lambda: Analyst(explorer).outliers(
+        dataset_id, body.group_attribute, body.fn, body.attribute, _refinements(body),
+        body.threshold, body.min_records))
+
+
 @app.post("/api/datasets/{dataset_id}/analyze/drivers")
 def analyze_drivers(dataset_id: str, body: DriversQuery,
                     explorer: Explorer = Depends(get_explorer)) -> dict[str, Any]:

@@ -274,15 +274,14 @@ export default function ExplorePage() {
       />
 
       {analyze && (
-        <AnalyzePanel datasetId={id} attributes={base.attributes} refinements={refinements} onClose={() => setAnalyze(false)} />
+        <AnalyzePanel datasetId={id} attributes={base.attributes} refinements={refinements} bigquery={bigquery}
+          onClose={() => setAnalyze(false)} />
       )}
 
       <div className="explore-toolbar">
-        {bigquery && (
-          <button className={`toggle${analyze ? " on" : ""}`} onClick={() => setAnalyze(!analyze)}>
-            <Icon name="chart" size={14} /> Analyze
-          </button>
-        )}
+        <button className={`toggle${analyze ? " on" : ""}`} onClick={() => setAnalyze(!analyze)}>
+          <Icon name="chart" size={14} /> Analyze
+        </button>
         <button className={`toggle${favOnly ? " on" : ""}`} onClick={() => setFavOnly(!favOnly)}>
           <Icon name="star" size={14} /> Favourites
         </button>

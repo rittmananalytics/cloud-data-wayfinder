@@ -371,6 +371,12 @@ export interface Driver {
   apriori_support: number | null;
 }
 
+export interface OutlierGroup { group: string; value: number; records: number; score: number | null; outlier: boolean }
+export interface OutliersResult {
+  groups: OutlierGroup[]; median: number; low: number; high: number; threshold: number;
+  total: number; outliers: number; sql: string;
+}
+export interface OutliersSpec { group_attribute: string; fn: string; attribute: string; threshold: number; min_records: number }
 export interface DriversResult { overall: Driver | null; drivers: Driver[]; sql: string }
 
 export interface SeriesSpec {
@@ -623,6 +629,8 @@ export const api = {
     call<ForecastResult>(`/datasets/${enc(id)}/analyze/forecast`, { method: "POST", body: JSON.stringify({ ...spec, refinements }) }),
   anomalies: (id: string, spec: SeriesSpec, refinements: Refinement[]) =>
     call<AnomalyResult>(`/datasets/${enc(id)}/analyze/anomalies`, { method: "POST", body: JSON.stringify({ ...spec, refinements }) }),
+  outliers: (id: string, spec: OutliersSpec, refinements: Refinement[]) =>
+    call<OutliersResult>(`/datasets/${enc(id)}/analyze/outliers`, { method: "POST", body: JSON.stringify({ ...spec, refinements }) }),
   drivers: (id: string, spec: DriversSpec, refinements: Refinement[]) =>
     call<DriversResult>(`/datasets/${enc(id)}/analyze/drivers`, { method: "POST", body: JSON.stringify({ ...spec, refinements }) }),
   ask: (question: string) =>

@@ -100,3 +100,13 @@ def test_drivers_by_period():
     assert "`ride_date` >= DATE '2025-07-01' AS _interest" in wh.sql[-1]
     with pytest.raises(ExploreError, match="YYYY-MM-DD"):
         a.drivers("p.d.t", "sum", "price", ["city"], [], compare="period", date_attr="ride_date", split="July")
+
+
+def test_robust_scores():
+    from wayfinder.analytics import robust_scores
+    med, scale, z = robust_scores([10, 11, 9, 10, 100])
+    assert med == 10 and z[-1] > 50 and abs(z[0]) < 1e-9
+    # More than half equal: the mean absolute deviation is used.
+    med, scale, z = robust_scores([5, 5, 5, 5, 25])
+    assert med == 5 and scale > 0 and z[-1] > 3
+    assert robust_scores([3, 3, 3])[2] == [None, None, None]

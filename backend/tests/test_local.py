@@ -229,3 +229,17 @@ def test_local_paging_and_bucket_browser(tmp_path):
     assert folders == ["dir/"] and [f["name"] for f in files] == ["top.parquet"] and token == ""
     folders, files, _ = wh.list_objects_page("b1", "dir/")
     assert folders == [] and [f["name"] for f in files] == ["dir/a.csv"]
+
+
+def test_outliers_by_group_run_locally(catalog):
+    from wayfinder.analytics import Analyst
+    from wayfinder.explore import Explorer
+
+    catalog.scan_dataset("p.wayfinder_e2e", profile=True)
+    analyst = Analyst(Explorer(catalog.store, catalog.wh))
+    # Rides per city: London 480, Manchester 300, Leeds 180, Bristol 120, Edinburgh 120.
+    out = analyst.outliers("p.wayfinder_e2e.rides", "city", "count", "", [], threshold=2.5)
+    assert out["median"] == 180 and out["total"] == 5
+    assert [(g["group"], g["outlier"]) for g in out["groups"][:2]] == [("London", True), ("Manchester", False)]
+    assert round(out["groups"][0]["score"], 2) == 3.37
+    assert analyst.outliers("p.wayfinder_e2e.rides", "city", "count", "", [])["outliers"] == 0

@@ -95,14 +95,26 @@ Then:
 
 ## Analyze
 
-**Analyze** uses BigQuery AI functions. It needs a BigQuery data set and is hidden in local mode. Each tab runs on the records left after your refinements.
+**Analyze** finds patterns in the sample. Forecast, Anomalies over time and Key drivers use BigQuery AI functions and need BigQuery; in local mode only **Outliers by group** is available. Each tab runs on the records left after your refinements.
 
 | Tab | What it does | Inputs |
 |---|---|---|
 | **Forecast** | Forecasts a measure forward with `AI.FORECAST`, with a prediction interval | Date attribute, measure, grain (day, week, month and so on), periods ahead |
-| **Anomalies** | Marks periods that fall outside the expected range, with `AI.DETECT_ANOMALIES` | Date attribute, measure, grain |
+| **Anomalies over time** | Marks periods that fall outside the expected range, with `AI.DETECT_ANOMALIES` | Date attribute, measure, grain |
+| **Outliers by group** | Finds the values of an attribute (for example each supplier) whose measure is far from the others | Attribute to group by, measure, sensitivity, minimum records per group |
 | **Key drivers** | Finds the segments that differ most between two groups, with `AI.KEY_DRIVERS` | Compare refined records with the rest, or after a date with before it; up to 6 attributes to break down by; a measure |
 
 Choose **Run**. Point at the chart to see values. Missing values in a break-down attribute show as **(missing)**.
+
+### Outliers by group
+
+`AI.DETECT_ANOMALIES` only works on a time series: it learns the pattern of a measure over time and checks the latest periods against it. To find a supplier, city or product that stands out, use **Outliers by group**. It works out the measure for each value of the attribute, such as the sum of spend per supplier, then compares each one with the median of all of them. The score is how far a value is from the median, in typical spreads (a robust z-score, based on the median absolute deviation, so one very large value does not hide the others). **Sensitivity** sets the score that counts as an outlier: High 2.5, Normal 3.5, Low 5. The table shows the values furthest from the median first, with the typical range shaded and outliers marked **High** or **Low**.
+
+Two tips:
+
+- With **Average** of a measure, set **Min. records** so that groups with only one or two records do not show as outliers by chance.
+- Sums and counts per group are often skewed: a few large suppliers can look like outliers simply because they are large. To find unusual behaviour rather than size, use an average, such as the average invoice value per supplier.
+
+Outliers by group needs no model and no AI function, so it is quick, has no extra charge beyond the query, and also works in local mode.
 
 BigQuery charges for these functions. See [Troubleshooting](troubleshooting.md#analyze) if a run fails.

@@ -142,6 +142,7 @@ checks that answers naming unknown data sets, attributes or invalid steps are dr
 | ANL-01 | Forecast (AI.FORECAST) shows history, forecast and prediction interval | `10-analyze.spec.ts` |
 | ANL-02 | Anomalies (AI.DETECT_ANOMALIES) checks the latest periods against the earlier ones | `10-analyze.spec.ts` |
 | ANL-03 | Key drivers (AI.KEY_DRIVERS) compares refined records with the rest | `10-analyze.spec.ts` |
+| ANL-04 | Outliers by group compares the measure for each value of an attribute with the median of all of them and flags the ones far away (local and BigQuery) | `10-analyze.spec.ts` |
 
 ## Permissions (BigQuery mode only)
 

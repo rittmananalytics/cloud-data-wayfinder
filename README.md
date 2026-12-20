@@ -36,7 +36,8 @@ Open a data set from the Catalog and choose Explore. Each attribute shows as a t
 With BigQuery, **Analyze** in Explore runs BigQuery's AI functions on the sample, with the current refinements. None of them needs a model to be trained first.
 
 - **Forecast**: a measure (records, or the sum or average of a number) by day, week, month, quarter or year, forecast ahead with `AI.FORECAST` and a 90% prediction interval.
-- **Anomalies**: `AI.DETECT_ANOMALIES` checks the latest quarter of the periods against the ones before them and marks the outliers.
+- **Anomalies over time**: `AI.DETECT_ANOMALIES` checks the latest quarter of the periods against the ones before them and marks the outliers.
+- **Outliers by group**: finds the values of any attribute, such as a supplier, whose measure is far from the others (robust z-score). It needs no AI function, so it also runs in local mode.
 - **Key drivers**: `AI.KEY_DRIVERS` finds the segments (combinations of up to 6 attributes) that explain the difference between the refined records and the rest, or between records after and before a date.
 
 ## Transform

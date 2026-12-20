@@ -1,10 +1,15 @@
 import { useMemo, useState } from "react";
 import {
-  AnomalyResult, api, Attribute, DriversResult, ForecastResult, Refinement, SeriesPoint, SeriesSpec,
+  AnomalyResult, api, Attribute, DriversResult, ForecastResult, OutliersResult, Refinement, SeriesPoint, SeriesSpec,
 } from "../api";
 import { formatDate, formatNumber } from "./format";
 
-type Tool = "forecast" | "anomalies" | "drivers";
+type Tool = "forecast" | "anomalies" | "outliers" | "drivers";
+const TOOL_NAMES: Record<Tool, string> = {
+  forecast: "Forecast", anomalies: "Anomalies over time", outliers: "Outliers by group", drivers: "Key drivers",
+};
+const SENSITIVITY: [string, number][] = [["High", 2.5], ["Normal", 3.5], ["Low", 5]];
+const OUTLIERS_SHOWN = 50;
 const GRAINS = ["day", "week", "month", "quarter", "year"];
 const INK = "#4F60FF";
 const BAND = "#BFC6FF";
@@ -101,20 +106,64 @@ function SeriesChart({ points, label, split }: { points: Marked[]; label: string
   );
 }
 
+/** Groups as rows with a bar for each value, the typical range shaded, outliers in red. */
+function OutlierTable({ result, measureLabel, groupLabel, counting }: {
+  result: OutliersResult; measureLabel: string; groupLabel: string; counting: boolean;
+}) {
+  const shown = result.groups.slice(0, OUTLIERS_SHOWN);
+  const values = result.groups.map((g) => g.value);
+  const lo = Math.min(0, ...values), hi = Math.max(...values, result.high);
+  // Keep marks 3% inside the cell so the ends are not cut off.
+  const at = (v: number) => `${3 + (94 * (Math.min(Math.max(v, lo), hi) - lo)) / (hi - lo || 1)}%`;
+  const bandLeft = at(Math.max(result.low, lo));
+  const bandWidth = `${parseFloat(at(Math.min(result.high, hi))) - parseFloat(bandLeft)}%`;
+  return (
+    <div className="table-scroll short">
+      <table className="grid compact outliers-table" aria-label={`${measureLabel} by ${groupLabel}`}>
+        <thead>
+          <tr><th>{groupLabel}</th><th>{measureLabel}</th><th className="outlier-bar-head">Compared with the typical range</th>
+            {!counting && <th>Records</th>}<th title="How many typical spreads the value is from the median">Score</th></tr>
+        </thead>
+        <tbody>
+          {shown.map((g) => (
+            <tr key={g.group} className={g.outlier ? "outlier" : ""}>
+              <td>{g.group}{g.outlier && <span className="outlier-flag">{(g.score ?? 0) > 0 ? "High" : "Low"}</span>}</td>
+              <td>{formatNumber(g.value)}</td>
+              <td className="outlier-bar">
+                <span className="outlier-band" style={{ left: bandLeft, width: bandWidth }} />
+                <span className="outlier-mark" style={{ left: at(g.value) }} />
+              </td>
+              {!counting && <td>{g.records.toLocaleString()}</td>}
+              <td>{g.score === null ? "" : g.score.toFixed(1)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function pct(n: number | null) {
   return n === null ? "" : `${n > 0 ? "+" : ""}${Math.round(n * 100)}%`;
 }
 
-export default function AnalyzePanel({ datasetId, attributes, refinements, onClose }: {
+export default function AnalyzePanel({ datasetId, attributes, refinements, bigquery, onClose }: {
   datasetId: string;
   attributes: Attribute[];
   refinements: Refinement[];
+  bigquery: boolean;
   onClose: () => void;
 }) {
   const dates = attributes.filter((a) => a.kind === "date" && a.bq_type !== "TIME");
   const numbers = attributes.filter((a) => a.kind === "number");
   const groups = attributes.filter((a) => (a.kind === "string" || a.kind === "boolean") && (a.distinct ?? 0) > 1 && (a.distinct ?? 0) <= 500);
-  const [tool, setTool] = useState<Tool>(dates.length ? "forecast" : "drivers");
+  // Attributes to find outliers among: text, true/false and dates with more than a few values.
+  const groupables = attributes.filter((a) => ["string", "boolean", "date", "number"].includes(a.kind) && !a.bq_type.endsWith("[]") && (a.distinct ?? 0) >= 5);
+  const [tool, setTool] = useState<Tool>(!bigquery ? "outliers" : dates.length ? "forecast" : "drivers");
+  const [groupAttr, setGroupAttr] = useState(groupables.find((a) => a.kind === "string")?.name ?? groupables[0]?.name ?? "");
+  const [threshold, setThreshold] = useState(3.5);
+  const [minRecords, setMinRecords] = useState(1);
+  const [ol, setOl] = useState<OutliersResult | null>(null);
   const [dateAttr, setDateAttr] = useState(dates[0]?.name ?? "");
   const [grain, setGrain] = useState("month");
   const [measure, setMeasure] = useState("count:");
@@ -139,6 +188,7 @@ export default function AnalyzePanel({ datasetId, attributes, refinements, onClo
       const spec: SeriesSpec = { date_attribute: dateAttr, grain, fn, attribute: attr, horizon };
       if (tool === "forecast") setFc(await api.forecast(datasetId, spec, refinements));
       else if (tool === "anomalies") setAn(await api.anomalies(datasetId, spec, refinements));
+      else if (tool === "outliers") setOl(await api.outliers(datasetId, { group_attribute: groupAttr, fn, attribute: attr, threshold, min_records: minRecords }, refinements));
       else setDr(await api.drivers(datasetId, { fn, attribute: attr, dimensions: dims, compare, date_attribute: dateAttr, split }, refinements));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -156,12 +206,14 @@ export default function AnalyzePanel({ datasetId, attributes, refinements, onClo
     ...an.checked.map((p) => ({ ...p, kind: "checked" as const })),
   ] : [], [an]);
 
-  const measures = (allowAll: boolean) => (
+  const measures = (allowAll: boolean, extremes = false) => (
     <label>Measure
       <select value={measure} onChange={(e) => setMeasure(e.target.value)} aria-label="Measure">
         <option value="count:">Number of records</option>
         {numbers.map((n) => <option key={`sum${n.name}`} value={`sum:${n.name}`}>Sum of {n.name}</option>)}
         {allowAll && numbers.map((n) => <option key={`avg${n.name}`} value={`avg:${n.name}`}>Average of {n.name}</option>)}
+        {extremes && numbers.map((n) => <option key={`min${n.name}`} value={`min:${n.name}`}>Minimum of {n.name}</option>)}
+        {extremes && numbers.map((n) => <option key={`max${n.name}`} value={`max:${n.name}`}>Maximum of {n.name}</option>)}
       </select>
     </label>
   );
@@ -171,19 +223,43 @@ export default function AnalyzePanel({ datasetId, attributes, refinements, onClo
       <div className="analyze-head">
         <h2>Analyze</h2>
         <div className="tabs small" role="tablist">
-          {(["forecast", "anomalies", "drivers"] as Tool[]).map((t) => (
-            <button key={t} role="tab" aria-selected={tool === t} className={tool === t ? "active" : ""}
-              disabled={t !== "drivers" && !dates.length} onClick={() => { setTool(t); setError(""); }}>
-              {{ forecast: "Forecast", anomalies: "Anomalies", drivers: "Key drivers" }[t]}
-            </button>
-          ))}
+          {(["forecast", "anomalies", "outliers", "drivers"] as Tool[]).map((t) => {
+            const needsBigQuery = t !== "outliers" && !bigquery;
+            return (
+              <button key={t} role="tab" aria-selected={tool === t} className={tool === t ? "active" : ""}
+                disabled={needsBigQuery || ((t === "forecast" || t === "anomalies") && !dates.length)}
+                title={needsBigQuery ? "Needs BigQuery" : undefined} onClick={() => { setTool(t); setError(""); }}>
+                {TOOL_NAMES[t]}
+              </button>
+            );
+          })}
         </div>
-        <span className="muted small">Runs BigQuery AI functions on the sample{refinements.length ? ", with the refinements" : ""}.</span>
+        <span className="muted small">
+          {tool === "outliers" ? "Compares groups on the sample" : "Runs BigQuery AI functions on the sample"}
+          {refinements.length ? ", with the refinements" : ""}.
+        </span>
         <button className="link small" onClick={onClose}>Close</button>
       </div>
 
       <div className="analyze-controls">
-        {tool !== "drivers" && <>
+        {tool === "outliers" && <>
+          <label>Group by
+            <select value={groupAttr} onChange={(e) => setGroupAttr(e.target.value)} aria-label="Group by">
+              {groupables.map((g) => <option key={g.name}>{g.name}</option>)}
+            </select>
+          </label>
+          {measures(true, true)}
+          <label>Sensitivity
+            <select value={threshold} onChange={(e) => setThreshold(Number(e.target.value))} aria-label="Sensitivity">
+              {SENSITIVITY.map(([name, v]) => <option key={v} value={v}>{name}</option>)}
+            </select>
+          </label>
+          <label title="Leave out groups with fewer records, whose averages are less reliable">Min. records
+            <input type="number" min={1} value={minRecords} onChange={(e) => setMinRecords(Math.max(1, Number(e.target.value) || 1))}
+              aria-label="Minimum records per group" style={{ width: 70 }} />
+          </label>
+        </>}
+        {(tool === "forecast" || tool === "anomalies") && <>
           <label>Date
             <select value={dateAttr} onChange={(e) => setDateAttr(e.target.value)} aria-label="Date attribute">
               {dates.map((d) => <option key={d.name}>{d.name}</option>)}
@@ -229,7 +305,8 @@ export default function AnalyzePanel({ datasetId, attributes, refinements, onClo
           </fieldset>
         </>}
         <button className="btn primary small" onClick={run}
-          disabled={busy || (tool !== "drivers" && !dateAttr) || (tool === "drivers" && (!dims.length || (compare === "period" && !split)))}>
+          disabled={busy || ((tool === "forecast" || tool === "anomalies") && !dateAttr) || (tool === "outliers" && !groupAttr)
+            || (tool === "drivers" && (!dims.length || (compare === "period" && !split)))}>
           {busy ? "Running…" : "Run"}
         </button>
       </div>
@@ -252,6 +329,22 @@ export default function AnalyzePanel({ datasetId, attributes, refinements, onClo
               ? `${an.checked.filter((p) => p.anomaly).length} of the last ${an.checked.length} periods are anomalies.`
               : `No anomalies in the last ${an.checked.length} periods.`}{" "}
             <span className="muted">AI.DETECT_ANOMALIES checks the periods after the dotted line against the ones before it.</span>
+          </p>
+        </>
+      )}
+      {tool === "outliers" && ol && (
+        <>
+          <p className="small">
+            {ol.outliers
+              ? `${ol.outliers} of ${ol.total.toLocaleString()} ${groupAttr} values are outliers.`
+              : `No outliers among ${ol.total.toLocaleString()} ${groupAttr} values.`}{" "}
+            Typical range {formatNumber(ol.low)} to {formatNumber(ol.high)}, median {formatNumber(ol.median)}.
+          </p>
+          <OutlierTable result={ol} measureLabel={measureLabel} groupLabel={groupAttr} counting={fn === "count"} />
+          <p className="muted small">
+            The {fn === "count" ? "number of records" : measureLabel.toLowerCase()} for each {groupAttr} value is compared with the median of all of them. The score is the
+            distance from the median in typical spreads (robust z-score, from the median absolute deviation). Outliers have a score of
+            {" "}{ol.threshold} or more either way.{ol.total > OUTLIERS_SHOWN ? ` Showing the ${OUTLIERS_SHOWN} furthest from the median.` : ""}
           </p>
         </>
       )}

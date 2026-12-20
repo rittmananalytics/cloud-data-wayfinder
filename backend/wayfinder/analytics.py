@@ -4,11 +4,15 @@ AI.FORECAST and AI.DETECT_ANOMALIES use Google's TimesFM model, and AI.KEY_DRIVE
 finds the segments that explain a change in a metric. None of them needs a model to be
 created or trained first. They run on the data set's sample, with the refinements applied.
 These functions exist only in BigQuery, so local mode refuses them.
+
+Outliers by group needs no model: it compares each group's value (for example the
+sum per supplier) with the median of all groups, so it also runs in local mode.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import statistics
 from typing import Any
 
 from . import profiling as prof
@@ -20,6 +24,28 @@ MIN_POINTS = 6
 MAX_HORIZON = 365
 MAX_DIMENSIONS = 6
 MAX_DRIVERS = 25
+MAX_GROUPS = 20_000
+MIN_GROUPS = 5
+# Robust z-score: 0.6745 makes the median absolute deviation comparable to a standard deviation.
+MAD_SCALE = 0.6745
+MEAN_AD_SCALE = 1.253314
+
+
+def robust_scores(values: list[float]) -> tuple[float, float, list[float | None]]:
+    """Median, scale and a robust z-score, (value - median) / scale, for each value.
+
+    The scale comes from the median absolute deviation (Iglewicz and Hoaglin). When
+    more than half of the values are equal that is 0, so the mean absolute deviation
+    is used instead. With no spread at all, the scale is 0 and every score is None.
+    """
+    med = statistics.median(values)
+    dev = [abs(v - med) for v in values]
+    mad = statistics.median(dev)
+    mean_ad = sum(dev) / len(dev)
+    scale = mad / MAD_SCALE if mad > 0 else MEAN_AD_SCALE * mean_ad
+    if scale <= 0:
+        return med, 0.0, [None for _ in values]
+    return med, scale, [(v - med) / scale for v in values]
 
 
 def _check_bigquery(explorer: Explorer) -> None:
@@ -125,6 +151,48 @@ class Analyst:
                     "lo": _num(r["lo"]), "hi": _num(r["hi"]), "p": _num(r["p"])} for r in rows]
         return {"history": points[:len(points) - n_recent], "checked": checked, "split": split,
                 "threshold": threshold, "sql": asql}
+
+    def outliers(self, dataset_id: str, group_attr: str, fn: str, attribute: str,
+                 refinements: list[Refinement], threshold: float = 3.5,
+                 min_records: int = 1) -> dict[str, Any]:
+        """Groups whose value is far from the other groups', such as a supplier with unusual spend."""
+        threshold = min(max(float(threshold), 1.0), 10.0)
+        min_records = max(1, int(min_records))
+        ds, _, columns = self.ex._context(dataset_id)
+        refinements = self.ex.resolve(ds, columns, refinements)
+        col = columns.get(group_attr)
+        if col is None:
+            raise ExploreError(f"Unknown attribute: {group_attr}")
+        if not col.is_groupable or col.repeated:
+            raise ExploreError(f"Cannot group by {group_attr}")
+        measure = measure_sql(fn, attribute, columns)
+        where = where_sql(refinements, columns)
+        g = prof.quote(group_attr)
+        sql = (f"SELECT CAST({g} AS STRING) AS k, {measure} AS v, COUNT(*) AS n "
+               f"FROM {prof.quote(ds['sample_table'])} WHERE {g} IS NOT NULL"
+               + (f" AND ({where})" if where else "")
+               + f" GROUP BY k HAVING COUNT(*) >= {min_records} LIMIT {MAX_GROUPS + 1}")
+        key = ["outliers", dataset_id, ds.get("profiled_at"), sql]
+        rows = self.ex._cached(key, lambda: self.ex._q(ds, sql))
+        if len(rows) > MAX_GROUPS:
+            raise ExploreError(f"{group_attr} has more than {MAX_GROUPS:,} values. Choose an attribute with fewer, "
+                               "or refine the data first.")
+        rows = [r for r in rows if r["v"] is not None]
+        if len(rows) < MIN_GROUPS:
+            raise ExploreError(f"Need at least {MIN_GROUPS} groups to compare; there are {len(rows)}.")
+        values = [float(r["v"]) for r in rows]
+        med, scale, scores = robust_scores(values)
+        groups = [{"group": r["k"], "value": v, "records": int(r["n"]), "score": z,
+                   "outlier": z is not None and abs(z) >= threshold}
+                  for r, v, z in zip(rows, values, scores)]
+        groups.sort(key=lambda x: (-(abs(x["score"]) if x["score"] is not None else 0), x["group"]))
+        # Values with a score inside the threshold: the typical range.
+        low = med - threshold * scale
+        if fn == "count" or min(values) >= 0:
+            low = max(low, 0.0)  # counts and positive measures cannot go below 0
+        return {"groups": groups, "median": med, "low": low, "high": med + threshold * scale,
+                "threshold": threshold, "total": len(groups),
+                "outliers": sum(1 for x in groups if x["outlier"]), "sql": sql}
 
     def drivers(self, dataset_id: str, fn: str, attribute: str, dimensions: list[str],
                 refinements: list[Refinement], compare: str = "refined",
