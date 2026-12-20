@@ -27,7 +27,7 @@ Click a card to open its Quick Look under the row of cards. The arrows move to t
 |---|---|
 | **Data set info** | Tags, description, source, type, location, sample size and status |
 | **Attributes** | Each attribute with its type and profile |
-| **Related data sets** | Data sets that share attributes with this one |
+| **Related data sets** | Data sets with an attribute of the same name whose values overlap: at least half of the smaller set of distinct values, and at least 3 values, appear in both samples. Free text, true/false, lists and records are not compared |
 
 Actions: **Explore**, **Transform**, **New project with this data set**, **Preview**, **Re-profile** (take a new sample) and **Remove from catalog**.
 

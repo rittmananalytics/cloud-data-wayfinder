@@ -45,6 +45,8 @@ class FakeWarehouse:
         self.tables[table_id] = TableInfo(table_id, "TABLE", location, len(rows), description,
                                           [Column(n, t) for n, t in columns], [], "")
 
+    shared_values = 40
+
     def query(self, sql, location=None):
         self.queries.append(sql)
         if sql.startswith("SELECT COUNT(*) AS n"):
@@ -54,6 +56,9 @@ class FakeWarehouse:
                      "c0_top": [], "c1_nulls": 0, "c1_distinct": 3,
                      "c1_top": [{"value": "UK", "count": 20}], "c1_avglen": 2,
                      "c1_as_number": 0, "c1_as_date": 0, "c1_as_bool": 0, "c1_as_geo": 0}]
+        if "AS i, COUNT(*) AS n" in sql:  # related data sets: values found in both samples
+            import re
+            return [{"i": int(i), "n": self.shared_values} for i in re.findall(r"SELECT (\d+) AS i", sql)]
         if "RANGE_BUCKET" in sql:
             return [{"attribute": "order_id", "bucket": 1, "n": 50}]
         if sql.startswith("SELECT * FROM"):
@@ -81,6 +86,12 @@ def test_scan_and_profile(catalog):
     assert [a["name"] for a in orders["attributes"]][:2] == ["order_id", "country"]
     assert orders["has_geo"] == 1
     assert orders["related"][0]["id"] == "p.sales.customers"
+    assert orders["related"][0]["matches"][0]["overlap"] >= 0.5
+    # Same names but no values in common: not related.
+    catalog.wh.shared_values = 0
+    catalog._related_cache.clear()
+    assert catalog.detail("p.sales.orders")["related"] == []
+    catalog.wh.shared_values = 40
     customers = catalog.detail("p.sales.customers")
     assert customers["num_rows"] == 50  # counted because views have no row count
 
@@ -185,3 +196,15 @@ def test_project_list_puts_configured_projects_first_and_pages(tmp_path):
     settings2 = Settings(auth="google", gcp_project="p", meta_db=str(tmp_path / "m2.db"))
     broken = Catalog(settings2, MetaStore(settings2.meta_db), Broken()).source_projects_page()
     assert [p["id"] for p in broken["items"]] == ["p"] and broken["error"]
+
+
+def test_related_by_top_values():
+    from wayfinder.catalog import _top_value_match
+
+    def p(kind, *values):
+        return {"name": "type", "kind": kind, "top_values": [{"value": v, "count": 1} for v in values]}
+
+    assert _top_value_match(p("string", "DEBIT", "CREDIT", "FEE"), p("string", "Ride", "Run", "Walk")) == []
+    m = _top_value_match(p("string", "UK", "FR", "DE", "ES"), p("string", "uk ", "fr", "de", "it"))
+    assert m and m[0]["overlap"] == 0.75 and m[0]["shared_values"] == 3
+    assert _top_value_match(p("number", 1, 2, 3), p("number", 1.0, 2.0, 3.0))[0]["overlap"] == 1.0

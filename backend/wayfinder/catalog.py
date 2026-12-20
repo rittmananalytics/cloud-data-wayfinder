@@ -81,6 +81,8 @@ class Catalog:
         self.store = store
         self.wh = warehouse
         self._cache: dict[str, tuple[float, Any]] = {}
+        # Related data sets per pair of data sets, until either is profiled again.
+        self._related_cache: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
 
     # Sources
 
@@ -552,20 +554,82 @@ class Catalog:
         return ds
 
     def related(self, dataset_id: str, limit: int = 5) -> list[dict[str, Any]]:
-        """Datasets that share attribute names with this one, most shared first."""
-        mine = {p["name"].lower() for p in self.store.get_profiles(dataset_id)}
+        """Data sets with attributes of the same name whose values overlap.
+
+        A shared name is not enough: "status" or "description" turn up in many tables that
+        have nothing to do with each other. A pair counts when it has the same kind of
+        values and at least RELATED_MIN_OVERLAP of the smaller set of distinct values
+        appears in both samples. Free text, true/false, lists and records are not compared.
+        """
+        me = self.store.get_dataset(dataset_id)
+        if not me:
+            return []
+        mine = {p["name"].lower(): p for p in self.store.get_profiles(dataset_id)
+                if p.get("kind") in RELATED_KINDS}
         if not mine:
             return []
-        scored = []
+        candidates: list[tuple[dict[str, Any], list[tuple[dict[str, Any], dict[str, Any]]]]] = []
         for d in self.store.list_datasets():
-            if d["id"] == dataset_id:
+            if d["id"] == dataset_id or not mine.keys() & {n.lower() for n in d["attribute_names"]}:
                 continue
-            shared = mine & {n.lower() for n in d["attribute_names"]}
-            if shared:
-                scored.append({"id": d["id"], "name": d["name"],
-                               "shared_attributes": sorted(shared)})
-        scored.sort(key=lambda s: -len(s["shared_attributes"]))
-        return scored[:limit]
+            theirs = {p["name"].lower(): p for p in self.store.get_profiles(d["id"])}
+            pairs = [(mine[n], theirs[n]) for n in sorted(mine.keys() & theirs.keys())
+                     if theirs[n].get("kind") == mine[n].get("kind")]
+            if pairs:
+                candidates.append((d, pairs))
+        results: dict[str, list[dict[str, Any]]] = {}
+        to_query: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = []
+        for d, pairs in candidates:
+            key = (dataset_id, me.get("updated_at"), d["id"], d.get("updated_at"))
+            if key in self._related_cache:
+                results[d["id"]] = self._related_cache[key]
+                continue
+            same_place = (me.get("sample_table") and d.get("sample_table")
+                          and (me.get("location") or "").lower() == (d.get("location") or "").lower())
+            for a, b in pairs:
+                if same_place:
+                    to_query.append((d, a, b))
+                else:
+                    results.setdefault(d["id"], []).extend(_top_value_match(a, b))
+        shared: dict[int, int] | None = {}
+        if to_query:
+            shared = self._shared_values(me, to_query[:RELATED_MAX_PAIRS])
+            for i, (d, a, b) in enumerate(to_query[:RELATED_MAX_PAIRS]):
+                if shared is None:  # the query failed: fall back to the profiled top values
+                    found = _top_value_match(a, b)
+                else:
+                    found = _match(a, b, shared.get(i, 0))
+                results.setdefault(d["id"], []).extend(found)
+        out = []
+        for d, _ in candidates:
+            found = sorted(results.get(d["id"], []), key=lambda m: m["name"])
+            key = (dataset_id, me.get("updated_at"), d["id"], d.get("updated_at"))
+            if shared is not None and d["id"] not in {x[0]["id"] for x in to_query[RELATED_MAX_PAIRS:]}:
+                self._related_cache[key] = found
+            if found:
+                out.append({"id": d["id"], "name": d["name"],
+                            "shared_attributes": [m["name"] for m in found], "matches": found})
+        out.sort(key=lambda r: (-len(r["matches"]), -max(m["overlap"] for m in r["matches"])))
+        return out[:limit]
+
+    def _shared_values(self, me: dict[str, Any],
+                       pairs: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]]
+                       ) -> dict[int, int] | None:
+        """Count the distinct values found in both samples, for each attribute pair, in one query."""
+        parts = []
+        for i, (d, a, b) in enumerate(pairs):
+            va, vb = _value_sql(a), _value_sql(b)
+            parts.append(
+                f"SELECT {i} AS i, COUNT(*) AS n FROM "
+                f"(SELECT DISTINCT {va} AS v FROM {prof.quote(me['sample_table'])} WHERE {va} IS NOT NULL) x "
+                f"JOIN (SELECT DISTINCT {vb} AS v FROM {prof.quote(d['sample_table'])} WHERE {vb} IS NOT NULL) y "
+                f"ON x.v = y.v")
+        try:
+            rows = self.wh.query("\nUNION ALL\n".join(parts), location=me.get("location") or None)
+        except Exception as exc:  # noqa: BLE001 - related data sets are a hint, never an error
+            log.warning("Related data sets: %s", exc)
+            return None
+        return {int(r["i"]): int(r["n"] or 0) for r in rows}
 
     def preview(self, dataset_id: str, limit: int = 10) -> dict[str, Any]:
         ds = self.store.get_dataset(dataset_id)
@@ -576,6 +640,58 @@ class Catalog:
                              location=ds.get("location") or None)
         columns = list(rows[0].keys()) if rows else [p["name"] for p in self.store.get_profiles(dataset_id)]
         return {"columns": columns, "rows": rows}
+
+
+# Related data sets: which attributes are compared, and how much their values must overlap.
+RELATED_KINDS = {"string", "number", "date"}
+RELATED_MIN_OVERLAP = 0.5
+RELATED_MIN_SHARED = 3
+RELATED_MAX_PAIRS = 40
+
+
+def _value_sql(p: dict[str, Any]) -> str:
+    """An attribute's values in a form two tables can compare."""
+    c = prof.quote(p["name"])
+    if p.get("kind") == "number":
+        return f"CAST(CAST({c} AS FLOAT64) AS STRING)"
+    if p.get("kind") == "date":
+        return f"CAST(CAST({c} AS DATE) AS STRING)"
+    return f"LOWER(TRIM(CAST({c} AS STRING)))"
+
+
+def _match(a: dict[str, Any], b: dict[str, Any], shared: int) -> list[dict[str, Any]]:
+    distinct = [x for x in (a.get("distinct"), b.get("distinct")) if x]
+    smaller = min(distinct) if distinct else 0
+    if shared < RELATED_MIN_SHARED or not smaller:
+        return []
+    overlap = min(1.0, shared / smaller)
+    if overlap < RELATED_MIN_OVERLAP:
+        return []
+    return [{"name": a["name"], "overlap": round(overlap, 2), "shared_values": shared}]
+
+
+def _norm(p: dict[str, Any], v: Any) -> str:
+    if p.get("kind") == "number":
+        try:
+            return repr(float(v))
+        except (TypeError, ValueError):
+            return str(v)
+    if p.get("kind") == "date":
+        return str(v)[:10]
+    return str(v).strip().lower()
+
+
+def _top_value_match(a: dict[str, Any], b: dict[str, Any]) -> list[dict[str, Any]]:
+    """Compare the profiled most common values, when the samples cannot be queried together."""
+    va = {_norm(a, t["value"]) for t in a.get("top_values") or [] if t.get("value") is not None}
+    vb = {_norm(b, t["value"]) for t in b.get("top_values") or [] if t.get("value") is not None}
+    shared = len(va & vb)
+    if shared < RELATED_MIN_SHARED or not va or not vb:
+        return []
+    overlap = shared / min(len(va), len(vb))
+    if overlap < RELATED_MIN_OVERLAP:
+        return []
+    return [{"name": a["name"], "overlap": round(overlap, 2), "shared_values": shared}]
 
 
 def prof_now() -> str:

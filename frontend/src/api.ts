@@ -215,7 +215,11 @@ export interface Dataset {
 export interface DatasetDetail extends Dataset {
   attributes: Attribute[];
   projects: { id: number; name: string }[];
-  related: { id: string; name: string; shared_attributes: string[] }[];
+  related: {
+    id: string; name: string; shared_attributes: string[];
+    /** Attributes whose sampled values overlap: share of the smaller set of distinct values. */
+    matches?: { name: string; overlap: number; shared_values: number }[];
+  }[];
 }
 
 export interface SearchResult {

@@ -218,10 +218,14 @@ export default function QuickLook({
             )}
             {tab === "related" && (
               <ul className="related">
-                {ds.related.length === 0 && <li className="muted">No data sets share attribute names with this one.</li>}
+                {ds.related.length === 0 && <li className="muted">No data sets have attributes with the same name and matching values.</li>}
                 {ds.related.map((r) => (
                   <li key={r.id}>
-                    <strong>{r.name}</strong> <span className="muted">shares {r.shared_attributes.join(", ")}</span>
+                    <strong>{r.name}</strong>{" "}
+                    <span className="muted">
+                      shares {(r.matches ?? r.shared_attributes.map((name) => ({ name, overlap: 0 })))
+                        .map((m) => (m.overlap ? `${m.name} (${Math.round(m.overlap * 100)}% of values match)` : m.name)).join(", ")}
+                    </span>
                   </li>
                 ))}
               </ul>
