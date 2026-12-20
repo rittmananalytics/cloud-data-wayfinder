@@ -9,7 +9,7 @@ against the full source table.
 
 Column types are tracked here rather than read back from BigQuery, so the
 SQL builders stay pure and testable. Custom expressions must say what type
-they return, as in the BDD Transformation Editor.
+they return.
 """
 
 from __future__ import annotations

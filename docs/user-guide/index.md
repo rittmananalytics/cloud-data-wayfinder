@@ -1,6 +1,6 @@
 # Cloud Data Wayfinder user guide
 
-Cloud Data Wayfinder finds, profiles, explores, prepares and presents data held in BigQuery and Cloud Storage. It follows the workflow of Oracle Big Data Discovery: **Catalog**, **Explore**, **Transform** and **Discover**.
+Cloud Data Wayfinder finds, profiles, explores, prepares and presents data held in BigQuery and Cloud Storage. It has four areas: **Catalog**, **Explore**, **Transform** and **Discover**.
 
 | Page | What it covers |
 |---|---|

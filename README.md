@@ -4,7 +4,7 @@ Open-source data discovery for BigQuery and Google Cloud Storage, inspired by Or
 
 Cloud Data Wayfinder ("Wayfinder" for short) lets you find, profile, explore, prepare and present data held in BigQuery tables and views, and in CSV, JSON, Parquet, ORC, Avro and Iceberg files on Cloud Storage. Optional LLM features add natural-language search and suggestions; everything works without them.
 
-Status: v1.3. Catalog, Explore, Transform, Discover, sharing and the optional LLM layer work. See [docs/release-notes.md](docs/release-notes.md) for what changed and [docs/ui-feature-reference.md](docs/ui-feature-reference.md) for the full feature list.
+Status: v1.3. Catalog, Explore, Transform, Discover, sharing and the optional LLM layer work. See [docs/release-notes.md](docs/release-notes.md) for what changed.
 
 **User guide:** [docs/user-guide](docs/user-guide/index.md). The same guide opens in the app from the **?** button in the top bar, at the page for the screen you are on.
 
