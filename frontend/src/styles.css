@@ -826,3 +826,10 @@ td.picked { background: var(--highlight-soft); }
 .help-body th, .help-body td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
 .help-body th { background: var(--bg); font-weight: 600; }
 .help-body code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; background: var(--bg); border: 1px solid var(--line); border-radius: 3px; padding: 1px 4px; }
+
+/* Add data: project chooser */
+.project-picker { position: relative; }
+.project-picker > label { display: flex; flex-direction: column; gap: 4px; }
+.project-options { position: absolute; left: 0; right: 0; top: 100%; z-index: 20; margin-top: 2px; padding: 6px; background: var(--card, #fff); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px rgba(24, 27, 37, 0.16); }
+.project-options .picker-list { background: #fff; height: auto; max-height: 240px; }
+.source-badge { margin-left: auto; padding: 1px 6px; font-size: 11px; color: var(--primary); background: var(--primary-soft); border-radius: 4px; }

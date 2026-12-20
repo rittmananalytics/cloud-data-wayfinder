@@ -573,6 +573,8 @@ export const api = {
   sources: (project?: string) =>
     call<{ id: string; location: string }[]>(project ? `/sources?project=${enc(project)}` : `/sources`),
   sourceProjects: () => call<{ projects: string[]; default: string }>(`/sources/projects`),
+  sourceProjectList: (pageToken = "") =>
+    call<Paged<SourceProject> & { error?: string }>(`/sources/project-list?${new URLSearchParams({ page_token: pageToken })}`),
   scan: (dataset: string, tables?: string[]) =>
     call<{ registered: string[] }>(`/sources/scan`, { method: "POST", body: JSON.stringify({ dataset, tables }) }),
   sourceDatasets: (project: string, pageToken = "") =>
@@ -734,5 +736,6 @@ export function formatCount(n: number | null | undefined): string {
 }
 
 export interface Paged<T> { items: T[]; next_page_token: string }
+export interface SourceProject { id: string; name: string; source: boolean }
 export interface SourceTable { id: string; name: string; type: string; registered: boolean }
 export interface SourceFile { name: string; size: number; updated: string }

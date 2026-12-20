@@ -149,3 +149,39 @@ def test_sources_skip_projects_the_user_cannot_read(tmp_path):
     settings = Settings(auth="google", gcp_project="p", meta_db=str(tmp_path / "m.db"))
     catalog = Catalog(settings, MetaStore(settings.meta_db), Wh())
     assert catalog.list_sources() == [{"id": "p.sales", "location": "EU"}]
+
+
+def test_project_list_puts_configured_projects_first_and_pages(tmp_path):
+    from wayfinder.catalog import Catalog
+    from wayfinder.config import Settings
+    from wayfinder.meta import MetaStore
+
+    pages = {"": ([{"id": "a-proj", "name": "A"}, {"id": "p", "name": "Main"}], "t2"),
+             "t2": ([{"id": "z-proj", "name": ""}], "")}
+
+    class Wh(FakeWarehouse):
+        def list_projects_page(self, page_token="", limit=200):
+            return pages[page_token]
+
+    settings = Settings(auth="google", gcp_project="p", meta_db=str(tmp_path / "m.db"))
+    catalog = Catalog(settings, MetaStore(settings.meta_db), Wh())
+    first = catalog.source_projects_page()
+    assert first["items"] == [{"id": "p", "name": "Main", "source": True},
+                              {"id": "a-proj", "name": "A", "source": False}]
+    assert first["next_page_token"] == "t2"
+    assert catalog.source_projects_page("t2")["items"] == [{"id": "z-proj", "name": "", "source": False}]
+
+    # With Source projects set by the administrator, only those are listed.
+    import dataclasses
+    limited = dataclasses.replace(settings, source_projects=["s1", "s2"])
+    assert [p["id"] for p in Catalog(limited, MetaStore(settings.meta_db), Wh()).source_projects_page()["items"]] \
+        == ["s1", "s2"]
+
+    # A failed listing still offers the configured projects.
+    class Broken(Wh):
+        def list_projects_page(self, page_token="", limit=200):
+            raise PermissionError("403")
+
+    settings2 = Settings(auth="google", gcp_project="p", meta_db=str(tmp_path / "m2.db"))
+    broken = Catalog(settings2, MetaStore(settings2.meta_db), Broken()).source_projects_page()
+    assert [p["id"] for p in broken["items"]] == ["p"] and broken["error"]

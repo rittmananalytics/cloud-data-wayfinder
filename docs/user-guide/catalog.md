@@ -70,7 +70,7 @@ Choose **+ Data set**. The **Add data** dialog has four tabs.
 
 ![Adding tables from a BigQuery data set](../images/add-data-bigquery.png)
 
-1. If you can read more than one Google Cloud project, choose the **Project**.
+1. Choose the **Project**. Click the box and type to filter. The list shows the projects your administrator set as sources first (marked **Source**), then every other project you have a role on, loaded page by page. To use a project that is not listed, such as one where you can only read a single data set, type its ID and choose **Use project**. The same project is used on the Cloud Storage files tab to list buckets.
 2. Filter and choose a BigQuery data set. The list loads page by page, so the first data sets show at once.
 3. Tick the tables and views to add, or **Select all tables**. Tables already in the Catalog are marked **In catalog**.
 4. Choose **Add N tables**.

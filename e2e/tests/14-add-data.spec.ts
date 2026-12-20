@@ -1,4 +1,4 @@
-import { bucket, citiesId, isBigQuery, location, seed, talksURI, workDataset } from "../env";
+import { bucket, citiesId, isBigQuery, location, project, seed, talksURI, workDataset } from "../env";
 import { enc, expect, open, test, waitReady } from "../fixtures";
 
 test.describe("Add data", () => {
@@ -50,5 +50,29 @@ test.describe("Add data", () => {
     await expect(dialog).toHaveCount(0);
     const ds = await waitReady(api, `${workDataset}.ext_talks_from_browser`);
     expect(ds.num_rows).toBe(seed.talks);
+  });
+
+  test("CAT-19 choose a project from the list or type any project ID", async ({ page }) => {
+    await open(page, "/?view=all");
+    await page.getByRole("button", { name: "Data set", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Add data" });
+    const box = dialog.getByRole("combobox", { name: "Project" });
+    await expect(box).toHaveValue(new RegExp(`^${project}`));
+    // The configured project is listed first and marked as a source.
+    await box.click();
+    const list = dialog.getByRole("listbox", { name: "Projects" });
+    await expect(list.getByRole("option").first()).toContainText(project);
+    await expect(list.getByRole("option").first()).toContainText("Source");
+    // A project that is not listed can be typed.
+    await box.fill("other-project-123");
+    await list.getByRole("button", { name: "Use project other-project-123" }).click();
+    await expect(box).toHaveValue("other-project-123");
+    // Back to the configured project with the keyboard.
+    await box.click();
+    await box.fill(project);
+    await box.press("Enter");
+    await expect(box).toHaveValue(new RegExp(`^${project}`));
+    await dialog.getByLabel("Filter data sets").fill("wayfinder_e2e");
+    await expect(dialog.getByRole("list", { name: "BigQuery data sets" }).getByRole("button", { name: /^wayfinder_e2e\b/ })).toBeVisible();
   });
 });

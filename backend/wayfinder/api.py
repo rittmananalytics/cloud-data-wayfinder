@@ -481,6 +481,15 @@ def source_projects(catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
     return {"projects": projects, "default": default or (projects[0] if projects else "")}
 
 
+@app.get("/api/sources/project-list")
+def source_project_list(page_token: str = "", limit: int = Query(200, ge=1, le=500),
+                        catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    try:
+        return catalog.source_projects_page(page_token, limit)
+    except CatalogError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @app.get("/api/sources/datasets")
 def source_datasets(project: str, page_token: str = "", limit: int = Query(100, ge=1, le=1000),
                     catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:

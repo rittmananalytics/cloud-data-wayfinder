@@ -131,6 +131,33 @@ class Catalog:
 
     # Add data picker: one page at a time, so the first page shows at once.
 
+    def source_projects_page(self, page_token: str = "", limit: int = 200) -> dict[str, Any]:
+        """Projects for the Add data picker.
+
+        The configured projects come first, marked "source". When the
+        administrator has not set Source projects (multi-user), every other
+        project the user has a role on follows, a page at a time.
+        """
+        configured = list(self.settings.projects)
+        items: list[dict[str, Any]] = []
+        if not page_token:
+            items = [{"id": p, "name": "", "source": True} for p in configured]
+        pager = getattr(self.wh, "list_projects_page", None)
+        if not (self.settings.multi_user and not self.settings.source_projects and pager):
+            return {"items": items, "next_page_token": ""}
+        try:
+            found, token = pager(page_token, limit)
+        except Exception as exc:  # noqa: BLE001 - the configured projects still work
+            if page_token:
+                raise CatalogError(f"Could not list more projects: {exc}") from exc
+            log.info("Could not list projects: %s", exc)
+            return {"items": items, "next_page_token": "", "error": "Could not list your other projects"}
+        names = {p["id"]: p["name"] for p in found}
+        for item in items:
+            item["name"] = names.get(item["id"], "")
+        items += [{**p, "source": False} for p in found if p["id"] not in configured]
+        return {"items": items, "next_page_token": token}
+
     def source_datasets_page(self, project: str, page_token: str = "",
                              limit: int = 100) -> dict[str, Any]:
         pager = getattr(self.wh, "list_datasets_page", None)

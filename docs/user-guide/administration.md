@@ -32,7 +32,7 @@ These settings apply to every user. Each shows its current value. **Use default*
 | Setting | What it does |
 |---|---|
 | GCP project that runs and pays for queries | The project whose BigQuery jobs run Wayfinder's queries and are billed |
-| Projects listed under Sources | Projects offered in Add data, comma-separated. Empty lists every project the user can see |
+| Projects listed under Sources | Projects offered in Add data, comma-separated, listed first. Empty lists Wayfinder's own project first, then every project each user has a role on. Users can still type any other project ID |
 | Prefix for working data sets | Each user gets a working data set per BigQuery location for samples, external tables and uploads, named with this prefix |
 | Prefix for Transform output data sets | Where **Create data set…** in Transform writes new tables |
 | Rows sampled from each source table | Sample size for profiling, Explore, Transform and Discover. Default 1,000,000 |

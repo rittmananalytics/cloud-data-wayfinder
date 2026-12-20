@@ -120,7 +120,7 @@ def get_settings() -> Settings:
 # replace the environment variables.
 ADMIN_SETTINGS: dict[str, str] = {
     "gcp_project": "GCP project that runs and pays for queries",
-    "source_projects": "Projects listed under Sources (comma-separated). Empty lists every project the user can see",
+    "source_projects": "Projects listed first in Add data (comma-separated). Empty lists every project the user can see",
     "work_dataset_prefix": "Prefix for working datasets (samples and file tables)",
     "output_dataset_prefix": "Prefix for Transform output datasets",
     "sample_rows": "Rows sampled from each source table",

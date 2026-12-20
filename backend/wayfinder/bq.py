@@ -100,6 +100,13 @@ class BigQueryWarehouse:
     def list_projects(self) -> list[str]:
         return sorted(p.project_id for p in self.client.list_projects())
 
+    def list_projects_page(self, page_token: str = "", limit: int = 200) -> tuple[list[dict[str, str]], str]:
+        """One page of the projects this account has a role on, with their display names."""
+        it = self.client.list_projects(max_results=limit, page_token=page_token or None)
+        page = next(it.pages, None)
+        items = [{"id": p.project_id, "name": p.friendly_name or ""} for p in (page or [])]
+        return items, it.next_page_token or ""
+
     def list_datasets(self, project: str) -> list[dict[str, str]]:
         out: list[dict[str, str]] = []
         token = ""

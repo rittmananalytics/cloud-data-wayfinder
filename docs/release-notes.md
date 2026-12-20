@@ -4,7 +4,8 @@
 
 - **Extract from text** (Transform, BigQuery only). Describe what to pull out of a text attribute in plain words, such as "customer name" from an opportunity name. A Gemini model in BigQuery (`AI.GENERATE`) reads each value. Fill the missing values of another attribute or create a new one. Previews are capped at 10,000 records of the sample. The installer gives users and the Dataform service account the Vertex AI User role and enables the Vertex AI API.
 - **Predict checks its training data.** Predict now refuses to run when fewer than 20 records have a value, or, for text and true/false, when there is only one value or fewer than 3 records per value. Before, a few labelled records gave the same prediction for almost every record.
-- **Tests.** Backend: 112 tests. Playwright: 84 criteria (SHP-08 added).
+- **Choose any project in Add data.** The Project box lists the configured source projects first, then every other project you have a role on, loaded page by page with display names. Type to filter, or type the ID of a project that is not listed (for example one where you can read only one data set).
+- **Tests.** Backend: 113 tests. Playwright: 85 criteria (SHP-08 and CAT-19 added).
 
 ## v1.3 (2026-12-20)
 
