@@ -166,3 +166,17 @@ def test_catalog_home_recent_and_popular(client, tmp_path):
     assert [d["id"] for d in home["recent"]] == ["p.sales.customers", "p.sales.orders"]
     assert [(d["id"], d["popularity"], d["viewers"]) for d in home["popular"]] == [
         ("p.sales.orders", 4, 2), ("p.sales.customers", 1, 1)]
+
+
+def test_bucket_list_refusal_reads_plainly(client):
+    class Refused(Exception):
+        code = 403
+
+    def refuse(project, page_token, limit):
+        raise Refused("GET https://storage.googleapis.com/storage/v1/b?project=p: 403 Forbidden")
+
+    catalog = api.app.dependency_overrides[api.get_catalog]()
+    catalog.wh.list_buckets_page = refuse
+    res = client.get("/api/sources/buckets", params={"project": "p"})
+    assert res.status_code == 400
+    assert "cannot list the buckets in p" in res.json()["detail"]

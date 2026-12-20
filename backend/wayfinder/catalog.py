@@ -161,7 +161,13 @@ class Catalog:
         pager = getattr(self.wh, "list_buckets_page", None)
         if not pager:
             raise CatalogError("Browsing Cloud Storage is not available here")
-        items, token = pager(project, page_token, limit)
+        try:
+            items, token = pager(project, page_token, limit)
+        except Exception as exc:  # noqa: BLE001 - a refusal is common and expected
+            if getattr(exc, "code", None) == 403:
+                raise CatalogError(f"Your account cannot list the buckets in {project}. "
+                                   "Open a bucket you can read by name instead.") from exc
+            raise
         return {"items": items, "next_page_token": token}
 
     def source_objects_page(self, bucket: str, prefix: str = "", page_token: str = "",

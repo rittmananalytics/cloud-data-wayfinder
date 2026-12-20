@@ -175,7 +175,9 @@ class Analyst:
             filt = f" WHERE {c} IS NOT NULL" + (f" AND ({where})" if where else "")
         else:
             raise ExploreError(f"Unknown comparison: {compare}")
-        sel = ", ".join(f"CAST({prof.quote(d)} AS STRING) AS {prof.quote(d)}" for d in dims)
+        # AI.KEY_DRIVERS leaves out rows with a NULL dimension, so missing values get a label.
+        sel = ", ".join(f"COALESCE(CAST({prof.quote(d)} AS STRING), '(missing)') AS {prof.quote(d)}"
+                        for d in dims)
         inner = (f"SELECT {sel}, {metric} AS _metric, {label} AS _interest "
                  f"FROM {prof.quote(ds['sample_table'])}{filt}")
         dim_list = ", ".join(literal(d) for d in dims)

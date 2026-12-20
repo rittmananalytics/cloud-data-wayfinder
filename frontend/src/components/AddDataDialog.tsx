@@ -92,7 +92,7 @@ function DatasetPicker({ project, chosen, onChoose }: {
           ))}
         </ul>
         <ListStatus total={datasets.items === null ? null : found.length} shown={Math.min(found.length, SHOW)} loading={datasets.loading} noun="data set" />
-        {datasets.error && <p className="error">{datasets.error}</p>}
+        {datasets.error && <p className="picker-error" role="status">{datasets.error}</p>}
       </div>
     );
   }
@@ -139,7 +139,7 @@ function DatasetPicker({ project, chosen, onChoose }: {
         ))}
       </ul>
       <ListStatus total={tables.items === null ? null : found.length} shown={shown.length} loading={tables.loading} noun="table" />
-      {tables.error && <p className="error">{tables.error}</p>}
+      {tables.error && <p className="picker-error" role="status">{tables.error}</p>}
     </div>
   );
 }
@@ -221,7 +221,7 @@ function BucketBrowser({ project, selected, onPick }: {
           ))}
         </ul>
         <ListStatus total={buckets.items === null ? null : found.length} shown={Math.min(found.length, SHOW)} loading={buckets.loading} noun="bucket" />
-        {buckets.error && <p className="error">{buckets.error}</p>}
+        {buckets.error && <p className="picker-error" role="status">{buckets.error}</p>}
         <div className="picker-path">
           <span className="muted small">Or open a bucket you can read but not list:</span>
           <input aria-label="Bucket to open" placeholder="bucket-name" value={typed} onChange={(e) => setTyped(e.target.value.trim().replace(/^gs:\/\//, "").replace(/\/.*$/, ""))} />
@@ -276,7 +276,7 @@ function BucketBrowser({ project, selected, onPick }: {
         ))}
       </ul>
       <ListStatus total={entries.items === null ? null : found.length} shown={Math.min(found.length, SHOW)} loading={entries.loading} noun="item" />
-      {entries.error && <p className="error">{entries.error}</p>}
+      {entries.error && <p className="picker-error" role="status">{entries.error}</p>}
     </div>
   );
 }
