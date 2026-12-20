@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, Refinement, TransformColumn, TransformField, TransformStep } from "../api";
 
 /** Editors for steps that change the shape of the data, not one value. */
-export type ShapeKind = "flatten" | "unnest" | "dedupe" | "aggregate" | "validate" | "predict";
+export type ShapeKind = "flatten" | "unnest" | "dedupe" | "aggregate" | "validate" | "predict" | "extract";
 
 export const SHAPE_TITLES: Record<ShapeKind, string> = {
   flatten: "Flatten",
@@ -11,9 +11,10 @@ export const SHAPE_TITLES: Record<ShapeKind, string> = {
   aggregate: "Aggregate",
   validate: "Validation rule",
   predict: "Predict attribute",
+  extract: "Extract from text",
 };
 
-export const SHAPE_KINDS: ShapeKind[] = ["flatten", "unnest", "dedupe", "aggregate", "validate", "predict"];
+export const SHAPE_KINDS: ShapeKind[] = ["flatten", "unnest", "dedupe", "aggregate", "validate", "predict", "extract"];
 
 const JSON_TYPES = ["STRING", "INT64", "FLOAT64", "NUMERIC", "BOOL", "DATE", "DATETIME", "TIMESTAMP"];
 const MEASURES: [string, string][] = [
@@ -90,6 +91,12 @@ export default function ShapeEditor(props: Props) {
   const [fill, setFill] = useState(p.mode === "fill" || !initial);
   const [target, setTarget] = useState(initial?.new_attribute ?? "");
 
+  // Extract from text
+  const texts = columns.filter((c) => c.bq_type === "STRING");
+  const [source, setSource] = useState(String(p.source ?? (col?.bq_type === "STRING" ? attribute : "")));
+  const [what, setWhat] = useState(String(p.what ?? ""));
+  const [fillTarget, setFillTarget] = useState(String(p.target ?? ""));
+
   const stepsKey = JSON.stringify(props.steps);
   useEffect(() => {
     if (kind !== "flatten") return;
@@ -138,6 +145,12 @@ export default function ShapeEditor(props: Props) {
           params: { label, features: [...features].filter((f) => f !== label), mode: fill ? "fill" : "new" },
           new_attribute: fill ? "" : target.trim(),
         };
+      case "extract":
+        return {
+          kind,
+          params: { source, what: what.trim(), mode: fill ? "fill" : "new", ...(fill ? { target: fillTarget } : {}) },
+          new_attribute: fill ? "" : target.trim(),
+        };
     }
     return null;
   }
@@ -151,9 +164,10 @@ export default function ShapeEditor(props: Props) {
       case "aggregate": return measures.length > 0 && measures.every((m) => m.name.trim() && (m.fn === "count" || m.attribute));
       case "validate": return !!rule.trim() && (useRefinements ? props.refinements.length > 0 : !!expression.trim());
       case "predict": return !!label && features.size > 0 && features.size <= MAX_FEATURES;
+      case "extract": return !!source && !!what.trim() && (fill ? !!fillTarget && fillTarget !== source : !!target.trim());
     }
     return false;
-  }, [kind, fields, isList, delimiter, keepRecord, orderBy, measures, rule, useRefinements, expression, label, features, props.refinements.length]);
+  }, [kind, fields, isList, delimiter, keepRecord, orderBy, measures, rule, useRefinements, expression, label, features, props.refinements.length, source, what, fill, fillTarget, target]);
 
   function toggle(set: Set<string>, name: string, update: (s: Set<string>) => void) {
     const next = new Set(set);
@@ -173,7 +187,7 @@ export default function ShapeEditor(props: Props) {
 
   const groupable = columns.filter((c) => ["string", "number", "date", "boolean"].includes(c.kind));
   const subtitle = kind === "dedupe" || kind === "aggregate" || kind === "validate" ? "Changes the records"
-    : kind === "predict" ? "BigQuery AI.PREDICT" : `${attribute} · ${col?.bq_type ?? ""}`;
+    : kind === "predict" ? "BigQuery AI.PREDICT" : kind === "extract" ? "BigQuery AI.GENERATE" : `${attribute} · ${col?.bq_type ?? ""}`;
 
   return (
     <div className="step-editor shape-editor">
@@ -348,6 +362,28 @@ export default function ShapeEditor(props: Props) {
           </div>
         )}
 
+        {kind === "extract" && (
+          <div className="form-rows">
+            <p className="muted small">
+              A language model in BigQuery reads each value and returns the part you describe, such as
+              "customer name" or "city". Records where it finds nothing are left empty. It runs once for each record:
+              the first preview can take a minute or two, and Google charges for each call.
+            </p>
+            <div className="field-row">
+              <label>Extract
+                <input value={what} onChange={(e) => setWhat(e.target.value)} aria-label="What to extract"
+                  placeholder="customer name" maxLength={300} />
+              </label>
+              <label>from
+                <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Text to extract from">
+                  <option value="">Choose…</option>
+                  {texts.map((c) => <option key={c.name}>{c.name}</option>)}
+                </select>
+              </label>
+            </div>
+          </div>
+        )}
+
         {(props.error || props.effect) && (
           <div className={`editor-status${props.error ? " error" : ""}`}>{props.error || props.effect}</div>
         )}
@@ -359,6 +395,19 @@ export default function ShapeEditor(props: Props) {
             <label><input type="radio" checked={fill} onChange={() => setFill(true)} /> Fill missing values of {label || "the attribute"}</label>
             <label><input type="radio" checked={!fill} onChange={() => setFill(false)} /> Create a new attribute</label>
             {!fill && <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder={`predicted_${label}`} aria-label="New attribute name" />}
+          </div>
+        )}
+        {kind === "extract" && (
+          <div className="radio-row">
+            <label><input type="radio" checked={fill} onChange={() => setFill(true)} /> Fill missing values of</label>
+            {fill && (
+              <select value={fillTarget} onChange={(e) => setFillTarget(e.target.value)} aria-label="Attribute to fill">
+                <option value="">Choose…</option>
+                {texts.filter((c) => c.name !== source).map((c) => <option key={c.name}>{c.name}</option>)}
+              </select>
+            )}
+            <label><input type="radio" checked={!fill} onChange={() => setFill(false)} /> Create a new attribute</label>
+            {!fill && <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="customer_name" aria-label="New attribute name" />}
           </div>
         )}
         <div className="spacer" />

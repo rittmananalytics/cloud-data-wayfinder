@@ -44,7 +44,8 @@ step() { echo; echo "== $*"; }
 
 step "Enabling APIs"
 gcloud services enable bigquery.googleapis.com storage.googleapis.com dataform.googleapis.com \
-  iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com --project "$PROJECT"
+  iam.googleapis.com iamcredentials.googleapis.com sts.googleapis.com aiplatform.googleapis.com \
+  --project "$PROJECT"
 
 step "Seed data in BigQuery ($LOCATION)"
 sed "s/@PROJECT@/$PROJECT/g; s/location = 'EU'/location = '$LOCATION'/" "$HERE/seed/seed.sql" \
@@ -92,6 +93,9 @@ gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$RUNN
   --role roles/bigquery.jobUser --condition=None >/dev/null
 gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$RUNNER" \
   --role roles/dataform.editor --condition=None >/dev/null
+# Extract from text calls a Gemini model through BigQuery AI.GENERATE.
+gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$RUNNER" \
+  --role roles/aiplatform.user --condition=None >/dev/null
 grant_dataset wayfinder_e2e READER "$RUNNER"
 grant_dataset "$WORK_DS" WRITER "$RUNNER"
 grant_dataset "$OUT_DS" READER "$RUNNER"
@@ -103,6 +107,8 @@ gcloud iam service-accounts add-iam-policy-binding "$DATAFORM_SA" --project "$PR
 step "Roles for the Dataform service account"
 gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$DATAFORM_SA" \
   --role roles/bigquery.jobUser --condition=None >/dev/null
+gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$DATAFORM_SA" \
+  --role roles/aiplatform.user --condition=None >/dev/null
 grant_dataset wayfinder_e2e READER "$DATAFORM_SA"
 grant_dataset "$OUT_DS" WRITER "$DATAFORM_SA"
 gcloud iam service-accounts add-iam-policy-binding "$DATAFORM_SA" --project "$PROJECT" \

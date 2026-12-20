@@ -15,7 +15,7 @@ from .bq import work_dataset_name
 from .catalog import Catalog
 from .dataform import DataformError, DataformRunner
 from .explore import Refinement, column_from_profile
-from .transform import (Compiled, Step, TransformError, check_training, column_stats_sql, compile_script,
+from .transform import (AI_KINDS, Compiled, Step, TransformError, check_extract, check_training, column_stats_sql, compile_script,
                         effect_sql, errors_sql, sqlx)
 
 PREVIEW_ROWS = 100
@@ -81,25 +81,30 @@ class Transformer:
 
     def _materialize(self, ds: dict[str, Any], table: str, cols: list[prof.Column],
                      steps: list[Step]) -> dict[int, str]:
-        """Save the output of each prediction step on the sample to a table.
+        """Save the output of each step that calls a model (Predict, Extract) on the sample to a table.
 
-        AI.PREDICT takes 30 seconds or more, so the sample's predictions are made
-        once and reused by every preview. The table name is a hash of the steps
+        AI.PREDICT and AI.GENERATE take 30 seconds or more and cost money, so the
+        sample's output is made once and reused by every preview. The table name is a hash of the steps
         up to and including the prediction, so a changed step makes a new table.
         """
         done: dict[int, str] = {}
         for i, step in enumerate(steps):
-            if step.kind != "predict":
+            if step.kind not in AI_KINDS:
                 continue
             if self.catalog.settings.warehouse == "local":
-                raise TransformError("Predict attribute needs BigQuery. It is not available in local mode.", i)
+                what = "Predict attribute" if step.kind == "predict" else "Extract from text"
+                raise TransformError(f"{what} needs BigQuery. It is not available in local mode.", i)
             key = hashlib.sha1(json.dumps([table, [_step_dict(s) for s in steps[:i + 1]]],
                                           sort_keys=True, default=str).encode()).hexdigest()[:16]
             target = f"{table.rsplit('.', 1)[0]}.wf_predict_{key}"
-            self._check_training(ds, table, cols, steps, i, done)
+            if step.kind == "predict":
+                # Checked each time, so a prediction saved before this check was added is refused too.
+                self._check_ai_step(ds, table, cols, steps, i, done)
             try:
                 self.wh.get_table(target)
             except Exception:  # noqa: BLE001 - not made yet
+                if step.kind != "predict":
+                    self._check_ai_step(ds, table, cols, steps, i, done)
                 sql = compile_script(table, cols, steps[:i + 1], materialized=done).sql
                 self.wh.query(
                     f"CREATE OR REPLACE TABLE {prof.quote(target)}\n"
@@ -108,12 +113,24 @@ class Transformer:
             done[i] = target
         return done
 
-    def _check_training(self, ds: dict[str, Any], table: str, cols: list[prof.Column], steps: list[Step],
-                        i: int, done: dict[int, str]) -> None:
-        """Count the records a prediction step would learn from, and refuse too few."""
+    def _check_ai_step(self, ds: dict[str, Any], table: str, cols: list[prof.Column], steps: list[Step],
+                       i: int, done: dict[int, str]) -> None:
+        """Before calling a model on the sample, check the records it would use.
+
+        Predict needs enough records with a value to learn from. Extract calls the
+        model once per record, so the number of records is capped.
+        """
         step = steps[i]
-        label = str(step.params.get("label") or "")
         before = compile_script(table, cols, steps[:i], materialized=done)
+        if step.kind == "extract":
+            p = step.params
+            cond = f"{prof.quote(str(p.get('source')))} IS NOT NULL"
+            if p.get("mode") == "fill":
+                cond += f" AND {prof.quote(str(p.get('target')))} IS NULL"
+            row = self._q(ds, f"SELECT COUNTIF({cond}) AS n FROM (\n{before.sql}\n)")[0]
+            check_extract(int(row["n"]), i)
+            return
+        label = str(step.params.get("label") or "")
         lc = next((c for c in before.columns if c.name == label), None)
         if lc is None:
             return  # compile_script reports the unknown attribute
@@ -372,8 +389,8 @@ class Transformer:
         info = self.wh.get_table(dataset_id)
         compiled: Compiled = compile_script(dataset_id, info.columns, steps)
         project, schema, table = self.output_target(ds, name)
-        if self.catalog.settings.warehouse == "local" and any(s.kind == "predict" for s in steps):
-            raise TransformError("Predict attribute needs BigQuery. It is not available in local mode.")
+        if self.catalog.settings.warehouse == "local" and any(s.kind in AI_KINDS for s in steps):
+            raise TransformError("Predict and Extract from text need BigQuery. They are not available in local mode.")
         if self.catalog.settings.multi_user:
             # Each user has their own output dataset, writable by them and by Dataform.
             self.wh.ensure_dataset(f"{project}.{schema}", ds.get("location") or "US")

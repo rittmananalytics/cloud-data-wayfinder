@@ -49,6 +49,7 @@ The menu shows the steps that fit the attribute's type, in three groups.
 | **Unnest into records…** | Turns each item of a list into its own record |
 | **Split into records…** | Splits text on a delimiter into one record per part |
 | **Predict missing values…** | Fills missing values with BigQuery `AI.PREDICT` (BigQuery only) |
+| **Extract from text…** | Pulls a value you describe in words out of a text attribute, with BigQuery `AI.GENERATE` (BigQuery only) |
 
 **Other**:
 
@@ -81,8 +82,11 @@ The buttons above the grid add steps that work on whole records:
 | **Delete records** | Deletes the records that match the current refinements |
 | **Keep records** | Keeps only the records that match the refinements |
 | **Predict** | Adds an attribute predicted by BigQuery `AI.PREDICT` from attributes you choose |
+| **Extract from text** | Pulls a value out of text with a language model, described in words (see below) |
 
 Prediction learns from the records that already have a value for the attribute, and fills only the records that are empty. It needs at least 20 records with a value. For text or true/false it can only predict values it has seen, and needs at least 3 records for each value on average. With fewer, the step reports an error instead of guessing the same value for every record. Choose attributes to predict from that are related to the one you predict: a free-text name or ID usually gives poor results.
+
+**Extract from text** reads each value of a text attribute and returns the part you describe in plain words, such as "customer name" from an opportunity name like "Rapha - Data Migration + BQ". It can fill the missing values of another text attribute, leaving existing values as they are, or create a new attribute. It is not a pattern or regular expression: a Gemini model in BigQuery (`AI.GENERATE`) reads the text. Records where the model finds nothing stay empty. The model runs once for each record, so previews on the sample stop at 10,000 records, and Google charges for each call. Previews run with your own Google credentials, so you need the Vertex AI User role (`roles/aiplatform.user`) in the Wayfinder project; **Create data set** runs it as the Dataform service account, which the installer gives the same role. Check a sample of the results: a model can return a wrong value.
 
 **Show whitespace** marks leading and trailing spaces in the grid.
 

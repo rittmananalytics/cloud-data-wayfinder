@@ -150,4 +150,27 @@ test.describe.serial("Transform: shape and suggestions", () => {
     const row = page.locator("tr", { has: page.locator("td.attr-name", { hasText: /^stars$/ }) });
     await expect(row.locator("td.num").first()).toHaveText("100%", { timeout: 240_000 });
   });
+
+  test("SHP-08 Extract from text pulls a described value out of text with BigQuery AI.GENERATE", async ({ page, api }) => {
+    await open(page, url);
+    if (!isBigQuery) {
+      // Local mode has no AI.GENERATE, so the option is not offered.
+      await expect(page.getByRole("button", { name: "Extract from text", exact: true })).toHaveCount(0);
+      return;
+    }
+    test.setTimeout(300_000);
+    await clearScript(api, ridesId);
+    await open(page, url);
+    await page.getByRole("button", { name: "Extract from text", exact: true }).click();
+    const ed = editor(page);
+    await ed.getByLabel("What to extract").fill("the word that describes the driver");
+    await ed.getByLabel("Text to extract from").selectOption("rider_note");
+    await ed.getByLabel("Create a new attribute").check();
+    await ed.getByLabel("New attribute name").fill("driver_word");
+    await ed.getByRole("button", { name: "Add to script" }).click();
+    await expect(steps(page)).toHaveCount(1, { timeout: 240_000 });
+    await expect(steps(page).first()).toContainText("Extract the word that describes the driver from rider_note as driver_word");
+    await expect(page.locator(".data-grid thead th", { hasText: "driver_word" })).toBeVisible({ timeout: 240_000 });
+    await clearScript(api, ridesId);
+  });
 });

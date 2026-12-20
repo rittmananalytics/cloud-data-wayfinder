@@ -80,7 +80,7 @@ read_secret() { gcloud secrets versions access latest --secret "$1" "${G[@]}" 2>
 step "Enabling APIs (takes a minute the first time)"
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
   sqladmin.googleapis.com secretmanager.googleapis.com bigquery.googleapis.com \
-  storage.googleapis.com dataform.googleapis.com iam.googleapis.com "${G[@]}"
+  storage.googleapis.com dataform.googleapis.com iam.googleapis.com aiplatform.googleapis.com "${G[@]}"
 
 step "Google sign-in (OAuth client)"
 CLIENT_ID="${CLIENT_ID:-$(read_secret wayfinder-google-client-id)}"
@@ -120,6 +120,8 @@ gcloud iam service-accounts add-iam-policy-binding "$DATAFORM_SA" --member "serv
 # Narrow this to specific datasets if users should not reach every table through Transform.
 bind "serviceAccount:$DATAFORM_SA" roles/bigquery.jobUser
 bind "serviceAccount:$DATAFORM_SA" roles/bigquery.dataEditor
+# Extract from text calls a Gemini model through BigQuery AI.GENERATE when the data set is created.
+bind "serviceAccount:$DATAFORM_SA" roles/aiplatform.user
 gcloud beta services identity create --service=dataform.googleapis.com "${G[@]}" >/dev/null 2>&1 || true
 gcloud iam service-accounts add-iam-policy-binding "$DATAFORM_SA" \
   --member "serviceAccount:service-$PROJECT_NUMBER@gcp-sa-dataform.iam.gserviceaccount.com" \
@@ -129,6 +131,10 @@ step "Users' access to run queries in $PROJECT"
 bind "user:$ADMIN" roles/bigquery.jobUser
 [ -z "$GRANT_DOMAIN" ] || bind "domain:$GRANT_DOMAIN" roles/bigquery.jobUser
 [ -z "$GRANT_GROUP" ] || bind "group:$GRANT_GROUP" roles/bigquery.jobUser
+# Extract from text previews call a Gemini model (AI.GENERATE) with the user's own credentials.
+bind "user:$ADMIN" roles/aiplatform.user
+[ -z "$GRANT_DOMAIN" ] || bind "domain:$GRANT_DOMAIN" roles/aiplatform.user
+[ -z "$GRANT_GROUP" ] || bind "group:$GRANT_GROUP" roles/aiplatform.user
 
 step "Cloud SQL for PostgreSQL ($DB_TIER; the first run takes about 10 minutes)"
 if ! exists gcloud sql instances describe "$INSTANCE" "${G[@]}"; then

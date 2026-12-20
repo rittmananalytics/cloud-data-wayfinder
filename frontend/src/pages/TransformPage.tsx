@@ -44,6 +44,9 @@ function touched(step: TransformStep | null | undefined): string[] {
     const label = String(step.params?.label ?? "");
     return [step.params?.mode === "fill" ? label : step.new_attribute || `predicted_${label}`];
   }
+  if (step.kind === "extract") {
+    return [step.params?.mode === "fill" ? String(step.params?.target ?? "") : step.new_attribute || ""].filter(Boolean);
+  }
   return [step.new_attribute || step.attribute || ""].filter(Boolean);
 }
 
@@ -261,11 +264,11 @@ export default function TransformPage() {
     const kinds: Record<string, EditorKind | ShapeKind> = {
       custom: "custom", group: "group", bin: "bin", split: "split", replace: "replace",
       rename: "rename", fill_null: "fill_null", flatten: "flatten", unnest: "unnest", dedupe: "dedupe",
-      aggregate: "aggregate", validate: "validate", predict: "predict",
+      aggregate: "aggregate", validate: "validate", predict: "predict", extract: "extract",
     };
     const kind = kinds[s.kind] ?? (s.kind === "convert" && s.params?.format ? "convert" : null);
     if (!kind) return;
-    setEditor({ kind, attribute: s.attribute || s.new_attribute || String(s.params?.label ?? ""), index: i });
+    setEditor({ kind, attribute: s.attribute || s.new_attribute || String(s.params?.label ?? s.params?.source ?? ""), index: i });
     setPending(null);
   }
 
@@ -472,6 +475,7 @@ export default function TransformPage() {
             <button className="toggle" onClick={() => openEditor("aggregate", "")}>Aggregate</button>
             <button className="toggle" onClick={() => openEditor("validate", "")}>Validation rule</button>
             {bigquery && <button className="toggle" onClick={() => openEditor("predict", "")}>Predict</button>}
+            {bigquery && <button className="toggle" onClick={() => openEditor("extract", "")}>Extract from text</button>}
             <button className="toggle" disabled={!refinements.length || busy} onClick={() => filterRecords("delete")}
               title={refinements.length ? "Delete the records that match the refinements" : "Refine the data first"}>Delete records</button>
             <button className="toggle" disabled={!refinements.length || busy} onClick={() => filterRecords("keep")}

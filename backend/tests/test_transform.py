@@ -389,3 +389,32 @@ def test_predict_needs_enough_training_records():
         check_training("x", True, 100, 60, 40, 0)
     check_training("x", True, 100, 60, 5, 0)
     check_training("n", False, 100, 25, 25, 0)  # numbers: no per-value rule
+
+
+def test_extract_from_text():
+    from wayfinder.transform import check_extract
+    cols = [Column("Opportunity_name", "STRING"), Column("Customer_name", "STRING"),
+            Column("amount", "INT64")]
+    fill = compile_script("p.d.t", cols, [Step.from_dict({"kind": "extract", "params": {
+        "source": "Opportunity_name", "what": "customer name", "mode": "fill", "target": "Customer_name"}})])
+    assert fill.labels == ["Extract customer name from Opportunity_name into missing Customer_name"]
+    # Only empty values are filled; the model is not called when the text is empty.
+    assert "REPLACE (IF(`Customer_name` IS NULL, IF(`Opportunity_name` IS NULL, NULL, NULLIF(TRIM(AI.GENERATE(" in fill.sql
+    assert "output_schema => 'value STRING').value), '')), `Customer_name`) AS `Customer_name`)" in fill.sql
+    assert "customer name" in fill.sql
+    new = compile_script("p.d.t", cols, [Step.from_dict({"kind": "extract", "new_attribute": "customer", "params": {
+        "source": "Opportunity_name", "what": "customer's name"}})])
+    assert [c.name for c in new.columns][-1] == "customer"
+    assert "customer\\'s name" in new.sql
+    with pytest.raises(TransformError, match="must be text to extract"):
+        compile_script("p.d.t", cols, [Step.from_dict({"kind": "extract", "new_attribute": "x", "params": {
+            "source": "amount", "what": "x"}})])
+    with pytest.raises(TransformError, match="Describe what to extract"):
+        compile_script("p.d.t", cols, [Step.from_dict({"kind": "extract", "new_attribute": "x", "params": {
+            "source": "Opportunity_name", "what": " "}})])
+    with pytest.raises(TransformError, match="must be text to fill"):
+        compile_script("p.d.t", cols, [Step.from_dict({"kind": "extract", "params": {
+            "source": "Opportunity_name", "what": "x", "mode": "fill", "target": "amount"}})])
+    check_extract(10_000, 0)
+    with pytest.raises(TransformError, match="10,001 records"):
+        check_extract(10_001, 0)

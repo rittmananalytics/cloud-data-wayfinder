@@ -40,9 +40,11 @@ FALSE_WORDS = ("false", "f", "no", "n", "0")
 
 KINDS = ("convert", "trim", "case", "replace", "split", "group", "bin", "date_trunc", "date_part",
          "fill_null", "round", "custom", "rename", "delete_attribute", "filter",
-         "flatten", "unnest", "dedupe", "aggregate", "validate", "predict")
+         "flatten", "unnest", "dedupe", "aggregate", "validate", "predict", "extract")
 # Steps that change the shape of the data (records or attributes), not one value.
-SHAPE_KINDS = ("flatten", "unnest", "dedupe", "aggregate", "validate", "predict")
+SHAPE_KINDS = ("flatten", "unnest", "dedupe", "aggregate", "validate", "predict", "extract")
+# Steps that call a model in BigQuery; their output on the sample is saved to a table.
+AI_KINDS = ("predict", "extract")
 # Steps that remove or add records; their effect is a record count.
 RECORD_KINDS = ("filter", "validate", "dedupe", "aggregate", "unnest")
 AGG_FUNCTIONS = ("count", "count_distinct", "sum", "avg", "min", "max")
@@ -182,6 +184,11 @@ def describe(step: Step) -> str:
         if p.get("mode") == "fill":
             return f"Predict missing {p.get('label')}"
         return f"Predict {p.get('label')} as {target}"
+    if k == "extract":
+        what = str(p.get("what") or "").strip()[:80]
+        if p.get("mode") == "fill":
+            return f"Extract {what} from {p.get('source')} into missing {p.get('target')}"
+        return f"Extract {what} from {p.get('source')} as {step.new_attribute}"
     if k == "filter":
         verb = "Keep" if p.get("mode") == "keep" else "Delete"
         if not step.condition:
@@ -601,7 +608,61 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
         body = f"SELECT * EXCEPT ({except_}), {_q(out)} AS {_q(target)} FROM {source}"
         return body, cols + [prof.Column(target, out_type)]
 
+    if k == "extract":
+        source, what = str(p.get("source") or ""), str(p.get("what") or "").strip()
+        sc = by_name.get(source)
+        if sc is None:
+            raise TransformError("Choose the attribute to extract from", i)
+        if sc.repeated or sc.bq_type != "STRING":
+            raise TransformError(f"{source} must be text to extract from it", i)
+        if not what:
+            raise TransformError("Describe what to extract, for example \"customer name\"", i)
+        if len(what) > MAX_EXTRACT_WHAT:
+            raise TransformError(f"Keep the description under {MAX_EXTRACT_WHAT} characters", i)
+        value = extract_expression(source, what)
+        if p.get("mode") == "fill":
+            target = str(p.get("target") or "")
+            tc = by_name.get(target)
+            if tc is None:
+                raise TransformError("Choose the attribute to fill", i)
+            if tc.repeated or tc.bq_type != "STRING":
+                raise TransformError(f"{target} must be text to fill it with extracted values", i)
+            if target == source:
+                raise TransformError("Fill a different attribute from the one you extract from", i)
+            body = (f"SELECT * REPLACE (IF({_q(target)} IS NULL, {value}, {_q(target)}) AS {_q(target)}) "
+                    f"FROM {prev}")
+            return body, cols
+        name = step.new_attribute or ""
+        _check_new_name(name, by_name, i)
+        return f"SELECT *, {value} AS {_q(name)} FROM {prev}", cols + [prof.Column(name, "STRING")]
+
     raise TransformError(f"Unknown transform: {k}", i)
+
+
+MAX_EXTRACT_WHAT = 300
+MAX_EXTRACT_ROWS = 10_000
+
+
+def extract_expression(source: str, what: str) -> str:
+    """BigQuery AI.GENERATE call that pulls a described value out of a text attribute.
+
+    The model is called only for records where the text has a value. An empty
+    answer, or a failed call, gives NULL.
+    """
+    instruction = (f"Extract this from the text below: {what}. Reply with the value only, exactly as "
+                   "it appears in the text where possible, with no other words. If the text does not "
+                   "contain it, reply with an empty string.\n\nText: ")
+    call = (f"AI.GENERATE(CONCAT({_string_literal(instruction)}, {_q(source)}), "
+            "output_schema => 'value STRING').value")
+    return f"IF({_q(source)} IS NULL, NULL, NULLIF(TRIM({call}), ''))"
+
+
+def check_extract(rows: int, index: int) -> None:
+    """Refuse to call the model for more sample records than the limit."""
+    if rows > MAX_EXTRACT_ROWS:
+        raise TransformError(
+            f"Extract calls the model once for each record, and {rows:,} records in the sample need it. "
+            f"The limit is {MAX_EXTRACT_ROWS:,}: filter the records first, or lower the sample size", index)
 
 
 MIN_TRAINING_ROWS = 20
@@ -762,7 +823,7 @@ def effect_sql(source_table: str, source_columns: list[prof.Column], steps: list
     if last.kind in ("aggregate", "unnest"):
         return (f"WITH a AS ({before.sql}), b AS ({after.sql})\n"
                 "SELECT (SELECT COUNT(*) FROM a) AS records_before, (SELECT COUNT(*) FROM b) AS records_after")
-    if last.kind in ("delete_attribute", "rename", "flatten", "predict"):
+    if last.kind in ("delete_attribute", "rename", "flatten", "predict", "extract"):
         return None
     expr, _ = step_expression(last, by_name, len(steps) - 1)
     target = last.new_attribute

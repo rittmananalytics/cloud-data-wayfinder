@@ -103,6 +103,7 @@ export default function ColumnMenu({ column, onQuick, onEditor, onClose, bigquer
   if (k === "list") advanced.push({ label: "Unnest into records…", run: () => onEditor("unnest") });
   if (k === "string") advanced.push({ label: "Split into records…", run: () => onEditor("unnest") });
   if (bigquery && PREDICTABLE.has(column.bq_type)) advanced.push({ label: "Predict missing values…", run: () => onEditor("predict") });
+  if (bigquery && column.bq_type === "STRING") advanced.push({ label: "Extract from text…", run: () => onEditor("extract") });
   advanced.push(
     { label: "Fill missing values…", run: () => onEditor("fill_null") },
     { label: "Custom transform (SQL)…", run: () => onEditor("custom") },

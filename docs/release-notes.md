@@ -1,5 +1,11 @@
 # Cloud Data Wayfinder release notes
 
+## v1.4 (2026-12-20)
+
+- **Extract from text** (Transform, BigQuery only). Describe what to pull out of a text attribute in plain words, such as "customer name" from an opportunity name. A Gemini model in BigQuery (`AI.GENERATE`) reads each value. Fill the missing values of another attribute or create a new one. Previews are capped at 10,000 records of the sample. The installer gives users and the Dataform service account the Vertex AI User role and enables the Vertex AI API.
+- **Predict checks its training data.** Predict now refuses to run when fewer than 20 records have a value, or, for text and true/false, when there is only one value or fewer than 3 records per value. Before, a few labelled records gave the same prediction for almost every record.
+- **Tests.** Backend: 112 tests. Playwright: 84 criteria (SHP-08 added).
+
 ## v1.3 (2026-12-20)
 
 - **User guide.** A guide to every part of Wayfinder, with screenshots, in `docs/user-guide`. The **?** button in the top bar opens it in the app, at the page for the screen you are on.
