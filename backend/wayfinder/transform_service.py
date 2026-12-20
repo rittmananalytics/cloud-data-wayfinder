@@ -140,8 +140,29 @@ class Transformer:
                           f"FROM (\n{before.sql}\n)")[0]
         check_training(label, classify, int(row["total"]), int(row["labelled"]), int(row["distinct_values"]), i)
 
+    def _resolve_joins(self, ds: dict[str, Any], steps: list[Step]) -> None:
+        """Give each Join step the other data set's attributes, read from BigQuery now."""
+        for i, step in enumerate(steps):
+            if step.kind != "join" or not step.params.get("dataset"):
+                continue
+            other_id = str(step.params["dataset"])
+            other = self.store.get_dataset(other_id)
+            if not other:
+                raise TransformError(f"{other_id} is not in the Catalog", i)
+            loc, other_loc = (ds.get("location") or "").upper(), (other.get("location") or "").upper()
+            if loc and other_loc and loc != other_loc:
+                raise TransformError(f"{other['name']} is in {other_loc} and this data set is in {loc}. "
+                                     "BigQuery can only join data sets in the same location", i)
+            try:
+                info = self.wh.get_table(other_id)
+            except Exception as exc:  # noqa: BLE001 - usually no access
+                raise TransformError(f"Cannot read {other_id}: {str(exc)[:200]}", i) from exc
+            step.params["schema"] = {c.name: {"type": c.bq_type, "mode": c.mode} for c in info.columns}
+            step.params.setdefault("name", other.get("name") or other_id)
+
     def _compile(self, ds: dict[str, Any], table: str, cols: list[prof.Column], steps: list[Step],
                  refinements: list[Refinement] | None = None) -> tuple[Compiled, dict[int, str]]:
+        self._resolve_joins(ds, steps)
         compile_script(table, cols, steps)  # check the script before running any prediction
         done = self._materialize(ds, table, cols, steps)
         return compile_script(table, cols, steps, refinements, materialized=done), done
@@ -163,6 +184,7 @@ class Transformer:
         labels = []
         try:
             _, _, table, cols = self._base(dataset_id)
+            self._resolve_joins(ds, steps)
             labels = compile_script(table, cols, steps).labels
         except TransformError:
             pass
@@ -387,6 +409,7 @@ class Transformer:
             raise TransformError("Table names use letters, numbers and _, and start with a letter or _")
         ds = self._dataset(dataset_id)
         info = self.wh.get_table(dataset_id)
+        self._resolve_joins(ds, steps)
         compiled: Compiled = compile_script(dataset_id, info.columns, steps)
         project, schema, table = self.output_target(ds, name)
         if self.catalog.settings.warehouse == "local" and any(s.kind in AI_KINDS for s in steps):

@@ -108,7 +108,7 @@ export default function ProjectDatasetsDialog({ project, attrsFor, onClose, onCh
           ))}
           {!project.datasets.length && <li className="muted">No data sets yet.</li>}
         </ul>
-        <div className="row">
+        <div className="row ds-add-row">
           <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Data set to add">
             <option value="">Add a data set…</option>
             {available.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.id})</option>)}

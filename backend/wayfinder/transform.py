@@ -40,13 +40,15 @@ FALSE_WORDS = ("false", "f", "no", "n", "0")
 
 KINDS = ("convert", "trim", "case", "replace", "split", "group", "bin", "date_trunc", "date_part",
          "fill_null", "round", "custom", "rename", "delete_attribute", "filter",
-         "flatten", "unnest", "dedupe", "aggregate", "validate", "predict", "extract")
+         "flatten", "unnest", "dedupe", "aggregate", "validate", "predict", "extract", "join")
 # Steps that change the shape of the data (records or attributes), not one value.
-SHAPE_KINDS = ("flatten", "unnest", "dedupe", "aggregate", "validate", "predict", "extract")
+SHAPE_KINDS = ("flatten", "unnest", "dedupe", "aggregate", "validate", "predict", "extract", "join")
+JOIN_TYPES = {"left": "LEFT JOIN", "inner": "INNER JOIN", "full": "FULL OUTER JOIN"}
+MAX_JOIN_KEYS = 4
 # Steps that call a model in BigQuery; their output on the sample is saved to a table.
 AI_KINDS = ("predict", "extract")
 # Steps that remove or add records; their effect is a record count.
-RECORD_KINDS = ("filter", "validate", "dedupe", "aggregate", "unnest")
+RECORD_KINDS = ("filter", "validate", "dedupe", "aggregate", "unnest", "join")
 AGG_FUNCTIONS = ("count", "count_distinct", "sum", "avg", "min", "max")
 PATH_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
 # Types that can be compared directly in PARTITION BY and GROUP BY.
@@ -184,6 +186,10 @@ def describe(step: Step) -> str:
         if p.get("mode") == "fill":
             return f"Predict missing {p.get('label')}"
         return f"Predict {p.get('label')} as {target}"
+    if k == "join":
+        keys = ", ".join(str(x.get("left")) for x in p.get("keys") or [])
+        how = {"inner": "matching records only", "full": "all records from both"}.get(str(p.get("how")), "")
+        return f"Join {p.get('name') or str(p.get('dataset', '')).split('.')[-1]} on {keys}" + (f" ({how})" if how else "")
     if k == "extract":
         what = str(p.get("what") or "").strip()[:80]
         if p.get("mode") == "fill":
@@ -636,7 +642,82 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
         _check_new_name(name, by_name, i)
         return f"SELECT *, {value} AS {_q(name)} FROM {prev}", cols + [prof.Column(name, "STRING")]
 
+    if k == "join":
+        return _join_step(step, cols, by_name, prev, i)
+
     raise TransformError(f"Unknown transform: {k}", i)
+
+
+def _join_step(step: Step, cols: list[prof.Column], by_name: dict[str, prof.Column], prev: str,
+               i: int) -> tuple[str, list[prof.Column]]:
+    """Add attributes from another data set, matched on one or more key attributes.
+
+    ``params``: dataset (table ID), how (left, inner, full), keys [{left, right}],
+    columns (right attributes to add; default all but the keys), prefix for the new
+    names, one_match (keep one record of the other data set per key, so the join
+    cannot multiply records; default true). ``schema`` ({name: {type, mode}}) is the
+    other data set's columns, filled in by the service before compiling.
+    """
+    p = step.params
+    right = str(p.get("dataset") or "")
+    schema: dict[str, dict[str, str]] = p.get("schema") or {}
+    if not right:
+        raise TransformError("Choose the data set to join", i)
+    if not schema:
+        raise TransformError(f"Cannot read the attributes of {right}", i)
+    how = str(p.get("how") or "left")
+    if how not in JOIN_TYPES:
+        raise TransformError("Choose how to join: left, inner or full", i)
+    keys = [k for k in p.get("keys") or [] if k.get("left") or k.get("right")]
+    if not keys:
+        raise TransformError("Choose the attributes to join on", i)
+    if len(keys) > MAX_JOIN_KEYS:
+        raise TransformError(f"Join on at most {MAX_JOIN_KEYS} attributes", i)
+    on = []
+    for key in keys:
+        left, rname = str(key.get("left") or ""), str(key.get("right") or "")
+        lc, rc = by_name.get(left), schema.get(rname)
+        if lc is None:
+            raise TransformError(f"Unknown attribute: {left}", i)
+        if rc is None:
+            raise TransformError(f"{rname or 'The key'} is not an attribute of {right}", i)
+        if not lc.is_groupable or rc.get("mode") == "REPEATED":
+            raise TransformError(f"Cannot join on {left}", i)
+        a, b = f"l.{_q(left)}", f"r.{_q(rname)}"
+        if lc.bq_type != rc.get("type"):
+            a, b = f"CAST({a} AS STRING)", f"CAST({b} AS STRING)"
+        on.append(f"{a} = {b}")
+    right_keys = [str(k.get("right")) for k in keys]
+    wanted = p.get("columns")
+    if wanted is None:
+        wanted = [c for c in schema if c not in right_keys]
+    wanted = [str(c) for c in dict.fromkeys(wanted)]
+    if not wanted:
+        raise TransformError("Choose at least one attribute to add", i)
+    prefix = str(p.get("prefix") or "")
+    taken = {c.lower() for c in by_name}
+    added: list[prof.Column] = []
+    sel = []
+    for c in wanted:
+        info = schema.get(c)
+        if info is None:
+            raise TransformError(f"{c} is not an attribute of {right}", i)
+        name = prefix + c
+        if not NAME_RE.match(name):
+            raise TransformError(f"{name} is not a valid attribute name", i)
+        if name.lower() in taken:
+            raise TransformError(f"There is already an attribute called {name}. Add a prefix for the new attributes", i)
+        taken.add(name.lower())
+        sel.append(f"r.{_q(c)} AS {_q(name)}")
+        added.append(prof.Column(name, str(info.get("type") or "STRING"), str(info.get("mode") or "NULLABLE")))
+    inner_cols = ", ".join(_q(c) for c in dict.fromkeys(right_keys + wanted))
+    inner = f"SELECT {inner_cols} FROM {_q(right)}"
+    if p.get("one_match", True):
+        part = ", ".join(_q(k) for k in dict.fromkeys(right_keys))
+        inner += f" WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY {part}) = 1"
+    body = (f"SELECT l.*, {', '.join(sel)} FROM {prev} AS l {JOIN_TYPES[how]} ({inner}) AS r "
+            f"ON {' AND '.join(on)}")
+    return body, cols + added
 
 
 MAX_EXTRACT_WHAT = 300
@@ -820,7 +901,7 @@ def effect_sql(source_table: str, source_columns: list[prof.Column], steps: list
     if last.kind in ("filter", "validate", "dedupe"):
         return (f"WITH a AS ({before.sql}), b AS ({after.sql})\n"
                 "SELECT (SELECT COUNT(*) FROM a) - (SELECT COUNT(*) FROM b) AS removed")
-    if last.kind in ("aggregate", "unnest"):
+    if last.kind in ("aggregate", "unnest", "join"):
         return (f"WITH a AS ({before.sql}), b AS ({after.sql})\n"
                 "SELECT (SELECT COUNT(*) FROM a) AS records_before, (SELECT COUNT(*) FROM b) AS records_after")
     if last.kind in ("delete_attribute", "rename", "flatten", "predict", "extract"):

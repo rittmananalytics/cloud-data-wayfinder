@@ -243,3 +243,32 @@ def test_outliers_by_group_run_locally(catalog):
     assert [(g["group"], g["outlier"]) for g in out["groups"][:2]] == [("London", True), ("Manchester", False)]
     assert round(out["groups"][0]["score"], 2) == 3.37
     assert analyst.outliers("p.wayfinder_e2e.rides", "city", "count", "", [])["outliers"] == 0
+
+
+def test_join_runs_locally(catalog):
+    from wayfinder.transform import Step, TransformError
+    from wayfinder.transform_service import Transformer
+
+    catalog.scan_dataset("p.wayfinder_e2e", profile=True)
+    wh = catalog.wh
+    t = Transformer(catalog, lambda: LocalDataformRunner(wh))
+    rides, cities = "p.wayfinder_e2e.rides", "p.wayfinder_e2e.cities"
+    join = {"kind": "join", "params": {"dataset": cities, "keys": [{"left": "city", "right": "city"}],
+                                       "columns": ["nation", "population"]}}
+    out = t.preview(rides, [Step.from_dict(join)], [])
+    assert out["effect"] == {"records_before": 1200, "records_after": 1200}
+    assert {c["name"] for c in out["columns"]} >= {"nation", "population"}
+    london = [r for r in out["rows"] if r["city"] == "London"][0]
+    assert london["nation"] == "England"
+    inner = {**join, "params": {**join["params"], "how": "inner"}}
+    assert t.preview(rides, [Step.from_dict(inner)], [])["total"] == 1200
+    # A clash with an existing attribute asks for a prefix.
+    clash = {**join, "params": {**join["params"], "columns": ["city"]}}
+    with pytest.raises(TransformError, match="Add a prefix"):
+        t.preview(rides, [Step.from_dict(clash)], [])
+    prefixed = {**join, "params": {**join["params"], "columns": ["city"], "prefix": "c_"}}
+    assert "c_city" in {c["name"] for c in t.preview(rides, [Step.from_dict(prefixed)], [])["columns"]}
+    # Create data set joins the full tables.
+    run_ = t.refresh_run(t.create_dataset(rides, [Step.from_dict(join)], "rides_with_nation")["id"])
+    assert run_["state"] == "succeeded"
+    assert wh.query(f"SELECT COUNT(*) AS n FROM `{run_['target_table']}` WHERE nation = 'Scotland'")[0]["n"] == 120

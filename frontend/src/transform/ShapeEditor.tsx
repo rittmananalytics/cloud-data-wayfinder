@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, Refinement, TransformColumn, TransformField, TransformStep } from "../api";
+import { api, Attribute, Dataset, Refinement, TransformColumn, TransformField, TransformStep } from "../api";
 
 /** Editors for steps that change the shape of the data, not one value. */
-export type ShapeKind = "flatten" | "unnest" | "dedupe" | "aggregate" | "validate" | "predict" | "extract";
+export type ShapeKind = "flatten" | "unnest" | "dedupe" | "aggregate" | "validate" | "predict" | "extract" | "join";
 
 export const SHAPE_TITLES: Record<ShapeKind, string> = {
   flatten: "Flatten",
@@ -12,9 +12,12 @@ export const SHAPE_TITLES: Record<ShapeKind, string> = {
   validate: "Validation rule",
   predict: "Predict attribute",
   extract: "Extract from text",
+  join: "Join data sets",
 };
 
-export const SHAPE_KINDS: ShapeKind[] = ["flatten", "unnest", "dedupe", "aggregate", "validate", "predict", "extract"];
+export const SHAPE_KINDS: ShapeKind[] = ["flatten", "unnest", "dedupe", "aggregate", "validate", "predict", "extract", "join"];
+const MAX_JOIN_KEYS = 4;
+interface JoinKey { left: string; right: string }
 
 const JSON_TYPES = ["STRING", "INT64", "FLOAT64", "NUMERIC", "BOOL", "DATE", "DATETIME", "TIMESTAMP"];
 const MEASURES: [string, string][] = [
@@ -97,6 +100,17 @@ export default function ShapeEditor(props: Props) {
   const [what, setWhat] = useState(String(p.what ?? ""));
   const [fillTarget, setFillTarget] = useState(String(p.target ?? ""));
 
+  // Join
+  const [others, setOthers] = useState<Dataset[] | null>(null);
+  const [other, setOther] = useState(String(p.dataset ?? ""));
+  const [otherAttrs, setOtherAttrs] = useState<Attribute[] | null>(null);
+  const [how, setHow] = useState(String(p.how ?? "left"));
+  const [joinKeys, setJoinKeys] = useState<JoinKey[]>((p.keys as JoinKey[]) ?? [{ left: "", right: "" }]);
+  const [addCols, setAddCols] = useState<Set<string> | null>(p.columns ? new Set(p.columns as string[]) : null);
+  const [prefix, setPrefix] = useState(String(p.prefix ?? ""));
+  const [oneMatch, setOneMatch] = useState(p.one_match !== false);
+  const joinable = columns.filter((c) => ["string", "number", "date", "boolean"].includes(c.kind) && !c.bq_type.endsWith("[]"));
+
   const stepsKey = JSON.stringify(props.steps);
   useEffect(() => {
     if (kind !== "flatten") return;
@@ -115,6 +129,31 @@ export default function ShapeEditor(props: Props) {
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, attribute, props.datasetId, stepsKey]);
+
+  useEffect(() => {
+    if (kind !== "join") return;
+    api.search({ sort: "name" }).then((r) => setOthers(r.items.filter((d) => d.id !== props.datasetId && d.status === "ready")))
+      .catch(() => setOthers([]));
+  }, [kind, props.datasetId]);
+
+  // The other data set's attributes; keys default to attributes with the same name.
+  useEffect(() => {
+    if (kind !== "join" || !other) { setOtherAttrs(null); return; }
+    let live = true;
+    api.detail(other).then((d) => {
+      if (!live) return;
+      setOtherAttrs(d.attributes);
+      const names = new Set(d.attributes.map((a) => a.name));
+      if (!initial || p.dataset !== other) {
+        const shared = joinable.filter((c) => names.has(c.name)).slice(0, 1).map((c) => ({ left: c.name, right: c.name }));
+        const keys = shared.length ? shared : [{ left: "", right: "" }];
+        setJoinKeys(keys);
+        setAddCols(new Set(d.attributes.map((a) => a.name).filter((n) => !keys.some((k) => k.right === n))));
+      }
+    }).catch(() => live && setOtherAttrs([]));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, other]);
 
   // Default features: every attribute a prediction can use, except the label.
   useEffect(() => {
@@ -145,6 +184,16 @@ export default function ShapeEditor(props: Props) {
           params: { label, features: [...features].filter((f) => f !== label), mode: fill ? "fill" : "new" },
           new_attribute: fill ? "" : target.trim(),
         };
+      case "join": {
+        const otherName = others?.find((d) => d.id === other)?.name ?? String(p.name ?? "");
+        return {
+          kind,
+          params: {
+            dataset: other, name: otherName, how, keys: joinKeys.filter((k) => k.left && k.right),
+            columns: [...(addCols ?? [])], prefix: prefix.trim(), one_match: oneMatch,
+          },
+        };
+      }
       case "extract":
         return {
           kind,
@@ -164,10 +213,11 @@ export default function ShapeEditor(props: Props) {
       case "aggregate": return measures.length > 0 && measures.every((m) => m.name.trim() && (m.fn === "count" || m.attribute));
       case "validate": return !!rule.trim() && (useRefinements ? props.refinements.length > 0 : !!expression.trim());
       case "predict": return !!label && features.size > 0 && features.size <= MAX_FEATURES;
+      case "join": return !!other && joinKeys.some((k) => k.left && k.right) && (addCols?.size ?? 0) > 0;
       case "extract": return !!source && !!what.trim() && (fill ? !!fillTarget && fillTarget !== source : !!target.trim());
     }
     return false;
-  }, [kind, fields, isList, delimiter, keepRecord, orderBy, measures, rule, useRefinements, expression, label, features, props.refinements.length, source, what, fill, fillTarget, target]);
+  }, [kind, fields, isList, delimiter, keepRecord, orderBy, measures, rule, useRefinements, expression, label, features, props.refinements.length, source, what, fill, fillTarget, target, other, joinKeys, addCols]);
 
   function toggle(set: Set<string>, name: string, update: (s: Set<string>) => void) {
     const next = new Set(set);
@@ -187,7 +237,7 @@ export default function ShapeEditor(props: Props) {
 
   const groupable = columns.filter((c) => ["string", "number", "date", "boolean"].includes(c.kind));
   const subtitle = kind === "dedupe" || kind === "aggregate" || kind === "validate" ? "Changes the records"
-    : kind === "predict" ? "BigQuery AI.PREDICT" : kind === "extract" ? "BigQuery AI.GENERATE" : `${attribute} · ${col?.bq_type ?? ""}`;
+    : kind === "predict" ? "BigQuery AI.PREDICT" : kind === "extract" ? "BigQuery AI.GENERATE" : kind === "join" ? "Adds attributes from another data set" : `${attribute} · ${col?.bq_type ?? ""}`;
 
   return (
     <div className="step-editor shape-editor">
@@ -362,6 +412,56 @@ export default function ShapeEditor(props: Props) {
           </div>
         )}
 
+        {kind === "join" && (
+          <div className="form-rows">
+            <div className="field-row">
+              <label>Join with
+                <select value={other} onChange={(e) => setOther(e.target.value)} aria-label="Data set to join">
+                  <option value="">{others === null ? "Loading…" : "Choose a data set…"}</option>
+                  {(others ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              </label>
+            </div>
+            {other && otherAttrs && <>
+              <span className="small">Match records where:</span>
+              {joinKeys.map((k, i) => (
+                <div className="field-row join-key" key={i}>
+                  <select value={k.left} aria-label={`Key ${i + 1} in this data set`}
+                    onChange={(e) => setJoinKeys(joinKeys.map((x, j) => j === i ? { ...x, left: e.target.value } : x))}>
+                    <option value="">This data set…</option>
+                    {joinable.map((c) => <option key={c.name}>{c.name}</option>)}
+                  </select>
+                  <span>=</span>
+                  <select value={k.right} aria-label={`Key ${i + 1} in the other data set`}
+                    onChange={(e) => {
+                      const right = e.target.value;
+                      setJoinKeys(joinKeys.map((x, j) => j === i ? { ...x, right } : x));
+                      if (addCols?.has(right)) { const next = new Set(addCols); next.delete(right); setAddCols(next); }
+                    }}>
+                    <option value="">Other data set…</option>
+                    {otherAttrs.filter((a) => !a.bq_type.endsWith("[]")).map((a) => <option key={a.name}>{a.name}</option>)}
+                  </select>
+                  {joinKeys.length > 1 && (
+                    <button type="button" className="link small" onClick={() => setJoinKeys(joinKeys.filter((_, j) => j !== i))}>Remove</button>
+                  )}
+                </div>
+              ))}
+              {joinKeys.length < MAX_JOIN_KEYS && (
+                <button type="button" className="link small" onClick={() => setJoinKeys([...joinKeys, { left: "", right: "" }])}>+ Another key</button>
+              )}
+              <span className="small">Attributes to add ({addCols?.size ?? 0}):</span>
+              <div className="check-grid" role="group" aria-label="Attributes to add">
+                {otherAttrs.map((a) => (
+                  <label key={a.name} className="check small">
+                    <input type="checkbox" checked={addCols?.has(a.name) ?? false}
+                      onChange={() => toggle(addCols ?? new Set(), a.name, setAddCols)} /> {a.name}
+                  </label>
+                ))}
+              </div>
+            </>}
+          </div>
+        )}
+
         {kind === "extract" && (
           <div className="form-rows">
             <p className="muted small">
@@ -395,6 +495,17 @@ export default function ShapeEditor(props: Props) {
             <label><input type="radio" checked={fill} onChange={() => setFill(true)} /> Fill missing values of {label || "the attribute"}</label>
             <label><input type="radio" checked={!fill} onChange={() => setFill(false)} /> Create a new attribute</label>
             {!fill && <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder={`predicted_${label}`} aria-label="New attribute name" />}
+          </div>
+        )}
+        {kind === "join" && (
+          <div className="radio-row">
+            <label><input type="radio" checked={how === "left"} onChange={() => setHow("left")} /> Keep all records here</label>
+            <label><input type="radio" checked={how === "inner"} onChange={() => setHow("inner")} /> Keep matching records only</label>
+            <label><input type="radio" checked={how === "full"} onChange={() => setHow("full")} /> Keep all records from both</label>
+            <label className="check small" title="If several records in the other data set match, use one of them, so records here are not repeated">
+              <input type="checkbox" checked={oneMatch} onChange={(e) => setOneMatch(e.target.checked)} /> One match per record
+            </label>
+            <input value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="Prefix for new names (optional)" aria-label="Prefix" />
           </div>
         )}
         {kind === "extract" && (

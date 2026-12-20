@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page } from "@playwright/test";
-import { isBigQuery, ridesId, seed } from "../env";
+import { citiesId, isBigQuery, ridesId, seed } from "../env";
 import { enc, expect, open, test } from "../fixtures";
 
 // Steps that change the shape of the data, and suggested steps. These run on
@@ -171,6 +171,25 @@ test.describe.serial("Transform: shape and suggestions", () => {
     await expect(steps(page)).toHaveCount(1, { timeout: 240_000 });
     await expect(steps(page).first()).toContainText("Extract the word that describes the driver from rider_note as driver_word");
     await expect(page.locator(".data-grid thead th", { hasText: "driver_word" })).toBeVisible({ timeout: 240_000 });
+    await clearScript(api, ridesId);
+  });
+
+  test("SHP-09 Join adds attributes from another data set, matched on a key", async ({ page, api }) => {
+    await clearScript(api, ridesId);
+    await open(page, url);
+    await page.getByRole("button", { name: "Join", exact: true }).click();
+    const ed = editor(page);
+    await ed.getByLabel("Data set to join").selectOption(citiesId);
+    // The shared attribute name is the default key.
+    await expect(ed.getByLabel("Key 1 in this data set")).toHaveValue("city");
+    await expect(ed.getByLabel("Key 1 in the other data set")).toHaveValue("city");
+    await ed.getByRole("group", { name: "Attributes to add" }).getByLabel("population", { exact: true }).uncheck();
+    await ed.getByRole("button", { name: "Preview" }).click();
+    await expect(ed).toContainText(`${seed.rides.toLocaleString()} records became ${seed.rides.toLocaleString()} records`);
+    await ed.getByRole("button", { name: "Add to script" }).click();
+    await expect(steps(page).first()).toContainText("Join cities on city");
+    await expect(page.locator(".data-grid thead th", { hasText: "nation" })).toBeVisible();
+    await expect(page.locator(".data-grid thead th", { hasText: /^population/ })).toHaveCount(0);
     await clearScript(api, ridesId);
   });
 });

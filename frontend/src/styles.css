@@ -539,7 +539,7 @@ td.picked { background: var(--highlight-soft); }
 .project-ds-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .project-ds-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .project-ds-actions { display: flex; gap: 10px; flex-shrink: 0; }
-.modal .row select { flex: 1; }
+.modal .row select { flex: 1; min-width: 0; }
 .project-card .card-link { text-decoration: none; }
 .modal-actions a.btn { text-decoration: none; }
 
@@ -841,3 +841,11 @@ td.picked { background: var(--highlight-soft); }
 .outliers-table tr.outlier .outlier-mark { background: #c2413a; }
 .outlier-flag { margin-left: 6px; padding: 0 5px; font-size: 11px; color: #c2413a; border: 1px solid #c2413a; border-radius: 4px; }
 .outlier-bar-head { min-width: 220px; }
+
+/* Discover: data sets dialog. Long data set names must not widen the select past the dialog. */
+.ds-add-row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.ds-add-row select { flex: 1 1 auto; min-width: 0; width: 100%; text-overflow: ellipsis; }
+.ds-add-row .btn { flex: none; }
+.modal .project-ds-list li { min-width: 0; overflow-wrap: anywhere; }
+.form-rows > .link { align-self: flex-start; }
+.join-key { align-items: center; }

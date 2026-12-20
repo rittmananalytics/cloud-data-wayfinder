@@ -44,6 +44,9 @@ function touched(step: TransformStep | null | undefined): string[] {
     const label = String(step.params?.label ?? "");
     return [step.params?.mode === "fill" ? label : step.new_attribute || `predicted_${label}`];
   }
+  if (step.kind === "join") {
+    return ((step.params?.columns as string[]) ?? []).map((c) => `${step.params?.prefix ?? ""}${c}`);
+  }
   if (step.kind === "extract") {
     return [step.params?.mode === "fill" ? String(step.params?.target ?? "") : step.new_attribute || ""].filter(Boolean);
   }
@@ -264,7 +267,7 @@ export default function TransformPage() {
     const kinds: Record<string, EditorKind | ShapeKind> = {
       custom: "custom", group: "group", bin: "bin", split: "split", replace: "replace",
       rename: "rename", fill_null: "fill_null", flatten: "flatten", unnest: "unnest", dedupe: "dedupe",
-      aggregate: "aggregate", validate: "validate", predict: "predict", extract: "extract",
+      aggregate: "aggregate", validate: "validate", predict: "predict", extract: "extract", join: "join",
     };
     const kind = kinds[s.kind] ?? (s.kind === "convert" && s.params?.format ? "convert" : null);
     if (!kind) return;
@@ -474,6 +477,7 @@ export default function TransformPage() {
             <button className="toggle" onClick={() => openEditor("dedupe", "")}>Remove duplicates</button>
             <button className="toggle" onClick={() => openEditor("aggregate", "")}>Aggregate</button>
             <button className="toggle" onClick={() => openEditor("validate", "")}>Validation rule</button>
+            <button className="toggle" onClick={() => openEditor("join", "")}>Join</button>
             {bigquery && <button className="toggle" onClick={() => openEditor("predict", "")}>Predict</button>}
             {bigquery && <button className="toggle" onClick={() => openEditor("extract", "")}>Extract from text</button>}
             <button className="toggle" disabled={!refinements.length || busy} onClick={() => filterRecords("delete")}
