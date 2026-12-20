@@ -82,6 +82,8 @@ The buttons above the grid add steps that work on whole records:
 | **Keep records** | Keeps only the records that match the refinements |
 | **Predict** | Adds an attribute predicted by BigQuery `AI.PREDICT` from attributes you choose |
 
+Prediction learns from the records that already have a value for the attribute, and fills only the records that are empty. It needs at least 20 records with a value. For text or true/false it can only predict values it has seen, and needs at least 3 records for each value on average. With fewer, the step reports an error instead of guessing the same value for every record. Choose attributes to predict from that are related to the one you predict: a free-text name or ID usually gives poor results.
+
 **Show whitespace** marks leading and trailing spaces in the grid.
 
 ### Suggestions

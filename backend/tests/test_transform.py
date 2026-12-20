@@ -374,3 +374,18 @@ def test_predict_fill_and_new_attribute():
     with pytest.raises(TransformError, match="cannot be used to predict"):
         compile_script("p.d.t", cols, [Step.from_dict({"kind": "predict", "params": {
             "label": "stars", "features": ["start_time"]}})])
+
+
+def test_predict_needs_enough_training_records():
+    from wayfinder.transform import check_training
+    # 3 of 75 records labelled, each with its own value: refused.
+    with pytest.raises(TransformError, match="Only 3 of 75 records have a value for Customer_name"):
+        check_training("Customer_name", True, 75, 3, 3, 0)
+    with pytest.raises(TransformError, match="nothing to learn from"):
+        check_training("x", True, 75, 0, 0, 0)
+    with pytest.raises(TransformError, match="same value"):
+        check_training("x", True, 100, 50, 1, 0)
+    with pytest.raises(TransformError, match="40 different values"):
+        check_training("x", True, 100, 60, 40, 0)
+    check_training("x", True, 100, 60, 5, 0)
+    check_training("n", False, 100, 25, 25, 0)  # numbers: no per-value rule

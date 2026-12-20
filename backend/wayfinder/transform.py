@@ -604,6 +604,33 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
     raise TransformError(f"Unknown transform: {k}", i)
 
 
+MIN_TRAINING_ROWS = 20
+MIN_ROWS_PER_VALUE = 3
+
+
+def check_training(label: str, classify: bool, total: int, labelled: int, distinct: int, index: int) -> None:
+    """Refuse a prediction whose training data is too small to give useful results.
+
+    AI.PREDICT learns from the records that have a value for the label. With a few
+    labelled records it returns the same value for almost every record, and a
+    text label can only be predicted as a value that is already in the data.
+    """
+    if labelled == 0:
+        raise TransformError(f"No records have a value for {label}, so there is nothing to learn from", index)
+    have = f"Only {labelled:,} of {total:,} records have a value for {label}"
+    if labelled < MIN_TRAINING_ROWS:
+        raise TransformError(
+            f"{have}. Predict learns from records that have a value, and needs at least {MIN_TRAINING_ROWS}", index)
+    if classify and distinct < 2:
+        raise TransformError(f"Every record with a value for {label} has the same value, so there is nothing to predict",
+                             index)
+    if classify and labelled < MIN_ROWS_PER_VALUE * distinct:
+        raise TransformError(
+            f"{labelled:,} records have a value for {label}, with {distinct:,} different values. "
+            f"Predict can only choose one of the values it has seen, and needs at least "
+            f"{MIN_ROWS_PER_VALUE} records for each value on average", index)
+
+
 def errors_sql(compiled: "Compiled", steps: list[Step]) -> str | None:
     """Records that fail each validation rule, as JSON text, or None when there are no rules."""
     sources = compiled.sql.rsplit("\n", 1)[0]  # The WITH clause, without the final SELECT.

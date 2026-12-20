@@ -15,7 +15,7 @@ from .bq import work_dataset_name
 from .catalog import Catalog
 from .dataform import DataformError, DataformRunner
 from .explore import Refinement, column_from_profile
-from .transform import (Compiled, Step, TransformError, column_stats_sql, compile_script,
+from .transform import (Compiled, Step, TransformError, check_training, column_stats_sql, compile_script,
                         effect_sql, errors_sql, sqlx)
 
 PREVIEW_ROWS = 100
@@ -96,6 +96,7 @@ class Transformer:
             key = hashlib.sha1(json.dumps([table, [_step_dict(s) for s in steps[:i + 1]]],
                                           sort_keys=True, default=str).encode()).hexdigest()[:16]
             target = f"{table.rsplit('.', 1)[0]}.wf_predict_{key}"
+            self._check_training(ds, table, cols, steps, i, done)
             try:
                 self.wh.get_table(target)
             except Exception:  # noqa: BLE001 - not made yet
@@ -106,6 +107,21 @@ class Transformer:
                     f"{sql}", location=ds.get("location") or None)
             done[i] = target
         return done
+
+    def _check_training(self, ds: dict[str, Any], table: str, cols: list[prof.Column], steps: list[Step],
+                        i: int, done: dict[int, str]) -> None:
+        """Count the records a prediction step would learn from, and refuse too few."""
+        step = steps[i]
+        label = str(step.params.get("label") or "")
+        before = compile_script(table, cols, steps[:i], materialized=done)
+        lc = next((c for c in before.columns if c.name == label), None)
+        if lc is None:
+            return  # compile_script reports the unknown attribute
+        classify = lc.bq_type in ("STRING", "BOOL", "BOOLEAN")
+        q = prof.quote(label)
+        row = self._q(ds, f"SELECT COUNT(*) AS total, COUNT({q}) AS labelled, COUNT(DISTINCT {q}) AS distinct_values "
+                          f"FROM (\n{before.sql}\n)")[0]
+        check_training(label, classify, int(row["total"]), int(row["labelled"]), int(row["distinct_values"]), i)
 
     def _compile(self, ds: dict[str, Any], table: str, cols: list[prof.Column], steps: list[Step],
                  refinements: list[Refinement] | None = None) -> tuple[Compiled, dict[int, str]]:
