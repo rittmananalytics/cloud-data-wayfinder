@@ -194,3 +194,41 @@ def test_schedules_on_postgres():
     assert store.claim(row, t0 + timedelta(hours=3)) and not store.claim(row, t0 + timedelta(hours=3))
     store.delete(1, s["target_table"])
     db.execute("DROP TABLE wf_schedules")
+
+
+def test_tick_token_audiences(monkeypatch):
+    """A job saved under the run.app address keeps working after a move to a custom domain."""
+    import pytest
+    from fastapi import HTTPException
+    from google.oauth2 import id_token
+    from starlette.requests import Request
+
+    from wayfinder import api
+
+    sa = "wayfinder-app@p.iam.gserviceaccount.com"
+
+    class S:
+        multi_user = True
+        scheduler_service_account = sa
+        public_url = "https://wayfinder.example.com"
+
+    monkeypatch.setattr(api, "get_settings", lambda: S)
+    claims = {}
+    monkeypatch.setattr(id_token, "verify_oauth2_token", lambda token, req, aud: dict(claims))
+
+    def call(host):
+        scope = {"type": "http", "method": "POST", "path": "/api/schedules/tick", "scheme": "http",
+                 "query_string": b"", "server": (host, 80),
+                 "headers": [(b"host", host.encode()), (b"authorization", b"Bearer t")]}
+        api._check_scheduler(Request(scope))
+
+    for aud, host in [("https://wayfinder.example.com", "wayfinder.example.com"),
+                      ("https://wf-123.europe-west2.run.app", "wf-123.europe-west2.run.app")]:
+        claims.update(aud=aud, email=sa, email_verified=True)
+        call(host)
+    claims.update(aud="https://other.example.com")
+    with pytest.raises(HTTPException):
+        call("wf-123.europe-west2.run.app")
+    claims.update(aud="https://wayfinder.example.com", email="someone@example.com")
+    with pytest.raises(HTTPException):
+        call("wayfinder.example.com")

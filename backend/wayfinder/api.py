@@ -1227,11 +1227,17 @@ def _check_scheduler(request: Request) -> None:
     from google.auth.transport.requests import Request as GoogleRequest
     from google.oauth2 import id_token
 
-    audience = (settings.public_url or str(request.base_url)).rstrip("/")
+    # The job's audience is the public address it was saved with, or the address it calls.
+    # Both count, so jobs saved before a move to a custom domain keep working.
+    audiences = {f"https://{request.url.netloc}", str(request.base_url).rstrip("/")}
+    if settings.public_url:
+        audiences.add(settings.public_url.rstrip("/"))
     try:
-        claims = id_token.verify_oauth2_token(auth[7:].strip(), GoogleRequest(), audience)
+        claims = id_token.verify_oauth2_token(auth[7:].strip(), GoogleRequest(), None)
     except Exception as exc:  # noqa: BLE001 - any bad token
         raise HTTPException(403, "Not allowed") from exc
+    if claims.get("aud") not in audiences:
+        raise HTTPException(403, "Not allowed")
     if claims.get("email") != expected or not claims.get("email_verified"):
         raise HTTPException(403, "Not allowed")
 

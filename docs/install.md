@@ -19,6 +19,7 @@ To try Wayfinder without Google Cloud first, use local mode (DuckDB). See [Local
 | Who can sign in | `--domain` | One email domain, such as `example.com`. Leave it out to allow any Google account the consent screen allows |
 | Who can run queries | `--grant-domain`, `--grant-group` | Gives BigQuery Job User on this project, which every user needs. You can also grant it one person at a time |
 | Language model | `--llm` | Off unless you choose `anthropic` or `vertex` |
+| Web address | `--hostname` | Your own domain name, such as `wayfinder.example.com`. Leave it out to use the `run.app` address |
 
 ## Run it
 
@@ -37,6 +38,7 @@ deploy/install.sh --project my-project --admin-email you@example.com \
 | `--service` | Cloud Run service name. Default `wayfinder` |
 | `--db-tier` | Cloud SQL machine type. Default `db-f1-micro` |
 | `--client-id`, `--client-secret` | OAuth client. If left out, the script asks for them |
+| `--hostname` | Serve Wayfinder at this domain name through a load balancer. See [Your own domain name](#your-own-domain-name) |
 | `--llm` | `anthropic`, `vertex` or `off`. Turns the optional language-model features on or off. `anthropic` reads the key from `ANTHROPIC_API_KEY` or asks for it, and keeps it in Secret Manager. `vertex` gives the app's service account Vertex AI User; enable the Claude model in Vertex AI Model Garden first |
 
 ## One manual step: the sign-in client
@@ -47,7 +49,7 @@ Google does not let a script create an OAuth client, so the script stops once an
    - `.../auth/bigquery`
    - `.../auth/devstorage.read_only`
    - `.../auth/drive.readonly` (only used to read BigQuery external tables over Google Sheets; users can untick it)
-2. Create a **Web application** client with the redirect URI the script prints (`https://<service>-<project number>.<region>.run.app/api/auth/callback`).
+2. Create a **Web application** client with the redirect URI the script prints (`https://<service>-<project number>.<region>.run.app/api/auth/callback`, or `https://<hostname>/api/auth/callback` with `--hostname`).
 3. Paste the client ID and secret into the script. They are kept in Secret Manager, so re-runs do not ask again.
 
 ## Who can sign in
@@ -100,7 +102,25 @@ BigQuery cannot query across locations, so Wayfinder keeps a working data set fo
 
 - **Iceberg files on Cloud Storage** need a BigLake connection. Create one with `bq mk --connection --location=EU --connection_type=CLOUD_RESOURCE wayfinder-biglake`, give the connection's service account Storage Object Viewer on the bucket, and enter `project.eu.wayfinder-biglake` under **BigLake connection** on the Administration page.
 - **Language model**: re-run the script with `--llm anthropic` (Claude API key) or `--llm vertex` (Claude on Vertex AI, billed to the project). See the [user guide](user-guide/language-model.md).
-- **Your own domain name**: the script uses the `run.app` address. To use your own, map a domain to the service ([Cloud Run custom domains](https://cloud.google.com/run/docs/mapping-custom-domains)), add `https://<your domain>/api/auth/callback` to the OAuth client, and set `WAYFINDER_PUBLIC_URL` on the service. Re-running the script sets it back to the `run.app` address, so set it again after each run.
+
+## Your own domain name
+
+Add `--hostname` to serve Wayfinder at your own address:
+
+```bash
+deploy/install.sh --project my-project --admin-email you@example.com \
+  --domain example.com --grant-domain example.com --hostname wayfinder.example.com
+```
+
+The script adds a global external HTTPS load balancer in front of the Cloud Run service: a static IP address (`wayfinder-lb-ip`), a serverless network endpoint group, a backend service, a Google-managed certificate for the hostname, and a rule that sends `http://` on to `https://`. It sets `WAYFINDER_PUBLIC_URL` to `https://<hostname>`. Later runs keep the hostname without the option.
+
+At the end the script prints three steps:
+
+1. **DNS**: add an A record from the hostname to the IP address it prints. With Cloudflare, set **Proxy status** to **DNS only** (grey cloud). Google issues and renews the certificate only when the name points straight at the load balancer.
+2. **Sign-in**: add `https://<hostname>/api/auth/callback` to the OAuth client's **Authorized redirect URIs**.
+3. **Certificate**: wait until it is `ACTIVE`, 15 to 60 minutes after the A record resolves. Until then the address gives a TLS error. The script prints the command to check.
+
+Sign-in then works only at the new address. The load balancer adds about US$18 a month. To change the hostname, run the script again with the new `--hostname`: it makes a new certificate and moves the load balancer to it.
 
 ## Updating
 
@@ -114,6 +134,19 @@ gcloud sql instances delete wayfinder --project my-project
 for s in $(gcloud secrets list --project my-project --filter="name~wayfinder-" --format="value(name)"); do gcloud secrets delete "$s" --project my-project --quiet; done
 gcloud iam service-accounts delete wayfinder-app@my-project.iam.gserviceaccount.com --project my-project
 gcloud iam service-accounts delete wayfinder-dataform@my-project.iam.gserviceaccount.com --project my-project
+```
+
+If you used `--hostname`, remove the load balancer first:
+
+```bash
+G="--global --project my-project --quiet"
+gcloud compute forwarding-rules delete wayfinder-lb-https $G; gcloud compute forwarding-rules delete wayfinder-lb-http $G
+gcloud compute target-https-proxies delete wayfinder-lb-https $G; gcloud compute target-http-proxies delete wayfinder-lb-http $G
+gcloud compute url-maps delete wayfinder-lb-map $G; gcloud compute url-maps delete wayfinder-lb-redirect $G
+gcloud compute backend-services delete wayfinder-lb-backend $G
+gcloud compute network-endpoint-groups delete wayfinder-lb-neg --region europe-west2 --project my-project --quiet
+for c in $(gcloud compute ssl-certificates list --project my-project --filter="name~^wayfinder-cert-" --format="value(name)"); do gcloud compute ssl-certificates delete "$c" $G; done
+gcloud compute addresses delete wayfinder-lb-ip $G
 ```
 
 Then delete the `wayfinder_work_*` and `wayfinder_out_*` BigQuery data sets, the `wayfinder` Dataform repository and the OAuth client if you no longer need them. Use your own project, region and service name in place of `my-project`, `europe-west2` and `wayfinder`.

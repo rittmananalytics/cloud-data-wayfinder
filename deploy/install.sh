@@ -7,6 +7,8 @@
 #   - Cloud SQL for PostgreSQL instance "wayfinder" with database and user "wayfinder"
 #   - secrets in Secret Manager: OAuth client secret, encryption key, database URL
 #   - Cloud Run service "wayfinder", built from this folder by Cloud Build
+#   - with --hostname: a global external HTTPS load balancer with a static IP and a
+#     Google-managed certificate, so Wayfinder runs at https://<hostname>
 #
 # Users sign in with Google. Wayfinder reads BigQuery and Cloud Storage with each
 # user's own access. Each user also needs BigQuery Job User on the project
@@ -17,18 +19,22 @@
 #       [--region europe-west2] [--domain example.com] [--grant-domain example.com]
 #       [--grant-group wayfinder-users@example.com] [--service wayfinder]
 #       [--db-tier db-f1-micro] [--client-id ID --client-secret SECRET]
-#       [--llm anthropic|vertex|off]
+#       [--llm anthropic|vertex|off] [--hostname wayfinder.example.com]
 #
 # --llm turns on the optional language-model features (Ask, suggested steps, suggested
 # descriptions). anthropic uses the Claude API: the key is read from ANTHROPIC_API_KEY,
 # or asked for, and kept in Secret Manager. vertex uses Claude on Vertex AI in this project
 # (enable the Claude model in Vertex AI Model Garden first). off turns them off.
 #
+# --hostname serves Wayfinder at your own domain name through a load balancer. The script
+# prints the IP address for the DNS A record and the sign-in redirect URI to add. Later runs
+# keep the hostname without the option. See docs/install.md, "Your own domain name".
+#
 # Re-running is safe: existing resources are kept, and Wayfinder is rebuilt and redeployed.
 set -euo pipefail
 
 PROJECT=""; REGION="europe-west2"; ADMIN=""; DOMAIN=""; GRANT_DOMAIN=""; GRANT_GROUP=""
-SERVICE="wayfinder"; DB_TIER="db-f1-micro"; CLIENT_ID=""; CLIENT_SECRET=""; LLM=""
+SERVICE="wayfinder"; DB_TIER="db-f1-micro"; CLIENT_ID=""; CLIENT_SECRET=""; LLM=""; HOSTNAME_=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) PROJECT="$2"; shift 2 ;;
@@ -42,7 +48,8 @@ while [ $# -gt 0 ]; do
     --client-id) CLIENT_ID="$2"; shift 2 ;;
     --client-secret) CLIENT_SECRET="$2"; shift 2 ;;
     --llm) LLM="$2"; shift 2 ;;
-    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+    --hostname) HOSTNAME_="$2"; shift 2 ;;
+    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
     *) echo "Unknown option $1 (see --help)"; exit 1 ;;
   esac
 done
@@ -58,9 +65,20 @@ DATAFORM_SA="wayfinder-dataform@$PROJECT.iam.gserviceaccount.com"
 INSTANCE="wayfinder"
 CONNECTION="$PROJECT:$REGION:$INSTANCE"
 PROJECT_NUMBER="$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')"
-URL="https://$SERVICE-$PROJECT_NUMBER.$REGION.run.app"
-REDIRECT="$URL/api/auth/callback"
+RUN_URL="https://$SERVICE-$PROJECT_NUMBER.$REGION.run.app"
 G=(--project "$PROJECT" --quiet)
+LB="$SERVICE-lb"
+# Keep the hostname from an earlier run: it is the domain on the load balancer's certificate.
+if [ -z "$HOSTNAME_" ]; then
+  CERT="$(gcloud compute target-https-proxies describe "$LB-https" --global --project "$PROJECT" \
+    --format='value(sslCertificates[0].basename())' 2>/dev/null || true)"
+  [ -z "$CERT" ] || HOSTNAME_="$(gcloud compute ssl-certificates describe "$CERT" --global \
+    --project "$PROJECT" --format='value(managed.domains[0])' 2>/dev/null || true)"
+fi
+HOSTNAME_="$(printf '%s' "$HOSTNAME_" | tr 'A-Z' 'a-z' | sed -e 's#^https://##' -e 's#^http://##' -e 's#/.*$##')"
+URL="${HOSTNAME_:+https://$HOSTNAME_}"
+URL="${URL:-$RUN_URL}"
+REDIRECT="$URL/api/auth/callback"
 
 step() { echo; echo "== $*"; }
 exists() { "$@" >/dev/null 2>&1; }
@@ -82,6 +100,7 @@ gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregi
   sqladmin.googleapis.com secretmanager.googleapis.com bigquery.googleapis.com \
   storage.googleapis.com dataform.googleapis.com iam.googleapis.com aiplatform.googleapis.com \
   cloudscheduler.googleapis.com "${G[@]}"
+[ -z "$HOSTNAME_" ] || gcloud services enable compute.googleapis.com "${G[@]}"
 
 step "Google sign-in (OAuth client)"
 CLIENT_ID="${CLIENT_ID:-$(read_secret wayfinder-google-client-id)}"
@@ -207,6 +226,63 @@ gcloud run deploy "$SERVICE" --source "$ROOT" --region "$REGION" \
 # policy blocks public access.
 gcloud run services add-iam-policy-binding "$SERVICE" --region "$REGION" \
   --member "serviceAccount:$APP_SA" --role roles/run.invoker "${G[@]}" >/dev/null
+
+if [ -n "$HOSTNAME_" ]; then
+  step "Load balancer for https://$HOSTNAME_"
+  exists gcloud compute addresses describe "$LB-ip" --global "${G[@]}" ||
+    gcloud compute addresses create "$LB-ip" --global --ip-version=IPV4 "${G[@]}"
+  IP="$(gcloud compute addresses describe "$LB-ip" --global --format='value(address)' "${G[@]}")"
+  exists gcloud compute network-endpoint-groups describe "$LB-neg" --region "$REGION" "${G[@]}" ||
+    gcloud compute network-endpoint-groups create "$LB-neg" --region "$REGION" \
+      --network-endpoint-type=serverless --cloud-run-service="$SERVICE" "${G[@]}"
+  if ! exists gcloud compute backend-services describe "$LB-backend" --global "${G[@]}"; then
+    gcloud compute backend-services create "$LB-backend" --global \
+      --load-balancing-scheme=EXTERNAL_MANAGED "${G[@]}"
+    gcloud compute backend-services add-backend "$LB-backend" --global \
+      --network-endpoint-group="$LB-neg" --network-endpoint-group-region="$REGION" "${G[@]}"
+  fi
+  exists gcloud compute url-maps describe "$LB-map" --global "${G[@]}" ||
+    gcloud compute url-maps create "$LB-map" --default-service="$LB-backend" --global "${G[@]}"
+  # A certificate's domain cannot change, so each hostname gets its own certificate.
+  CERT="$SERVICE-cert-$(printf '%s' "$HOSTNAME_" | tr -c 'a-z0-9\n' '-' | cut -c1-40)"
+  exists gcloud compute ssl-certificates describe "$CERT" --global "${G[@]}" ||
+    gcloud compute ssl-certificates create "$CERT" --domains="$HOSTNAME_" --global "${G[@]}"
+  if exists gcloud compute target-https-proxies describe "$LB-https" --global "${G[@]}"; then
+    gcloud compute target-https-proxies update "$LB-https" --global --ssl-certificates="$CERT" \
+      --global-ssl-certificates "${G[@]}" >/dev/null
+  else
+    gcloud compute target-https-proxies create "$LB-https" --global --url-map="$LB-map" \
+      --ssl-certificates="$CERT" --global-ssl-certificates "${G[@]}"
+  fi
+  exists gcloud compute forwarding-rules describe "$LB-https" --global "${G[@]}" ||
+    gcloud compute forwarding-rules create "$LB-https" --global --load-balancing-scheme=EXTERNAL_MANAGED \
+      --address="$LB-ip" --target-https-proxy="$LB-https" --ports=443 "${G[@]}"
+  # Plain http:// requests are sent on to https://.
+  if ! exists gcloud compute url-maps describe "$LB-redirect" --global "${G[@]}"; then
+    printf 'name: %s\ndefaultUrlRedirect:\n  httpsRedirect: true\n  redirectResponseCode: MOVED_PERMANENTLY_DEFAULT\n' \
+      "$LB-redirect" | gcloud compute url-maps import "$LB-redirect" --global "${G[@]}"
+  fi
+  exists gcloud compute target-http-proxies describe "$LB-http" --global "${G[@]}" ||
+    gcloud compute target-http-proxies create "$LB-http" --global --url-map="$LB-redirect" "${G[@]}"
+  exists gcloud compute forwarding-rules describe "$LB-http" --global "${G[@]}" ||
+    gcloud compute forwarding-rules create "$LB-http" --global --load-balancing-scheme=EXTERNAL_MANAGED \
+      --address="$LB-ip" --target-http-proxy="$LB-http" --ports=80 "${G[@]}"
+  CERT_STATUS="$(gcloud compute ssl-certificates describe "$CERT" --global \
+    --format='value(managed.status)' "${G[@]}")"
+  cat <<EOT
+
+Your own domain name: https://$HOSTNAME_
+ 1. In your DNS, add an A record: $HOSTNAME_ -> $IP
+    (Cloudflare: Proxy status "DNS only", grey cloud. Google can only issue and renew the
+    certificate when the name points straight at this IP address.)
+ 2. In the OAuth client, add the authorized redirect URI: $REDIRECT
+    https://console.cloud.google.com/auth/clients?project=$PROJECT
+ 3. Wait for the certificate. It is $CERT_STATUS now and turns ACTIVE 15 to 60 minutes
+    after the A record resolves. Check it with:
+    gcloud compute ssl-certificates describe $CERT --global --project $PROJECT --format='value(managed.status)'
+ Sign-in only works at https://$HOSTNAME_ from now on, not at the run.app address.
+EOT
+fi
 
 cat <<EOT
 
