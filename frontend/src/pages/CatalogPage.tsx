@@ -84,10 +84,16 @@ export default function CatalogPage() {
 
   // The Quick Look panel opens under the row of the selected card, so track the column count.
   useLayoutEffect(() => {
-    const el = gridRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setColumns(Math.max(1, Math.floor(el.clientWidth / CARD_MIN_WIDTH))));
-    ro.observe(el);
+    // Measure the panel the grid sits in, not the grid, so the column count follows the window
+    // and cannot widen the grid it is measured from.
+    const panel = gridRef.current?.parentElement;
+    if (!panel) return;
+    const ro = new ResizeObserver(() => {
+      const style = getComputedStyle(panel);
+      const width = panel.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      setColumns(Math.max(1, Math.floor((width + 14) / (CARD_MIN_WIDTH + 14))));
+    });
+    ro.observe(panel);
     return () => ro.disconnect();
   }, []);
 

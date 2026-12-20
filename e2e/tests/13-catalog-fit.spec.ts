@@ -11,10 +11,16 @@ test("CAT-12 the catalog and quick look fit the window, even with long names", a
   const res = await request.post("/api/datasets/files", { data: { uri: talksURI, format: "csv", name, location } });
   expect(res.ok()).toBeTruthy();
   await waitReady(request, (await res.json()).id);
-  for (const width of [1024, 1440]) {
+  for (const width of [1024, 1288, 1440, 2000]) {
     await page.setViewportSize({ width, height: 900 });
     await open(page, "/");
     expect(await overflow(page)).toEqual({ page: 0, main: 0 });
+    // Every card sits inside the panel.
+    const outside = await page.evaluate(() => {
+      const right = document.querySelector(".catalog-main")!.getBoundingClientRect().right;
+      return Array.from(document.querySelectorAll(".card")).filter((c) => c.getBoundingClientRect().right > right).length;
+    });
+    expect(outside).toBe(0);
     await page.locator(".card", { hasText: name.slice(0, 20) }).first().click();
     await expect(page.locator(".quicklook")).toBeVisible();
     expect(await overflow(page)).toEqual({ page: 0, main: 0 });
