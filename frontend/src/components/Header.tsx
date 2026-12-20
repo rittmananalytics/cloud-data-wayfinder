@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { useSession } from "../auth/session";
 import Icon from "./Icon";
+import Logo from "./Logo";
 
 export default function Header() {
   const [q, setQ] = useState("");
@@ -32,9 +33,8 @@ export default function Header() {
 
   return (
     <header className="header">
-      <Link to="/" className="brand">
-        <Icon name="compass" size={22} />
-        <span>Wayfinder</span>
+      <Link to="/" className="brand" aria-label="Wayfinder home">
+        <Logo size={24} reversed />
       </Link>
       <form className="header-search" onSubmit={submit} role="search">
         <input

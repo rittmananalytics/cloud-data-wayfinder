@@ -7,7 +7,7 @@ import { MapChart } from "./maps";
 
 // Categorical palette, fixed order (validated set). One series uses the brand primary.
 export const SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
-const SINGLE = "#4b5bd6";
+const SINGLE = "#4F60FF";
 const OTHER = "#9aa3b2";
 const MAX_SERIES = 7; // plus "Other"
 const MAX_SCATTER_COLOURS = 3;

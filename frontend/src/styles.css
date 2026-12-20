@@ -1,20 +1,22 @@
-/* Wayfinder palette: slate neutrals, indigo primary, amber highlight. */
+/* Wayfinder palette, from the identity sheet: indigo primary on cool neutrals, amber highlight. */
 :root {
-  --ink: #1e2433;
-  --ink-2: #4a5468;
-  --muted: #7a8396;
-  --line: #dfe3ea;
-  --bg: #f4f6f9;
+  --ink: #181B25;
+  --ink-2: #4F5564;
+  --muted: #6B7080;
+  --line: #E1E1E9;
+  --bg: #F7F7FA;
   --panel: #ffffff;
-  --header: #1b2135;
-  --primary: #4b5bd6;
-  --primary-soft: #e8ebfb;
+  --header: #1F2433;
+  --header-line: #383C48;
+  --primary: #4F60FF;
+  --primary-dark: #3F4FE0;
+  --primary-soft: #EEF0FF;
   --highlight: #f2a83b;
   --highlight-soft: #fff4e2;
   --danger: #c2413a;
   --ok: #2f8f5b;
   --radius: 6px;
-  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: "Inter Variable", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   font-size: 14px;
   color: var(--ink);
   background: var(--bg);
@@ -36,11 +38,14 @@ a { color: var(--primary); }
 
 /* Header */
 .header { display: flex; align-items: center; gap: 24px; height: 48px; padding: 0 16px; background: var(--header); color: #fff; }
-.brand { display: flex; align-items: center; gap: 8px; color: #fff; text-decoration: none; font-weight: 600; font-size: 16px; letter-spacing: 0.2px; }
-.brand svg { color: var(--highlight); }
+.brand { display: flex; align-items: center; color: #fff; text-decoration: none; }
+.wf-logo { display: inline-flex; align-items: center; gap: 0.4em; font-weight: 600; letter-spacing: -0.04em; line-height: 1; }
+.wf-logo .wf-mark { flex-shrink: 0; }
+.wf-wordmark { padding-bottom: 0.08em; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .header-search { margin-left: auto; display: flex; width: 340px; }
-.header-search input { flex: 1; border: 0; border-radius: 4px 0 0 4px; }
-.header-search button { background: var(--primary); color: #fff; padding: 0 10px; border-radius: 0 4px 4px 0; }
+.header-search input { flex: 1; border: 0; border-radius: 6px 0 0 6px; }
+.header-search button { background: var(--primary); color: #fff; padding: 0 10px; border-radius: 0 6px 6px 0; }
 .header-icons { display: flex; gap: 14px; }
 .header-icons button { color: #c9cfdd; }
 .header-icons button:hover { color: #fff; }
@@ -48,6 +53,7 @@ a { color: var(--primary); }
 /* Buttons and controls */
 .btn { padding: 6px 12px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
 .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn.primary:hover:not(:disabled) { background: var(--primary-dark); border-color: var(--primary-dark); }
 .btn.small { padding: 3px 8px; font-size: 12px; }
 .link { color: var(--primary); }
 .link:hover { text-decoration: underline; }
@@ -515,7 +521,8 @@ td.picked { background: var(--highlight-soft); }
 /* Sign-in, user menu and administration */
 .signin { min-height: 100vh; display: grid; place-items: center; background: #1f2433; }
 .signin-card { background: #fff; border-radius: var(--radius); padding: 28px 32px; width: 380px; display: flex; flex-direction: column; gap: 12px; }
-.signin-brand { color: var(--ink); font-size: 20px; }
+.signin-brand { color: var(--ink); margin: 0 0 -4px; }
+.signin-tagline { margin: 0; color: var(--ink-2); }
 .signin-button { text-align: center; text-decoration: none; padding: 9px 12px; }
 .page-error { padding: 24px; }
 .header-icons a { color: #c9cfdd; display: inline-flex; align-items: center; }
