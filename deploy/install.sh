@@ -90,8 +90,11 @@ if [ -z "$CLIENT_ID" ] || [ -z "$CLIENT_SECRET" ]; then
 Google does not let a script create a sign-in client, so do this once in the console:
 
  1. OAuth consent screen: https://console.cloud.google.com/auth/overview?project=$PROJECT
-    Choose "Internal" if everyone is in your Google Workspace (no Google review needed).
-    Under Data access, add the scopes .../auth/bigquery and .../auth/devstorage.read_only.
+    Choose "Internal" if everyone is in your Google Workspace or Cloud Identity organization
+    (no Google review needed). Otherwise choose "External", leave it in Testing and add each
+    person under Test users. See docs/install.md, "Who can sign in".
+    Under Data access, add the scopes .../auth/bigquery, .../auth/devstorage.read_only
+    and .../auth/drive.readonly (Drive is only used for external tables over Google Sheets).
  2. Clients > Create client: https://console.cloud.google.com/auth/clients/create?project=$PROJECT
     Application type: Web application. Name: Cloud Data Wayfinder.
     Authorized redirect URI: $REDIRECT

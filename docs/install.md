@@ -2,11 +2,23 @@
 
 `deploy/install.sh` installs Wayfinder in a Google Cloud project you own. Run it from a clone of the repository. Re-run it to update Wayfinder to the code you have checked out.
 
+To try Wayfinder without Google Cloud first, use local mode (DuckDB). See [Local mode](../README.md#local-mode).
+
 ## What you need
 
-- The [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), signed in with `gcloud auth login` as someone with Owner (or Editor plus Project IAM Admin and Secret Manager Admin) on the project.
-- Billing enabled on the project.
-- `openssl`.
+- A Google Cloud project with billing enabled. It can be a new project; your data can stay in other projects (see [Data in other projects](#data-in-other-projects)).
+- The [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) with the beta component (`gcloud components install beta`), signed in with `gcloud auth login` as someone with Owner on the project (or Editor plus Project IAM Admin and Secret Manager Admin).
+- `openssl` and `bash` (macOS, Linux, or Cloud Shell, which has everything already).
+- To decide who can sign in. See [Who can sign in](#who-can-sign-in).
+
+## Before you start: choices to make
+
+| Choice | Option | Notes |
+|---|---|---|
+| Region | `--region` | Where Cloud Run, Cloud SQL and Dataform run. Pick one near your users and data. BigQuery data can be in any location; Wayfinder makes a working data set in each location you use |
+| Who can sign in | `--domain` | One email domain, such as `example.com`. Leave it out to allow any Google account the consent screen allows |
+| Who can run queries | `--grant-domain`, `--grant-group` | Gives BigQuery Job User on this project, which every user needs. You can also grant it one person at a time |
+| Language model | `--llm` | Off unless you choose `anthropic` or `vertex` |
 
 ## Run it
 
@@ -31,9 +43,24 @@ deploy/install.sh --project my-project --admin-email you@example.com \
 
 Google does not let a script create an OAuth client, so the script stops once and asks for it. It prints the links and the redirect address to use:
 
-1. On the OAuth consent screen, choose **Internal** if every user is in your Google Workspace. Google does not need to review an internal app. Add the scopes `.../auth/bigquery` and `.../auth/devstorage.read_only`.
+1. Set up the OAuth consent screen. Choose **Internal** or **External** as described in [Who can sign in](#who-can-sign-in). Add these scopes under **Data access**:
+   - `.../auth/bigquery`
+   - `.../auth/devstorage.read_only`
+   - `.../auth/drive.readonly` (only used to read BigQuery external tables over Google Sheets; users can untick it)
 2. Create a **Web application** client with the redirect URI the script prints (`https://<service>-<project number>.<region>.run.app/api/auth/callback`).
 3. Paste the client ID and secret into the script. They are kept in Secret Manager, so re-runs do not ask again.
+
+## Who can sign in
+
+Wayfinder signs people in with Google and then uses each person's own Google access. Which consent screen type to use depends on your accounts:
+
+| Your users | Consent screen | What to expect |
+|---|---|---|
+| All in one Google Workspace or Cloud Identity organization, and the project is in that organization | **Internal** | No Google review. Only accounts in the organization can sign in. Recommended |
+| Personal Gmail accounts, or several organizations | **External**, in **Testing** | Add each person under **Test users** (up to 100). They see a "Google hasn't verified this app" warning and choose Continue. Testing apps may ask people to sign in again after 7 days |
+| A public service for anyone | **External**, published | Google must verify the app. The BigQuery and Cloud Storage scopes are sensitive and Drive read-only is restricted, which needs a security assessment. This can take weeks. Unverified apps stop after 100 users |
+
+**Internal** shows only if the project belongs to an organization. `--domain` adds a second check inside Wayfinder, so it is worth setting even with Internal.
 
 ## What it creates
 
@@ -45,7 +72,9 @@ Google does not let a script create an OAuth client, so the script stops once an
 | Secrets `wayfinder-*` | OAuth client, encryption key for refresh tokens, database URL |
 | Cloud Run service | Built from the `Dockerfile` by Cloud Build. Scales to zero; CPU stays allocated while an instance runs so background profiling finishes |
 
-Cost when idle is mainly Cloud SQL: about £8 to £10 a month for `db-f1-micro`. BigQuery queries are billed to the project as usual and labelled by user.
+Cost when idle is mainly Cloud SQL: about £8 to £10 (US$10 to $13) a month for `db-f1-micro`. Cloud Run scales to zero when nobody uses it. BigQuery queries are billed to the project as usual and labelled by user (`wayfinder_user`). Profiling copies a sample of up to 1 million rows per data set into a working data set, which is billed as BigQuery storage.
+
+The script also writes these Cloud Run settings, which the Administration page can override: the query project (`WAYFINDER_GCP_PROJECT`), the administrator, the allowed domain, the Dataform region and service account, and the language model.
 
 ## Users
 
@@ -57,7 +86,43 @@ Each user signs in with Google and grants Wayfinder access to BigQuery and Cloud
 
 Administrators manage users and settings on the **Administration** page.
 
+## Data in other projects
+
+Wayfinder runs and bills queries in the install project, but the data can stay where it is. For each project that holds data:
+
+1. Give users read access there as usual: **BigQuery Data Viewer** on the data sets, **Storage Object Viewer** on the buckets. Wayfinder never has more access than the person using it.
+2. Give `wayfinder-dataform@<install project>.iam.gserviceaccount.com` **BigQuery Data Viewer** on the data sets that Transform's **Create data set** should read. Without it, Create data set fails with Access Denied.
+3. Optional: on the Administration page, list the projects under **Projects listed under Sources** so they show in **Add data**. Users can still add any table by its full ID.
+
+BigQuery cannot query across locations, so Wayfinder keeps a working data set for each location it meets (for example `wayfinder_work_u1_eu` and `wayfinder_work_u1_us`), all in the install project.
+
+## Optional extras
+
+- **Iceberg files on Cloud Storage** need a BigLake connection. Create one with `bq mk --connection --location=EU --connection_type=CLOUD_RESOURCE wayfinder-biglake`, give the connection's service account Storage Object Viewer on the bucket, and enter `project.eu.wayfinder-biglake` under **BigLake connection** on the Administration page.
+- **Language model**: re-run the script with `--llm anthropic` (Claude API key) or `--llm vertex` (Claude on Vertex AI, billed to the project). See the [user guide](user-guide/language-model.md).
+- **Your own domain name**: the script uses the `run.app` address. To use your own, map a domain to the service ([Cloud Run custom domains](https://cloud.google.com/run/docs/mapping-custom-domains)), add `https://<your domain>/api/auth/callback` to the OAuth client, and set `WAYFINDER_PUBLIC_URL` on the service. Re-running the script sets it back to the `run.app` address, so set it again after each run.
+
+## Updating
+
+Pull the latest code and run the script again with the same options. Existing resources, secrets and data are kept.
+
+## Removing Wayfinder
+
+```bash
+gcloud run services delete wayfinder --region europe-west2 --project my-project
+gcloud sql instances delete wayfinder --project my-project
+for s in $(gcloud secrets list --project my-project --filter="name~wayfinder-" --format="value(name)"); do gcloud secrets delete "$s" --project my-project --quiet; done
+gcloud iam service-accounts delete wayfinder-app@my-project.iam.gserviceaccount.com --project my-project
+gcloud iam service-accounts delete wayfinder-dataform@my-project.iam.gserviceaccount.com --project my-project
+```
+
+Then delete the `wayfinder_work_*` and `wayfinder_out_*` BigQuery data sets, the `wayfinder` Dataform repository and the OAuth client if you no longer need them. Use your own project, region and service name in place of `my-project`, `europe-west2` and `wayfinder`.
+
 ## If something fails
+
+- **The build fails with a permission error on the build service account**: newer projects build with the Compute Engine default service account, which needs the Cloud Run Builder role. Run `gcloud projects add-iam-policy-binding my-project --member serviceAccount:PROJECT_NUMBER-compute@developer.gserviceaccount.com --role roles/run.builder` (the project number is in the script's output), then run the script again. See [Cloud Run build service account](https://docs.cloud.google.com/run/docs/configuring/services/build-service-account).
+- **"Access blocked: app is not verified" or "not a test user"**: the consent screen is External. Add the person under **Test users**, or use Internal. See [Who can sign in](#who-can-sign-in).
+- **An IAM binding is refused for `domain:` or `group:`**: an organization policy limits which domains can be granted roles. Use `--grant-group` with a group in your organization, or grant BigQuery Job User to people one at a time.
 
 - **"Allow unauthenticated" refused**: an organization policy blocks public Cloud Run services. Wayfinder signs people in itself, so ask for an exception for this service, or put it behind Identity-Aware Proxy.
 - **Sign-in says redirect_uri_mismatch**: the client's redirect URI must match the address the script printed exactly.
