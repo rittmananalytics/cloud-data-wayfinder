@@ -69,7 +69,7 @@ CREATE TABLE IF NOT EXISTS wf_shares (
 );
 CREATE TABLE IF NOT EXISTS wf_dataset_views (
     user_id INTEGER NOT NULL,
-    dataset_id TEXT NOT NULL,          -- table id; the same table counts once across users' catalogs
+    dataset_id TEXT NOT NULL,          -- table id, shared across user catalogs
     views INTEGER DEFAULT 0,
     last_viewed TEXT,
     PRIMARY KEY (user_id, dataset_id)

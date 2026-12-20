@@ -75,3 +75,10 @@ def test_store_round_trip_and_isolation(store_factory):
 def test_sqlite_schema_files(tmp_path):
     Database(str(tmp_path / "w.db"), "u2").execute("CREATE TABLE x (a INTEGER)")
     assert (tmp_path / "w_u2.db").exists()
+
+
+def test_postgres_schema_ignores_comments():
+    from wayfinder.db import _pg_schema
+    out = _pg_schema("CREATE TABLE t (a TEXT, -- note; with a semicolon\n b INTEGER PRIMARY KEY AUTOINCREMENT);")
+    assert [s.strip() for s in out.split(";") if s.strip()] == [
+        "CREATE TABLE t (a TEXT, \n b BIGSERIAL PRIMARY KEY)"]

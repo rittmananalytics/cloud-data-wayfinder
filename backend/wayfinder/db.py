@@ -26,6 +26,8 @@ def _pg_sql(sql: str) -> str:
 
 
 def _pg_schema(script: str) -> str:
+    # Drop -- comments first: the script is split on ";" and a comment may hold one.
+    script = re.sub(r"--[^\n]*", "", script)
     return script.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY")
 
 
