@@ -64,6 +64,14 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | DSC-10 | A second data set gets its own components and refinements | `04-discover.spec.ts` |
 | DSC-11 | Explore's Add to Discover page puts the scratchpad chart on a project page | `04-discover.spec.ts` |
 
+## Discover: more charts
+
+| ID | Criterion | Test file |
+|---|---|---|
+| DSC-20 | A pie chart shows each city's share, and a slice refines the page | `11-charts.spec.ts` |
+| DSC-21 | A box plot shows the spread of price for each city | `11-charts.spec.ts` |
+| DSC-22 | Dragging across a timeline refines the page to the date range | `11-charts.spec.ts` |
+
 ## Transform: shape and suggestions
 
 | ID | Criterion | Test file |

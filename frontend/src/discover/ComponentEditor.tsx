@@ -185,7 +185,7 @@ export default function ComponentEditor({ initial, datasets, defaultDataset, col
                 </label>
               ))}
             </div>
-            {selected.filter((a) => a.kind === "number" && option?.spec.measures.some((m) => m.attribute === a.name)).map((a) => (
+            {option?.type !== "box" && selected.filter((a) => a.kind === "number" && option?.spec.measures.some((m) => m.attribute === a.name)).map((a) => (
               <label key={a.name} className="inline">
                 {a.name}
                 <select value={aggs[a.name] ?? "sum"} onChange={(e) => setAggs({ ...aggs, [a.name]: e.target.value })}>

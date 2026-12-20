@@ -4,7 +4,7 @@ import ChartView from "../explore/ChartView";
 import { AGG_LABELS, ChartType } from "../explore/chartPick";
 import { formatNumber, formatValue, percent } from "../explore/format";
 import { MapChart, PointBaseMap } from "../explore/maps";
-import { applyPick, selectedValues, toggleContains, toggleValue } from "./refine";
+import { applyPick, refinementForGroup, selectedValues, setRefinement, toggleContains, toggleValue } from "./refine";
 
 export interface Metric {
   agg: string;
@@ -76,7 +76,13 @@ function ChartBody({ component, baseAttrs, refinements, width, height, onRefine 
       {data && (
         <ChartView result={data} type={type} dims={dims} width={width} height={height}
           ordered={first?.kind === "date" || first?.kind === "number"}
-          onPick={type === "scatter" ? undefined : (values) => onRefine(applyPick(refinements, data.dimensions ?? [], values))} />
+          onPick={type === "scatter" ? undefined : (values) => onRefine(applyPick(refinements, data.dimensions ?? [], values))}
+          onPickRange={(firstValue, lastValue) => {
+            const info = data.dimensions?.[0];
+            const a = info && refinementForGroup(info, firstValue);
+            const b = info && refinementForGroup(info, lastValue);
+            if (a && b && a.op === "range" && b.op === "range") onRefine(setRefinement(refinements, { ...a, hi: b.hi, inclusive: b.inclusive }));
+          }} />
       )}
     </div>
   );

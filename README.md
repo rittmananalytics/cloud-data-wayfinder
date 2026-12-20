@@ -69,7 +69,7 @@ Wayfinder creates the repository (no Git remote) and a `wayfinder` workspace on 
 
 A project groups one or more data sets with a set of pages. Create one from the **Projects** tab in the Catalog, or with **New project with this data set** in a data set's quick look. A new project starts with one page holding a record count and a results table.
 
-Each page has a layout of one to three columns and a list of components: chart, summary bar, results table, pivot table, tag cloud and map. Use **Add component** to pick a type, a data set and its settings. Each component can be moved, edited, maximised or removed. Add, rename and delete pages with the tabs at the bottom.
+Each page has a layout of one to three columns and a list of components: chart (column, bar, line, area, scatter, pie, box plot and timeline), summary bar, results table, pivot table, tag cloud and map. Drag across a timeline to refine to a date range. Use **Add component** to pick a type, a data set and its settings. Each component can be moved, edited, maximised or removed. Add, rename and delete pages with the tabs at the bottom.
 
 Refine from the **Refine by** panel or by clicking a bar, point, map region, word, table cell or pivot cell. Refinements show as chips above the page and apply to every component on the same data set. They are kept in the page URL, so a refined view can be bookmarked.
 
@@ -95,7 +95,7 @@ The model sees metadata only: data set names, descriptions and tags, attribute n
 
 Set `WAYFINDER_LLM_PROVIDER` (or **Language model** on the Administration page) to `anthropic` for the Claude API, with `ANTHROPIC_API_KEY` set, or `vertex` for Claude on Vertex AI in the query project. The default model is `claude-opus-5-5`. Install the extra with `pip install -e "backend[llm]"`.
 
-Not yet built: links between data sets in a project, pie, box plot and timeline components, container components, and drag and drop on pages.
+Not yet built: links between data sets in a project, container components, and drag and drop on pages.
 
 ## Requirements
 

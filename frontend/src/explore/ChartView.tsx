@@ -4,6 +4,7 @@ import { ChartType } from "./chartPick";
 import { formatNumber, formatValue } from "./format";
 import { useTooltip } from "./MiniCharts";
 import { MapChart } from "./maps";
+import { BoxChart, PieChart, TimelineChart } from "./MoreCharts";
 
 // Categorical palette, fixed order (validated set). One series uses the brand primary.
 export const SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
@@ -270,10 +271,15 @@ export function ResultTable({ result, pickColumns = 0, onPick }: { result: Chart
   );
 }
 
-export default function ChartView({ result, type, dims, width, ordered = false, height = 300, onPick }: {
+export default function ChartView({ result, type, dims, width, ordered = false, height = 300, onPick, onPickRange }: {
   result: ChartResult; type: ChartType; dims: number; width: number; ordered?: boolean; height?: number; onPick?: PickHandler;
+  /** Timeline only: the first and last periods of a dragged range. */
+  onPickRange?: (first: unknown, last: unknown) => void;
 }) {
   if (!result.rows.length) return <div className="chart-empty">No records match</div>;
+  if (type === "pie") return <PieChart result={result} width={width} height={height} onPick={onPick} />;
+  if (type === "box") return <BoxChart result={result} dims={dims} width={width} height={height} onPick={onPick} />;
+  if (type === "timeline") return <TimelineChart result={result} width={width} height={height} onPick={onPick} onPickRange={onPickRange} />;
   if (type === "table") return <ResultTable result={result} pickColumns={dims} onPick={onPick} />;
   if (type === "scatter") return <ScatterChart result={result} width={width} height={height} />;
   if (type === "map") {

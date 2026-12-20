@@ -18,7 +18,8 @@ from .bq import Warehouse
 from .meta import MetaStore
 from . import profiling as prof
 
-AGGREGATES = ("count", "count_distinct", "sum", "avg", "min", "max", "median")
+# q1 and q3 are the lower and upper quartiles, used by box plots.
+AGGREGATES = ("count", "count_distinct", "sum", "avg", "min", "max", "median", "q1", "q3")
 SCATTER_LIMIT = 2000
 CHART_LIMIT = 2000
 POINT_LIMIT = 2000
@@ -336,7 +337,7 @@ def chart_sql(table: str, columns: dict[str, prof.Column], profiles: dict[str, d
             continue
         c = col(m.attribute)
         q = prof.quote(c.name)
-        if m.agg in ("sum", "avg", "median") and not c.is_numeric:
+        if m.agg in ("sum", "avg", "median", "q1", "q3") and not c.is_numeric:
             raise ExploreError(f"{m.agg} needs a number: {c.name}")
         expr = {
             "count": f"COUNT({q})",
@@ -346,6 +347,8 @@ def chart_sql(table: str, columns: dict[str, prof.Column], profiles: dict[str, d
             "min": f"MIN({q})",
             "max": f"MAX({q})",
             "median": f"APPROX_QUANTILES({q}, 2)[OFFSET(1)]",
+            "q1": f"APPROX_QUANTILES({q}, 4)[OFFSET(1)]",
+            "q3": f"APPROX_QUANTILES({q}, 4)[OFFSET(3)]",
         }[m.agg]
         select.append(f"{expr} AS m{i}")
         names.append(f"{m.agg}({m.attribute})")
@@ -558,7 +561,8 @@ class Explorer:
     def chart(self, dataset_id: str, dims: list[Dimension], measures: list[Measure],
               chart_type: str, refinements: list[Refinement]) -> dict[str, Any]:
         ds, profiles, columns = self._context(dataset_id)
-        if len(dims) + len([m for m in measures if m.attribute]) > 4:
+        used = {d.attribute for d in dims} | {m.attribute for m in measures if m.attribute}
+        if len(used) > 4 or len(measures) > 8:
             raise ExploreError("A chart can use up to 4 attributes")
         sql, names = chart_sql(ds["sample_table"], columns, {p["name"]: p for p in profiles},
                                dims, measures, chart_type, where_sql(refinements, columns))
