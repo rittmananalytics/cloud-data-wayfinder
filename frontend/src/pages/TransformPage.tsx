@@ -10,7 +10,7 @@ import { useSession } from "../auth/session";
 import AssistPanel from "../transform/AssistPanel";
 import ColumnMenu from "../transform/ColumnMenu";
 import ScheduleBox from "../transform/ScheduleBox";
-import ShapeEditor, { SHAPE_KINDS, ShapeKind } from "../transform/ShapeEditor";
+import ShapeEditor, { enrichOutputs, SHAPE_KINDS, ShapeKind } from "../transform/ShapeEditor";
 import StepEditor, { EditorKind } from "../transform/StepEditor";
 
 const TYPE_BADGE: Record<string, string> = { string: "abc", number: "#", date: "date", boolean: "t/f", geo: "geo", list: "[ ]", other: "?" };
@@ -47,6 +47,10 @@ function touched(step: TransformStep | null | undefined): string[] {
   }
   if (step.kind === "join") {
     return ((step.params?.columns as string[]) ?? []).map((c) => `${step.params?.prefix ?? ""}${c}`);
+  }
+  if (step.kind === "enrich") {
+    const p = step.params ?? {};
+    return enrichOutputs(String(p.method ?? ""), String(p.name || p.source || ""));
   }
   if (step.kind === "extract") {
     return [step.params?.mode === "fill" ? String(step.params?.target ?? "") : step.new_attribute || ""].filter(Boolean);
@@ -268,7 +272,7 @@ export default function TransformPage() {
     const kinds: Record<string, EditorKind | ShapeKind> = {
       custom: "custom", group: "group", bin: "bin", split: "split", replace: "replace",
       rename: "rename", fill_null: "fill_null", flatten: "flatten", unnest: "unnest", dedupe: "dedupe",
-      aggregate: "aggregate", validate: "validate", predict: "predict", extract: "extract", join: "join",
+      aggregate: "aggregate", validate: "validate", predict: "predict", extract: "extract", join: "join", enrich: "enrich",
     };
     const kind = kinds[s.kind] ?? (s.kind === "convert" && s.params?.format ? "convert" : null);
     if (!kind) return;
@@ -398,6 +402,7 @@ export default function TransformPage() {
               columns={scriptColumns}
               steps={editor.index !== undefined ? steps.slice(0, editor.index) : steps}
               refinements={refinements}
+              bigquery={bigquery}
               initial={editor.index !== undefined ? steps[editor.index] : undefined}
               busy={busy || loading}
               error={editorError}
@@ -479,6 +484,7 @@ export default function TransformPage() {
             <button className="toggle" onClick={() => openEditor("aggregate", "")}>Aggregate</button>
             <button className="toggle" onClick={() => openEditor("validate", "")}>Validation rule</button>
             <button className="toggle" onClick={() => openEditor("join", "")}>Join</button>
+            <button className="toggle" onClick={() => openEditor("enrich", "")}>Enrich text</button>
             {bigquery && <button className="toggle" onClick={() => openEditor("predict", "")}>Predict</button>}
             {bigquery && <button className="toggle" onClick={() => openEditor("extract", "")}>Extract from text</button>}
             <button className="toggle" disabled={!refinements.length || busy} onClick={() => filterRecords("delete")}

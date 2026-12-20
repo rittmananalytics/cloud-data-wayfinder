@@ -15,7 +15,7 @@ from .bq import work_dataset_name
 from .catalog import Catalog
 from .dataform import DataformError, DataformRunner
 from .explore import Refinement, column_from_profile
-from .transform import (AI_KINDS, Compiled, Step, TransformError, check_extract, check_training, column_stats_sql, compile_script,
+from .transform import (uses_model, Compiled, Step, TransformError, check_extract, check_training, column_stats_sql, compile_script,
                         effect_sql, errors_sql, sqlx)
 
 PREVIEW_ROWS = 100
@@ -89,10 +89,11 @@ class Transformer:
         """
         done: dict[int, str] = {}
         for i, step in enumerate(steps):
-            if step.kind not in AI_KINDS:
+            if not uses_model(step):
                 continue
             if self.catalog.settings.warehouse == "local":
-                what = "Predict attribute" if step.kind == "predict" else "Extract from text"
+                what = {"predict": "Predict attribute", "extract": "Extract from text"}.get(
+                    step.kind, "Language, sentiment and places")
                 raise TransformError(f"{what} needs BigQuery. It is not available in local mode.", i)
             key = hashlib.sha1(json.dumps([table, [_step_dict(s) for s in steps[:i + 1]]],
                                           sort_keys=True, default=str).encode()).hexdigest()[:16]
@@ -122,7 +123,7 @@ class Transformer:
         """
         step = steps[i]
         before = compile_script(table, cols, steps[:i], materialized=done)
-        if step.kind == "extract":
+        if step.kind in ("extract", "enrich"):
             p = step.params
             cond = f"{prof.quote(str(p.get('source')))} IS NOT NULL"
             if p.get("mode") == "fill":
@@ -412,8 +413,9 @@ class Transformer:
         self._resolve_joins(ds, steps)
         compiled: Compiled = compile_script(dataset_id, info.columns, steps)
         project, schema, table = self.output_target(ds, name)
-        if self.catalog.settings.warehouse == "local" and any(s.kind in AI_KINDS for s in steps):
-            raise TransformError("Predict and Extract from text need BigQuery. They are not available in local mode.")
+        if self.catalog.settings.warehouse == "local" and any(uses_model(s) for s in steps):
+            raise TransformError("Predict, Extract from text and Enrich (other than key terms) need BigQuery. "
+                                 "They are not available in local mode.")
         if self.catalog.settings.multi_user:
             # Each user has their own output dataset, writable by them and by Dataform.
             self.wh.ensure_dataset(f"{project}.{schema}", ds.get("location") or "US")

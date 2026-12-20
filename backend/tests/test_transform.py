@@ -418,3 +418,38 @@ def test_extract_from_text():
     check_extract(10_000, 0)
     with pytest.raises(TransformError, match="10,001 records"):
         check_extract(10_001, 0)
+
+
+def test_enrich_text():
+    from wayfinder.transform import uses_model
+    cols = [Column("note", "STRING"), Column("stars", "INT64"), Column("note_language", "STRING")]
+
+    def step(**params):
+        return Step.from_dict({"kind": "enrich", "params": params})
+
+    kw = compile_script("p.d.t", cols, [step(method="keywords", source="note", top=3)])
+    assert kw.labels == ["Enrich note: key terms"]
+    assert [(c.name, c.bq_type, c.mode) for c in kw.columns][-1] == ("note_key_terms", "STRING", "REPEATED")
+    assert "LN(n.n_all / df.n_df)" in kw.sql and "WHERE rn <= 3" in kw.sql and "'\\\\p{L}" in kw.sql
+    assert not uses_model(step(method="keywords", source="note"))
+
+    sent = compile_script("p.d.t", cols, [step(method="sentiment", source="note", name="review")])
+    assert [c.name for c in sent.columns][-2:] == ["review_sentiment", "review_sentiment_score"]
+    assert "output_schema => 'label STRING, score FLOAT64'" in sent.sql
+    assert "SELECT * EXCEPT (_wf_enrich)" in sent.sql
+    places = compile_script("p.d.t", cols, [step(method="places", source="note")])
+    assert [(c.name, c.bq_type) for c in places.columns][-1] == ("note_location", "GEOGRAPHY")
+    assert "ST_GEOGPOINT(_wf_enrich.longitude, _wf_enrich.latitude)" in places.sql
+    assert uses_model(step(method="places", source="note"))
+
+    # The language attribute already exists: name the new ones after something else.
+    with pytest.raises(TransformError, match="already an attribute called note_language"):
+        compile_script("p.d.t", cols, [step(method="language", source="note")])
+    lang = compile_script("p.d.t", cols, [step(method="language", source="note", name="text")])
+    assert lang.columns[-1].name == "text_language"
+    with pytest.raises(TransformError, match="must be text"):
+        compile_script("p.d.t", cols, [step(method="language", source="stars")])
+    with pytest.raises(TransformError, match="between 1 and 20"):
+        compile_script("p.d.t", cols, [step(method="keywords", source="note", top=50)])
+    with pytest.raises(TransformError, match="Choose what to find"):
+        compile_script("p.d.t", cols, [step(method="topics", source="note")])

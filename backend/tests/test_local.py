@@ -322,3 +322,25 @@ def test_scheduled_refresh_api(catalog, monkeypatch):
         assert c.delete("/api/schedules", params={"table": table}).json() == {"schedule": None}
     finally:
         api.app.dependency_overrides.clear()
+
+
+def test_enrich_key_terms_runs_locally(catalog):
+    from wayfinder.transform import Step, TransformError
+    from wayfinder.transform_service import Transformer
+
+    catalog.scan_dataset("p.wayfinder_e2e", profile=True)
+    wh = catalog.wh
+    t = Transformer(catalog, lambda: LocalDataformRunner(wh))
+    rides = "p.wayfinder_e2e.rides"
+    kw = Step.from_dict({"kind": "enrich", "params": {"method": "keywords", "source": "rider_note", "top": 3}})
+    out = t.preview(rides, [kw], [])
+    terms = {r["rider_note"]: r["rider_note_key_terms"] for r in out["rows"]}
+    # "car" and "clean" are in two notes, so they score below words found in one.
+    assert terms["Car was clean and comfortable"][0] == "comfortable"
+    assert set(terms["Driver was friendly and quick"]) == {"quick", "driver", "friendly"}
+    assert not terms.get(None)
+    run_ = t.refresh_run(t.create_dataset(rides, [kw], "rides_terms")["id"])
+    assert run_["state"] == "succeeded"
+    lang = Step.from_dict({"kind": "enrich", "params": {"method": "language", "source": "rider_note"}})
+    with pytest.raises(TransformError, match="needs BigQuery"):
+        t.preview(rides, [lang], [])

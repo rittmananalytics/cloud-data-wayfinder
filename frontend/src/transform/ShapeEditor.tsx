@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, Attribute, Dataset, Refinement, TransformColumn, TransformField, TransformStep } from "../api";
 
 /** Editors for steps that change the shape of the data, not one value. */
-export type ShapeKind = "flatten" | "unnest" | "dedupe" | "aggregate" | "validate" | "predict" | "extract" | "join";
+export type ShapeKind = "flatten" | "unnest" | "dedupe" | "aggregate" | "validate" | "predict" | "extract" | "join" | "enrich";
 
 export const SHAPE_TITLES: Record<ShapeKind, string> = {
   flatten: "Flatten",
@@ -13,11 +13,28 @@ export const SHAPE_TITLES: Record<ShapeKind, string> = {
   predict: "Predict attribute",
   extract: "Extract from text",
   join: "Join data sets",
+  enrich: "Enrich text",
 };
 
-export const SHAPE_KINDS: ShapeKind[] = ["flatten", "unnest", "dedupe", "aggregate", "validate", "predict", "extract", "join"];
+export const SHAPE_KINDS: ShapeKind[] = ["flatten", "unnest", "dedupe", "aggregate", "validate", "predict", "extract", "join", "enrich"];
 const MAX_JOIN_KEYS = 4;
 interface JoinKey { left: string; right: string }
+
+type EnrichMethod = "keywords" | "language" | "sentiment" | "places";
+const ENRICH_METHODS: { value: EnrichMethod; label: string; detail: string; model: boolean }[] = [
+  { value: "keywords", label: "Key terms", detail: "The words that best describe each text, scored with TF-IDF across all records. Plain SQL, no model.", model: false },
+  { value: "language", label: "Language", detail: "The language each text is written in, such as English or French.", model: true },
+  { value: "sentiment", label: "Sentiment", detail: "Positive, negative, neutral or mixed, with a score from -1 to 1.", model: true },
+  { value: "places", label: "Places", detail: "The main place each text names, its country and a map location.", model: true },
+];
+
+/** The attributes an Enrich step adds. Matches enrich_outputs in the backend. */
+export function enrichOutputs(method: string, name: string): string[] {
+  if (method === "keywords") return [`${name}_key_terms`];
+  if (method === "language") return [`${name}_language`];
+  if (method === "sentiment") return [`${name}_sentiment`, `${name}_sentiment_score`];
+  return [`${name}_place`, `${name}_country`, `${name}_location`];
+}
 
 const JSON_TYPES = ["STRING", "INT64", "FLOAT64", "NUMERIC", "BOOL", "DATE", "DATETIME", "TIMESTAMP"];
 const MEASURES: [string, string][] = [
@@ -51,6 +68,7 @@ interface Props {
   onPreview: (step: TransformStep) => void;
   onAdd: (step: TransformStep) => void;
   onCancel: () => void;
+  bigquery?: boolean;
 }
 
 function measureName(m: Measure): string {
@@ -99,6 +117,11 @@ export default function ShapeEditor(props: Props) {
   const [source, setSource] = useState(String(p.source ?? (col?.bq_type === "STRING" ? attribute : "")));
   const [what, setWhat] = useState(String(p.what ?? ""));
   const [fillTarget, setFillTarget] = useState(String(p.target ?? ""));
+
+  // Enrich
+  const [method, setMethod] = useState<EnrichMethod>((p.method as EnrichMethod) ?? "keywords");
+  const [enrichName, setEnrichName] = useState(String(p.name ?? ""));
+  const [top, setTop] = useState(Number(p.top ?? 5));
 
   // Join
   const [others, setOthers] = useState<Dataset[] | null>(null);
@@ -194,6 +217,11 @@ export default function ShapeEditor(props: Props) {
           },
         };
       }
+      case "enrich":
+        return {
+          kind,
+          params: { method, source, name: enrichName.trim() || source, ...(method === "keywords" ? { top } : {}) },
+        };
       case "extract":
         return {
           kind,
@@ -214,10 +242,11 @@ export default function ShapeEditor(props: Props) {
       case "validate": return !!rule.trim() && (useRefinements ? props.refinements.length > 0 : !!expression.trim());
       case "predict": return !!label && features.size > 0 && features.size <= MAX_FEATURES;
       case "join": return !!other && joinKeys.some((k) => k.left && k.right) && (addCols?.size ?? 0) > 0;
+      case "enrich": return !!source && (method !== "keywords" || (top >= 1 && top <= 20)) && (props.bigquery || method === "keywords");
       case "extract": return !!source && !!what.trim() && (fill ? !!fillTarget && fillTarget !== source : !!target.trim());
     }
     return false;
-  }, [kind, fields, isList, delimiter, keepRecord, orderBy, measures, rule, useRefinements, expression, label, features, props.refinements.length, source, what, fill, fillTarget, target, other, joinKeys, addCols]);
+  }, [kind, fields, isList, delimiter, keepRecord, orderBy, measures, rule, useRefinements, expression, label, features, props.refinements.length, source, what, fill, fillTarget, target, other, joinKeys, addCols, method, top, props.bigquery]);
 
   function toggle(set: Set<string>, name: string, update: (s: Set<string>) => void) {
     const next = new Set(set);
@@ -237,7 +266,7 @@ export default function ShapeEditor(props: Props) {
 
   const groupable = columns.filter((c) => ["string", "number", "date", "boolean"].includes(c.kind));
   const subtitle = kind === "dedupe" || kind === "aggregate" || kind === "validate" ? "Changes the records"
-    : kind === "predict" ? "BigQuery AI.PREDICT" : kind === "extract" ? "BigQuery AI.GENERATE" : kind === "join" ? "Adds attributes from another data set" : `${attribute} · ${col?.bq_type ?? ""}`;
+    : kind === "predict" ? "BigQuery AI.PREDICT" : kind === "extract" ? "BigQuery AI.GENERATE" : kind === "join" ? "Adds attributes from another data set" : kind === "enrich" ? "Adds attributes found in a text attribute" : `${attribute} · ${col?.bq_type ?? ""}`;
 
   return (
     <div className="step-editor shape-editor">
@@ -481,6 +510,47 @@ export default function ShapeEditor(props: Props) {
                 </select>
               </label>
             </div>
+          </div>
+        )}
+
+        {kind === "enrich" && (
+          <div className="form-rows">
+            <div className="field-row">
+              <label>Text to enrich
+                <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Text to enrich">
+                  <option value="">Choose…</option>
+                  {texts.map((c) => <option key={c.name}>{c.name}</option>)}
+                </select>
+              </label>
+              <label>Name new attributes after
+                <input value={enrichName} onChange={(e) => setEnrichName(e.target.value)} placeholder={source || "text"}
+                  aria-label="Name new attributes after" />
+              </label>
+              {method === "keywords" && (
+                <label>Terms per record
+                  <input type="number" min={1} max={20} value={top} onChange={(e) => setTop(Number(e.target.value) || 0)} aria-label="Terms per record" />
+                </label>
+              )}
+            </div>
+            <div className="enrich-methods" role="radiogroup" aria-label="Find">
+              {ENRICH_METHODS.map((m) => (
+                <label key={m.value} className={`enrich-method${!props.bigquery && m.model ? " disabled" : ""}`}>
+                  <input type="radio" name="enrich-method" checked={method === m.value} disabled={!props.bigquery && m.model}
+                    onChange={() => setMethod(m.value)} />
+                  <span><strong>{m.label}</strong> <span className="muted small">{m.detail}</span></span>
+                </label>
+              ))}
+            </div>
+            {source && (
+              <p className="muted small">Adds {enrichOutputs(method, enrichName.trim() || source).join(", ")}.</p>
+            )}
+            {method !== "keywords" && (
+              <p className="muted small">
+                {props.bigquery
+                  ? "A Gemini model in BigQuery (AI.GENERATE) reads each text once. The first preview can take a minute or two, and Google charges for each call. Check a sample of the results."
+                  : "Language, sentiment and places need BigQuery. They are not available in local mode."}
+              </p>
+            )}
           </div>
         )}
 

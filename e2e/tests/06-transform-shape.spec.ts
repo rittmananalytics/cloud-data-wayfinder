@@ -192,4 +192,27 @@ test.describe.serial("Transform: shape and suggestions", () => {
     await expect(page.locator(".data-grid thead th", { hasText: /^population/ })).toHaveCount(0);
     await clearScript(api, ridesId);
   });
+
+  test("SHP-10 Enrich text adds TF-IDF key terms, and model-based enrichments need BigQuery", async ({ page, api }) => {
+    await clearScript(api, ridesId);
+    await open(page, url);
+    await page.getByRole("button", { name: "Enrich text" }).click();
+    const ed = editor(page);
+    await ed.getByLabel("Text to enrich").selectOption("rider_note");
+    const methods = ed.getByRole("radiogroup", { name: "Find" });
+    if (isBigQuery) await expect(methods.getByLabel(/^Sentiment/)).toBeEnabled();
+    else await expect(methods.getByLabel(/^Sentiment/)).toBeDisabled();
+    await methods.getByLabel(/^Key terms/).check();
+    await ed.getByLabel("Terms per record").fill("3");
+    await expect(ed).toContainText("Adds rider_note_key_terms.");
+    await ed.getByRole("button", { name: "Add to script" }).click();
+    await expect(steps(page).first()).toContainText("Enrich rider_note: key terms");
+    await expect(page.locator(".data-grid thead th", { hasText: "rider_note_key_terms" })).toBeVisible();
+    const res = await api.post(`/api/datasets/${enc(ridesId)}/transform/preview`, {
+      data: { steps: [{ kind: "enrich", params: { method: "keywords", source: "rider_note", top: 3 } }], refinements: [] },
+    }).then((r) => r.json());
+    const row = res.rows.find((r: { rider_note: string }) => r.rider_note === "Car was clean and comfortable");
+    expect(row.rider_note_key_terms[0]).toBe("comfortable");
+    await clearScript(api, ridesId);
+  });
 });

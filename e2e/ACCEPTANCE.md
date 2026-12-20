@@ -102,6 +102,7 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | SHP-07 | Predict fills missing values with BigQuery AI.PREDICT (local mode: the option is hidden) | `06-transform-shape.spec.ts` |
 | SHP-08 | Extract from text adds an attribute pulled out of text with BigQuery AI.GENERATE (local mode: the option is hidden) | `06-transform-shape.spec.ts` |
 | SHP-09 | Join adds chosen attributes from another catalog data set, matched on a key (same name by default), without repeating records | `06-transform-shape.spec.ts` |
+| SHP-10 | Enrich text adds TF-IDF key terms in plain SQL; language, sentiment and places (AI.GENERATE) are offered only on BigQuery | `06-transform-shape.spec.ts` |
 
 The errors table that Create data set writes for validation rules is checked by the backend tests (`test_local.py`).
 

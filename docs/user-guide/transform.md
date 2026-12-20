@@ -84,12 +84,24 @@ The buttons above the grid add steps that work on whole records:
 | **Predict** | Adds an attribute predicted by BigQuery `AI.PREDICT` from attributes you choose |
 | **Extract from text** | Pulls a value out of text with a language model, described in words (see below) |
 | **Join** | Adds attributes from another data set in the Catalog, matched on one to four keys (see below) |
+| **Enrich text** | Adds key terms, language, sentiment or places found in a text attribute (see below) |
 
 Prediction learns from the records that already have a value for the attribute, and fills only the records that are empty. It needs at least 20 records with a value. For text or true/false it can only predict values it has seen, and needs at least 3 records for each value on average. With fewer, the step reports an error instead of guessing the same value for every record. Choose attributes to predict from that are related to the one you predict: a free-text name or ID usually gives poor results.
 
 **Extract from text** reads each value of a text attribute and returns the part you describe in plain words, such as "customer name" from an opportunity name like "Rapha - Data Migration + BQ". It can fill the missing values of another text attribute, leaving existing values as they are, or create a new attribute. It is not a pattern or regular expression: a Gemini model in BigQuery (`AI.GENERATE`) reads the text. Records where the model finds nothing stay empty. The model runs once for each record, so previews on the sample stop at 10,000 records, and Google charges for each call. Previews run with your own Google credentials, so you need the Vertex AI User role (`roles/aiplatform.user`) in the Wayfinder project; **Create data set** runs it as the Dataform service account, which the installer gives the same role. Check a sample of the results: a model can return a wrong value.
 
 **Join** adds attributes from another data set in the Catalog. Choose the data set, then the key pairs: an attribute here and the matching attribute there (the same name is chosen when there is one). Choose the attributes to add; by default all of them except the keys. **Keep all records here** keeps records with no match, with the new attributes empty. **Keep matching records only** drops them. **Keep all records from both** also adds the other data set's records that match nothing here. **One match per record** (on by default) takes one matching record when the other data set has several, so records are not repeated. If an added attribute has the same name as one here, enter a **Prefix**. Both data sets must be in the same BigQuery location. Joined data sets are read in full, not from their sample.
+
+**Enrich text** adds attributes found in a text attribute. It is also on a text column's menu. Choose the text, then what to find:
+
+| Choice | Adds | How |
+|---|---|---|
+| **Key terms** | `<name>_key_terms`, a list of words | TF-IDF: words frequent in the text and rare in the other records score highest. Common English words and words under 3 letters are left out. Choose 1 to 20 terms per record. Plain SQL, so it runs in local mode too |
+| **Language** | `<name>_language`, such as English | A Gemini model in BigQuery (`AI.GENERATE`) |
+| **Sentiment** | `<name>_sentiment` (positive, negative, neutral or mixed) and `<name>_sentiment_score` (-1 to 1) | The same model |
+| **Places** | `<name>_place`, `<name>_country` and `<name>_location`, a map point | The same model. It names the main place in the text and gives its coordinates. Records that name no place stay empty |
+
+`<name>` is the text attribute's name unless you enter another under **Name new attributes after**. Language, sentiment and places need BigQuery, call the model once for each record with text (previews stop at 10,000 records), and have the same cost and permission needs as **Extract from text**. Key terms depend on all the records in the data, so the sample and a created data set can give different terms for the same text. To refine on single key terms in Explore, add **Unnest into records** for the list, which Suggestions offers.
 
 **Show whitespace** marks leading and trailing spaces in the grid.
 

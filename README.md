@@ -4,7 +4,7 @@ Open-source data discovery for BigQuery and Google Cloud Storage, inspired by Or
 
 Cloud Data Wayfinder ("Wayfinder" for short) lets you find, profile, explore, prepare and present data held in BigQuery tables and views, and in CSV, JSON, Parquet, ORC, Avro and Iceberg files on Cloud Storage. Optional LLM features add natural-language search and suggestions; everything works without them.
 
-Status: v1.3. Catalog, Explore, Transform, Discover, sharing and the optional LLM layer work. See [docs/release-notes.md](docs/release-notes.md) for what changed.
+Status: v1.5. Catalog, Explore, Transform, Discover, sharing and the optional LLM layer work. See [docs/release-notes.md](docs/release-notes.md) for what changed.
 
 **User guide:** [docs/user-guide](docs/user-guide/index.md). The same guide opens in the app from the **?** button in the top bar, at the page for the screen you are on.
 
@@ -58,6 +58,7 @@ Steps that change the shape of the data:
 | Predict | Toolbar or column menu (BigQuery only) | Fills missing values, or adds a new attribute, with BigQuery `AI.PREDICT`. No model training is needed. The sample's predictions are saved to a work table for 7 days, so previews do not run the prediction again. `AI.PREDICT` is in Preview at Google and is charged as a query. |
 | Extract from text | Toolbar or column menu (BigQuery only) | Pulls a value out of text, described in words (such as "customer name"), with BigQuery `AI.GENERATE`. Fills missing values of another attribute or adds a new one. |
 | Join | Toolbar | Adds attributes from another Catalog data set, matched on up to four keys. Keeps all records here, matching only, or all from both. |
+| Enrich text | Toolbar or column menu | Key terms (TF-IDF in SQL), or with BigQuery `AI.GENERATE` (BigQuery only): language, sentiment with a score, and places with country and a map point. |
 
 **Suggestions** above the grid lists steps found by checking the sample, with no AI: text columns that hold numbers, dates or true/false words (common in CSV files), whitespace, case differences, JSON text, records and lists, empty attributes and duplicate records. **Apply** adds the step; **Open** starts its editor.
 
@@ -115,7 +116,7 @@ The model sees metadata only: data set names, descriptions and tags, attribute n
 
 Set `WAYFINDER_LLM_PROVIDER` (or **Language model** on the Administration page) to `anthropic` for the Claude API, with `ANTHROPIC_API_KEY` set, or `vertex` for Claude on Vertex AI in the query project. The default model is `claude-opus-5-5`. Install the extra with `pip install -e "backend[llm]"`.
 
-Not yet built: the enrichment modules (TF-IDF, language detection, geotagging, sentiment). See [docs/release-notes.md](docs/release-notes.md) for what v1 includes.
+See [docs/release-notes.md](docs/release-notes.md) for what each version includes.
 
 ## Requirements
 

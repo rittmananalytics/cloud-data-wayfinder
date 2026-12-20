@@ -40,13 +40,20 @@ FALSE_WORDS = ("false", "f", "no", "n", "0")
 
 KINDS = ("convert", "trim", "case", "replace", "split", "group", "bin", "date_trunc", "date_part",
          "fill_null", "round", "custom", "rename", "delete_attribute", "filter",
-         "flatten", "unnest", "dedupe", "aggregate", "validate", "predict", "extract", "join")
+         "flatten", "unnest", "dedupe", "aggregate", "validate", "predict", "extract", "join",
+         "enrich")
 # Steps that change the shape of the data (records or attributes), not one value.
-SHAPE_KINDS = ("flatten", "unnest", "dedupe", "aggregate", "validate", "predict", "extract", "join")
+SHAPE_KINDS = ("flatten", "unnest", "dedupe", "aggregate", "validate", "predict", "extract", "join",
+               "enrich")
 JOIN_TYPES = {"left": "LEFT JOIN", "inner": "INNER JOIN", "full": "FULL OUTER JOIN"}
 MAX_JOIN_KEYS = 4
 # Steps that call a model in BigQuery; their output on the sample is saved to a table.
 AI_KINDS = ("predict", "extract")
+
+
+def uses_model(step: "Step") -> bool:
+    """Steps that call a model: Predict, Extract, and Enrich other than key terms."""
+    return step.kind in AI_KINDS or (step.kind == "enrich" and step.params.get("method") != "keywords")
 # Steps that remove or add records; their effect is a record count.
 RECORD_KINDS = ("filter", "validate", "dedupe", "aggregate", "unnest", "join")
 AGG_FUNCTIONS = ("count", "count_distinct", "sum", "avg", "min", "max")
@@ -190,6 +197,10 @@ def describe(step: Step) -> str:
         keys = ", ".join(str(x.get("left")) for x in p.get("keys") or [])
         how = {"inner": "matching records only", "full": "all records from both"}.get(str(p.get("how")), "")
         return f"Join {p.get('name') or str(p.get('dataset', '')).split('.')[-1]} on {keys}" + (f" ({how})" if how else "")
+    if k == "enrich":
+        label = {"keywords": "key terms", "language": "language", "sentiment": "sentiment",
+                 "places": "places"}.get(str(p.get("method")), "values")
+        return f"Enrich {p.get('source')}: {label}"
     if k == "extract":
         what = str(p.get("what") or "").strip()[:80]
         if p.get("mode") == "fill":
@@ -645,6 +656,9 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
     if k == "join":
         return _join_step(step, cols, by_name, prev, i)
 
+    if k == "enrich":
+        return _enrich_step(step, cols, by_name, prev, i)
+
     raise TransformError(f"Unknown transform: {k}", i)
 
 
@@ -720,6 +734,131 @@ def _join_step(step: Step, cols: list[prof.Column], by_name: dict[str, prof.Colu
     return body, cols + added
 
 
+ENRICH_METHODS = ("keywords", "language", "sentiment", "places")
+MAX_KEYWORDS = 20
+SENTIMENTS = ("positive", "negative", "neutral", "mixed")
+# Common English words left out of key terms.
+STOP_WORDS = sorted(set("""
+a about above after again against all also am an and any are as at be because been before being
+below between both but by can could did do does doing down during each else ever few for from
+further get got had has have having he her here hers herself him himself his how i if in into is it
+its itself just let like made make many may me might more most much must my myself no nor not now
+of off on once one only or other our ours ourselves out over own same say said see she should since
+so some still such than that the their theirs them themselves then there these they this those
+through to too two under until up upon us use used very was way we well were what when where which
+while who whom why will with within without would yet you your yours yourself yourselves
+""".split()))
+
+
+def enrich_outputs(method: str, name: str) -> list[prof.Column]:
+    """The attributes an Enrich step adds, named from ``name``."""
+    if method == "keywords":
+        return [prof.Column(f"{name}_key_terms", "STRING", "REPEATED")]
+    if method == "language":
+        return [prof.Column(f"{name}_language", "STRING")]
+    if method == "sentiment":
+        return [prof.Column(f"{name}_sentiment", "STRING"), prof.Column(f"{name}_sentiment_score", "FLOAT64")]
+    return [prof.Column(f"{name}_place", "STRING"), prof.Column(f"{name}_country", "STRING"),
+            prof.Column(f"{name}_location", "GEOGRAPHY")]
+
+
+def _enrich_step(step: Step, cols: list[prof.Column], by_name: dict[str, prof.Column], prev: str,
+                 i: int) -> tuple[str, list[prof.Column]]:
+    """Add attributes found in a text attribute.
+
+    ``params``: method (keywords, language, sentiment, places), source (a text
+    attribute), name (start of the new attribute names; default the source),
+    top (keywords only: terms per record, default 5).
+
+    Key terms are scored with TF-IDF over the records in plain SQL. The other
+    methods call a Gemini model in BigQuery with AI.GENERATE, once per record.
+    """
+    p = step.params
+    method, source = str(p.get("method") or ""), str(p.get("source") or "")
+    if method not in ENRICH_METHODS:
+        raise TransformError("Choose what to find: key terms, language, sentiment or places", i)
+    sc = by_name.get(source)
+    if sc is None:
+        raise TransformError("Choose the text attribute to enrich", i)
+    if sc.repeated or sc.bq_type != "STRING":
+        raise TransformError(f"{source} must be text to enrich it", i)
+    name = str(p.get("name") or source)
+    out = enrich_outputs(method, name)
+    taken = dict(by_name)
+    for c in out:
+        _check_new_name(c.name, taken, i)
+        taken[c.name] = c
+    src = _q(source)
+    if method == "keywords":
+        try:
+            top = int(p.get("top") or 5)
+        except (TypeError, ValueError):
+            top = 0
+        if not 1 <= top <= MAX_KEYWORDS:
+            raise TransformError(f"Choose between 1 and {MAX_KEYWORDS} key terms per record", i)
+        return _keywords_sql(prev, src, top, _q(out[0].name)), cols + out
+    prompt = {
+        "language": ("Detect the language of the text below. Reply with its name in English, for example "
+                     "English, French or Japanese.\n\nText: ", "value STRING"),
+        "sentiment": ("Rate the sentiment of the text below. label is positive, negative, neutral or mixed. "
+                      "score is from -1 (most negative) to 1 (most positive).\n\nText: ",
+                      "label STRING, score FLOAT64"),
+        "places": ("Find the main place named in the text below. place is its name as written, country is the "
+                   "country's name in English, latitude and longitude are its coordinates in decimal degrees. "
+                   "If the text names no place, reply with empty values.\n\nText: ",
+                   "place STRING, country STRING, latitude FLOAT64, longitude FLOAT64"),
+    }[method]
+    call = (f"IF({src} IS NULL, NULL, AI.GENERATE(CONCAT({_string_literal(prompt[0])}, {src}), "
+            f"output_schema => {_string_literal(prompt[1])}))")
+    if method == "language":
+        return (f"SELECT *, NULLIF(TRIM(({call}).value), '') AS {_q(out[0].name)} FROM {prev}"), cols + out
+    g = "_wf_enrich"
+    if method == "sentiment":
+        label = f"LOWER(TRIM({g}.label))"
+        sel = (f"IF({label} IN ({', '.join(_string_literal(x) for x in SENTIMENTS)}), {label}, NULL) "
+               f"AS {_q(out[0].name)}, GREATEST(-1, LEAST(1, {g}.score)) AS {_q(out[1].name)}")
+    else:
+        sel = (f"NULLIF(TRIM({g}.place), '') AS {_q(out[0].name)}, NULLIF(TRIM({g}.country), '') AS {_q(out[1].name)}, "
+               f"IF({g}.latitude BETWEEN -90 AND 90 AND {g}.longitude BETWEEN -180 AND 180 "
+               f"AND NULLIF(TRIM({g}.place), '') IS NOT NULL, ST_GEOGPOINT({g}.longitude, {g}.latitude), NULL) "
+               f"AS {_q(out[2].name)}")
+    return f"SELECT * EXCEPT ({g}), {sel} FROM (SELECT *, {call} AS {g} FROM {prev})", cols + out
+
+
+# Words of two or more letters, in any alphabet, with hyphens inside. As a BigQuery string literal.
+TERM_PATTERN = r"'\\p{L}[\\p{L}-]*\\p{L}'"
+
+
+def _keywords_sql(prev: str, src: str, top: int, target: str) -> str:
+    """TF-IDF key terms for each text: words frequent in the text and rare in the others.
+
+    Each distinct text is scored once. A term's document frequency counts records,
+    so a text repeated in many records counts as many documents.
+    """
+    stop = ", ".join(_string_literal(w) for w in STOP_WORDS)
+    return f"""SELECT l.*, kw.terms AS {target} FROM {prev} AS l LEFT JOIN (
+    WITH docs AS (
+      SELECT {src} AS doc, COUNT(*) AS n_rec FROM {prev} WHERE {src} IS NOT NULL GROUP BY 1
+    ), tokens AS (
+      SELECT doc, n_rec, term FROM docs, UNNEST(REGEXP_EXTRACT_ALL(LOWER(doc), {TERM_PATTERN})) AS term
+      WHERE LENGTH(term) >= 3 AND term NOT IN ({stop})
+    ), tf AS (
+      SELECT doc, term, COUNT(*) AS c, ANY_VALUE(n_rec) AS n_rec FROM tokens GROUP BY doc, term
+    ), lens AS (
+      SELECT doc, SUM(c) AS total FROM tf GROUP BY doc
+    ), df AS (
+      SELECT term, SUM(n_rec) AS n_df FROM tf GROUP BY term
+    ), n AS (
+      SELECT SUM(n_rec) AS n_all FROM docs
+    ), ranked AS (
+      SELECT tf.doc, tf.term,
+        ROW_NUMBER() OVER (PARTITION BY tf.doc ORDER BY tf.c / lens.total * LN(n.n_all / df.n_df) DESC, tf.term) AS rn
+      FROM tf JOIN lens ON tf.doc = lens.doc JOIN df ON tf.term = df.term CROSS JOIN n
+    )
+    SELECT doc, ARRAY_AGG(term ORDER BY rn) AS terms FROM ranked WHERE rn <= {top} GROUP BY doc
+  ) AS kw ON l.{src} = kw.doc"""
+
+
 MAX_EXTRACT_WHAT = 300
 MAX_EXTRACT_ROWS = 10_000
 
@@ -742,7 +881,7 @@ def check_extract(rows: int, index: int) -> None:
     """Refuse to call the model for more sample records than the limit."""
     if rows > MAX_EXTRACT_ROWS:
         raise TransformError(
-            f"Extract calls the model once for each record, and {rows:,} records in the sample need it. "
+            f"This step calls the model once for each record, and {rows:,} records in the sample need it. "
             f"The limit is {MAX_EXTRACT_ROWS:,}: filter the records first, or lower the sample size", index)
 
 
@@ -904,7 +1043,7 @@ def effect_sql(source_table: str, source_columns: list[prof.Column], steps: list
     if last.kind in ("aggregate", "unnest", "join"):
         return (f"WITH a AS ({before.sql}), b AS ({after.sql})\n"
                 "SELECT (SELECT COUNT(*) FROM a) AS records_before, (SELECT COUNT(*) FROM b) AS records_after")
-    if last.kind in ("delete_attribute", "rename", "flatten", "predict", "extract"):
+    if last.kind in ("delete_attribute", "rename", "flatten", "predict", "extract", "enrich"):
         return None
     expr, _ = step_expression(last, by_name, len(steps) - 1)
     target = last.new_attribute

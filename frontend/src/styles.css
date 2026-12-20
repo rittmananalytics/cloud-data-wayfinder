@@ -857,3 +857,9 @@ td.picked { background: var(--highlight-soft); }
 .schedule-box .schedule-last.failed { color: #B42318; }
 .schedule-box .form-rows label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
 .schedule-box .editor-buttons { margin-top: 6px; }
+
+/* Transform: Enrich text */
+.enrich-methods { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
+.enrich-method { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.enrich-method input { margin-top: 3px; }
+.enrich-method.disabled { opacity: 0.5; cursor: default; }
