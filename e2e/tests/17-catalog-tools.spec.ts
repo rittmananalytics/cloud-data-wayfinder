@@ -130,6 +130,7 @@ test.describe("Catalog tools", () => {
     const link = page.getByRole("link", { name: "Sign in with Google" });
     await expect(link).toHaveAttribute("href", "/api/auth/login");
     await expect(page.getByRole("heading", { name: "Cloud Data Wayfinder" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Source code on GitHub" })).toHaveAttribute("href", "https://github.com/rittmananalytics/cloud-data-wayfinder");
     await page.setViewportSize({ width: 1280, height: 800 });
     if (process.env.E2E_SHOTS) await page.screenshot({ path: "/tmp/wf-shots/signin.png" });
   });
