@@ -37,6 +37,14 @@ class FakeWarehouse:
     def ensure_dataset(self, dataset_id, location):
         self.datasets.append((dataset_id, location))
 
+    def table_exists(self, table_id):
+        return table_id in self.tables
+
+    def load_rows(self, table_id, columns, rows, location, description=""):
+        self.loaded = (table_id, columns, rows)
+        self.tables[table_id] = TableInfo(table_id, "TABLE", location, len(rows), description,
+                                          [Column(n, t) for n, t in columns], [], "")
+
     def query(self, sql, location=None):
         self.queries.append(sql)
         if sql.startswith("SELECT COUNT(*) AS n"):

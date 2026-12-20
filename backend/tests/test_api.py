@@ -180,3 +180,29 @@ def test_bucket_list_refusal_reads_plainly(client):
     res = client.get("/api/sources/buckets", params={"project": "p"})
     assert res.status_code == 400
     assert "cannot list the buckets in p" in res.json()["detail"]
+
+
+def test_bulk_remove(client):
+    client.post("/api/sources/scan", json={"dataset": "p.sales"})
+    ids = [d["id"] for d in client.get("/api/datasets").json()["items"]]
+    assert len(ids) == 2
+    r = client.post("/api/datasets/remove", json={"ids": ids + [ids[0]]}).json()
+    assert r == {"removed": 2}
+    assert client.get("/api/datasets").json()["total"] == 0
+    assert client.post("/api/datasets/remove", json={"ids": []}).status_code == 422
+
+
+def test_search_suggest(client):
+    client.post("/api/sources/scan", json={"dataset": "p.sales"})
+    pid = client.post("/api/projects", json={"name": "Order review"}).json()["id"]
+    client.post(f"/api/projects/{pid}/datasets", json={"dataset_id": "p.sales.orders"})
+    s = client.get("/api/search/suggest", params={"q": "ord"}).json()
+    assert [d["id"] for d in s["datasets"]] == ["p.sales.orders"]
+    assert s["projects"][0]["name"] == "Order review" and s["projects"][0]["datasets"] == ["orders"]
+    assert s["project_refinements"] == [{"label": "Data sets", "value": "orders",
+                                         "dataset_id": "p.sales.orders", "count": 1}]
+    s = client.get("/api/search/suggest", params={"q": "sales"}).json()
+    assert s["dataset_refinements"][0] == {"attribute": "origin", "label": "Original source",
+                                           "value": "p.sales", "count": 2}
+    assert client.get("/api/datasets", params={"origin": "p.sales"}).json()["total"] == 2
+    assert client.get("/api/search/suggest", params={"q": " "}).json()["datasets"] == []

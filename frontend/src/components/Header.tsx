@@ -1,15 +1,14 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api";
 import { useSession } from "../auth/session";
 import Icon from "./Icon";
 import Logo from "./Logo";
+import SearchSuggest from "./SearchSuggest";
 
 export default function Header() {
-  const [q, setQ] = useState("");
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const navigate = useNavigate();
   const { auth, user } = useSession();
 
   useEffect(() => {
@@ -26,27 +25,12 @@ export default function Header() {
     window.location.href = "/";
   }
 
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    navigate(q ? `/?q=${encodeURIComponent(q)}` : "/");
-  }
-
   return (
     <header className="header">
       <Link to="/" className="brand" aria-label="Cloud Data Wayfinder home">
         <Logo size={24} reversed />
       </Link>
-      <form className="header-search" onSubmit={submit} role="search">
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Search data sets, attributes and tags"
-          aria-label="Search"
-        />
-        <button type="submit" aria-label="Search">
-          <Icon name="search" size={16} />
-        </button>
-      </form>
+      <SearchSuggest />
       <nav className="header-icons">
         {user?.role === "admin" && (
           <Link to="/admin" aria-label="Administration" title="Administration"><Icon name="gear" /></Link>

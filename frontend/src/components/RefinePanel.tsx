@@ -7,6 +7,7 @@ const LABELS: Record<string, string> = {
   view: "BigQuery view",
   external: "External table",
   gcs: "Cloud Storage files",
+  upload: "Uploaded files",
   dates: "Dates",
   locations: "Locations",
 };

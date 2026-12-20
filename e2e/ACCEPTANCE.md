@@ -23,6 +23,10 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | CAT-13 | Add data lists data sets, then the tables in the chosen one; tables already in the catalog are marked; only the chosen tables are added | `14-add-data.spec.ts` |
 | CAT-14 | Add data browses a bucket and its folders; picking a file fills in the URI, format and name | `14-add-data.spec.ts` |
 | CAT-15 | The catalog opens on recently viewed (this user) and most popular (all users) data sets; View all shows every data set; a search shows the full list | `15-catalog-home.spec.ts` |
+| CAT-16 | Select mode ticks single data sets or all shown, and removes them from the catalog after a confirm | `17-catalog-tools.spec.ts` |
+| CAT-17 | File upload: choose a file, preview with rows to skip, header row, renamed and excluded columns, then create; the table name must be new | `17-catalog-tools.spec.ts` |
+| CAT-18 | The header search shows refinements, keyword search, projects and data sets as you type, with the match highlighted | `17-catalog-tools.spec.ts` |
+| AUTH-01 | The sign-in page offers Google sign-in | `17-catalog-tools.spec.ts` |
 
 ## Explore
 

@@ -494,6 +494,68 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 const enc = encodeURIComponent;
 
+/** POST a multipart form (file uploads). The browser sets the Content-Type with its boundary. */
+async function callForm<T>(path: string, form: FormData): Promise<T> {
+  const res = await fetch(`/api${path}`, { method: "POST", body: form });
+  if (res.status === 401) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    const d = body.detail;
+    if (Array.isArray(d)) throw new ApiError(d.map((x: { msg?: string }) => x.msg).join("; "));
+    throw new ApiError(d ?? (res.status === 413 ? "The file is too large." : `${res.status} ${res.statusText}`));
+  }
+  return res.json();
+}
+
+export interface UploadPreview {
+  format: "delimited" | "excel";
+  sheets: string[];
+  sheet: string;
+  total: number;
+  columns: { name: string; type: string }[];
+  rows: (string | null)[][];
+}
+
+export interface UploadReadOptions {
+  sheet: string;
+  header: boolean;
+  skip_rows: number;
+}
+
+export interface UploadCreateOptions extends UploadReadOptions {
+  include: number[];
+  names: string[];
+  name: string;
+  description: string;
+  table: string;
+  location: string;
+}
+
+function uploadForm(file: File, fields: Record<string, string>) {
+  const form = new FormData();
+  form.append("file", file);
+  Object.entries(fields).forEach(([k, v]) => form.append(k, v));
+  return form;
+}
+
+export interface Suggestions {
+  dataset_refinements: { attribute: "origin" | "tag"; label: string; value: string; count: number }[];
+  project_refinements: { label: string; value: string; dataset_id: string; count: number }[];
+  projects: { id: number; name: string; created_at: string; author: string; datasets: string[]; dataset_count: number }[];
+  datasets: { id: string; name: string; updated_at: string; source_type: string }[];
+  dataset_total: number;
+}
+
+export const suggest = (q: string, signal?: AbortSignal) =>
+  call<Suggestions>(`/search/suggest?${new URLSearchParams({ q })}`, { signal });
+
+export const uploads = {
+  preview: (file: File, o: UploadReadOptions) =>
+    callForm<UploadPreview>("/uploads/preview", uploadForm(file, { sheet: o.sheet, header: String(o.header), skip_rows: String(o.skip_rows) })),
+  create: (file: File, o: UploadCreateOptions) =>
+    callForm<Dataset>("/uploads", uploadForm(file, { options: JSON.stringify(o) })),
+};
+
 export const api = {
   search: (params: Record<string, string>) =>
     call<SearchResult>(`/datasets?${new URLSearchParams(params)}`),
@@ -503,6 +565,8 @@ export const api = {
   setTags: (id: string, tags: string[]) =>
     call<string[]>(`/datasets/${enc(id)}/tags`, { method: "PUT", body: JSON.stringify({ tags }) }),
   remove: (id: string) => call(`/datasets/${enc(id)}`, { method: "DELETE" }),
+  removeMany: (ids: string[]) =>
+    call<{ removed: number }>(`/datasets/remove`, { method: "POST", body: JSON.stringify({ ids }) }),
   reprofile: (id: string) => call(`/datasets/${enc(id)}/profile`, { method: "POST" }),
   sources: (project?: string) =>
     call<{ id: string; location: string }[]>(project ? `/sources?project=${enc(project)}` : `/sources`),

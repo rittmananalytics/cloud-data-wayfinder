@@ -48,6 +48,8 @@ const paths: Record<string, string> = {
   "chevron-left": "M15 6l-6 6 6 6",
   folder: "M3 6h6l2 2h10v11H3z",
   grip: "M8.5 6h1M14.5 6h1M8.5 12h1M14.5 12h1M8.5 18h1M14.5 18h1",
+  check: "M4 12.5l5 5L20 6.5",
+  upload: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
 };
 
 export default function Icon({ name, size = 18, className }: { name: string; size?: number; className?: string }) {

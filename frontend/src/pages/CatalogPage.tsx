@@ -11,13 +11,14 @@ import RefinePanel, { Filters } from "../components/RefinePanel";
 import NewProjectDialog from "../discover/NewProjectDialog";
 import ProjectList from "../discover/ProjectList";
 
-const FILTER_KEYS = ["q", "source_type", "tag", "has_dates", "has_geo", "min_rows", "max_rows", "min_attributes", "max_attributes", "sort"];
+const FILTER_KEYS = ["q", "source_type", "origin", "tag", "has_dates", "has_geo", "min_rows", "max_rows", "min_attributes", "max_attributes", "sort"];
 const CARD_MIN_WIDTH = 250;
 const NEW_DAYS = 7;
 
 const CHIP_LABELS: Record<string, string> = {
   q: "Search",
   source_type: "Source",
+  origin: "Original source",
   tag: "Tag",
   has_dates: "Contains dates",
   has_geo: "Contains locations",
@@ -28,7 +29,7 @@ const CHIP_LABELS: Record<string, string> = {
 };
 
 function sourceIcon(t: string) {
-  return t === "gcs" ? "file" : t === "view" ? "view" : "table";
+  return t === "gcs" || t === "upload" ? "file" : t === "view" ? "view" : "table";
 }
 
 function isNew(d: Dataset) {
@@ -37,7 +38,7 @@ function isNew(d: Dataset) {
 
 type Selection = { section: string; id: string } | null;
 
-function CardGrid({ label, items, columns, section, selected, onSelect, onPreview, onChanged }: {
+function CardGrid({ label, items, columns, section, selected, onSelect, onPreview, onChanged, picked, onPick }: {
   label: string;
   items: Dataset[];
   columns: number;
@@ -46,22 +47,29 @@ function CardGrid({ label, items, columns, section, selected, onSelect, onPrevie
   onSelect: (s: Selection) => void;
   onPreview: (d: Dataset) => void;
   onChanged: () => void;
+  /** In select mode: the ids ticked for bulk removal, and the toggle. */
+  picked?: Set<string>;
+  onPick?: (id: string) => void;
 }) {
   const selectedId = selected?.section === section ? selected.id : null;
   const selectedIndex = items.findIndex((d) => d.id === selectedId);
   const rowEnd = selectedIndex < 0 ? -1 : Math.min(items.length - 1, Math.floor(selectedIndex / columns) * columns + columns - 1);
-  const toggle = (id: string) => onSelect(selectedId === id ? null : { section, id });
+  const toggle = (id: string) => (onPick ? onPick(id) : onSelect(selectedId === id ? null : { section, id }));
   return (
     <div className="card-grid" role="list" aria-label={label} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
       {items.map((d, i) => (
         <Fragment key={d.id}>
           <article
             role="listitem"
-            className={`card ${selectedId === d.id ? "selected" : ""}`}
+            className={`card ${selectedId === d.id ? "selected" : ""}${picked?.has(d.id) ? " picked" : ""}`}
             onClick={() => toggle(d.id)}
             tabIndex={0}
             onKeyDown={(e) => e.key === "Enter" && toggle(d.id)}
           >
+            {onPick && (
+              <input type="checkbox" className="card-pick" aria-label={`Select ${d.name}`}
+                checked={picked?.has(d.id) ?? false} onClick={(e) => e.stopPropagation()} onChange={() => onPick(d.id)} />
+            )}
             <h3 title={d.name}>{d.name}</h3>
             <p className="desc">{d.description}</p>
             <p className="meta">
@@ -128,6 +136,10 @@ export default function CatalogPage() {
   const [adding, setAdding] = useState(false);
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [newProject, setNewProject] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const tab = params.get("tab") === "projects" ? "projects" : "datasets";
   const [columns, setColumns] = useState(4);
   const mainRef = useRef<HTMLElement>(null);
@@ -191,6 +203,12 @@ export default function CatalogPage() {
   }
 
   const items = result?.items ?? [];
+  // Projects tab: ?dataset=<id> shows only the projects that use that data set.
+  const projectDatasetId = tab === "projects" ? params.get("dataset") : null;
+  const shownProjects = projects && projectDatasetId
+    ? projects.filter((p) => p.datasets.some((d) => d.id === projectDatasetId)) : projects;
+  const projectDataset = projectDatasetId
+    ? projects?.flatMap((p) => p.datasets).find((d) => d.id === projectDatasetId)?.name ?? projectDatasetId : "";
   const chips = Object.entries(filters).filter(([k]) => k !== "sort");
   // The overview (recently viewed, most popular) shows until the user searches, refines or asks for all.
   const overview = overviewWanted && home !== null && (home.recent.length > 0 || home.popular.length > 0);
@@ -210,8 +228,48 @@ export default function CatalogPage() {
 
   const grid = (label: string, section: string, list: Dataset[]) => (
     <CardGrid label={label} section={section} items={list} columns={columns} selected={selected}
-      onSelect={setSelected} onPreview={setPreview} onChanged={reload} />
+      onSelect={setSelected} onPreview={setPreview} onChanged={reload}
+      picked={picking ? picked : undefined} onPick={picking ? pick : undefined} />
   );
+
+  function pick(id: string) {
+    setConfirmRemove(false);
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  function startPicking() {
+    // Select mode works on the full list (or the current search), not the overview.
+    if (overview) setView(true);
+    setSelected(null);
+    setPicked(new Set());
+    setConfirmRemove(false);
+    setPicking(true);
+  }
+
+  function stopPicking() {
+    setPicking(false);
+    setPicked(new Set());
+    setConfirmRemove(false);
+  }
+
+  async function removePicked() {
+    setRemoving(true);
+    try {
+      await api.removeMany([...picked]);
+      stopPicking();
+      reload();
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  const allShownPicked = items.length > 0 && items.every((d) => picked.has(d.id));
 
   return (
     <div className="catalog">
@@ -233,6 +291,9 @@ export default function CatalogPage() {
               <Icon name="plus" size={14} /> Data set
             </button>
           )}
+          {tab === "datasets" && !picking && (result?.total ?? 0) > 0 && (
+            <button className="btn add" onClick={startPicking}>Select</button>
+          )}
           {tab === "datasets" && overview && (
             <button className="link view-all" onClick={() => setView(true)}>View all data sets</button>
           )}
@@ -250,7 +311,15 @@ export default function CatalogPage() {
           </label>}
         </div>
 
-        {tab === "projects" && <ProjectList projects={projects} onChanged={loadProjects} onNew={() => setNewProject(true)} />}
+        {tab === "projects" && projectDataset && (
+          <div className="chip-bar">
+            <span className="chip">
+              Data set: {projectDataset}
+              <button onClick={() => update({ dataset: "" })} aria-label="Remove data set filter">×</button>
+            </span>
+          </div>
+        )}
+        {tab === "projects" && <ProjectList projects={shownProjects} onChanged={loadProjects} onNew={() => setNewProject(true)} />}
         {tab === "datasets" && <>
         {llm && <AskBar initial={filters.q && filters.q.trim().includes(" ") ? filters.q : undefined} />}
 
@@ -267,6 +336,30 @@ export default function CatalogPage() {
           </div>
         )}
 
+        {picking && (
+          <div className="pick-bar" role="toolbar" aria-label="Bulk actions">
+            <label>
+              <input type="checkbox" checked={allShownPicked}
+                onChange={() => { setConfirmRemove(false); setPicked(allShownPicked ? new Set() : new Set(items.map((d) => d.id))); }} />
+              Select all {items.length} shown
+            </label>
+            <span className="muted" aria-live="polite">{picked.size} selected</span>
+            <span className="spacer" />
+            {confirmRemove ? (
+              <>
+                <span>Remove {picked.size} data {picked.size === 1 ? "set" : "sets"} from the catalog? Source tables and files are not changed.</span>
+                <button className="btn danger" disabled={removing} onClick={removePicked}>{removing ? "Removing…" : "Confirm remove"}</button>
+                <button className="btn" onClick={() => setConfirmRemove(false)}>Keep</button>
+              </>
+            ) : (
+              <button className="btn danger" disabled={picked.size === 0} onClick={() => setConfirmRemove(true)}>
+                Remove {picked.size || ""} from catalog
+              </button>
+            )}
+            <button className="btn" onClick={stopPicking}>Done</button>
+          </div>
+        )}
+
         {error && <p className="error">{error}</p>}
         {result && items.length === 0 && (
           <div className="empty">
@@ -277,7 +370,7 @@ export default function CatalogPage() {
           </div>
         )}
 
-        {overview && home && <>
+        {overview && home && !picking && <>
           {home.recent.length > 0 && <>
             <h2 className="catalog-section">Recently viewed data sets</h2>
             {grid("Recently viewed data sets", "recent", home.recent.slice(0, columns))}
@@ -295,7 +388,7 @@ export default function CatalogPage() {
             <button className="link" onClick={() => setView(true)}>View all {result?.total ?? ""} data sets</button>
           </p>
         </>}
-        {!overview && grid("Data sets", "all", items)}
+        {(!overview || picking) && grid("Data sets", "all", items)}
         </>}
       </section>
       {newProject && <NewProjectDialog onClose={() => setNewProject(false)} />}

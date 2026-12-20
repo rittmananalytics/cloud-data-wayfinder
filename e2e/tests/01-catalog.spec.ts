@@ -26,8 +26,8 @@ test.describe("Catalog", () => {
 
   test("CAT-03 search finds data sets by attribute name", async ({ page }) => {
     await open(page, "/?view=all");
-    await page.getByRole("textbox", { name: "Search" }).fill("rider_note");
-    await page.getByRole("textbox", { name: "Search" }).press("Enter");
+    await page.getByRole("combobox", { name: "Search" }).fill("rider_note");
+    await page.getByRole("combobox", { name: "Search" }).press("Enter");
     await expect(card(page, "rides")).toBeVisible();
     await expect(card(page, "cities")).toHaveCount(0);
   });

@@ -17,7 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from google.api_core import exceptions as google_exceptions
@@ -25,7 +25,7 @@ from pydantic import ValidationError, BaseModel, Field
 
 from . import __version__
 from . import profiling as prof
-from . import assist, llm
+from . import assist, llm, uploads
 from .analytics import Analyst
 from .catalog import Catalog, CatalogError
 from .config import ADMIN_SETTINGS, Settings, apply_overrides, get_settings
@@ -542,12 +542,19 @@ def list_datasets(
     min_attributes: int | None = None,
     max_attributes: int | None = None,
     sort: str = "name",
+    origin: str | None = None,
     catalog: Catalog = Depends(get_catalog),
 ) -> dict[str, Any]:
     return catalog.search(q=q, source_type=source_type, tag=tag, has_dates=has_dates,
                           has_geo=has_geo, min_rows=min_rows, max_rows=max_rows,
                           min_attributes=min_attributes, max_attributes=max_attributes,
-                          sort=sort)
+                          sort=sort, origin=origin)
+
+
+@app.get("/api/search/suggest")
+def search_suggest(q: str = "", catalog: Catalog = Depends(get_catalog),
+                   user: User = Depends(current_user)) -> dict[str, Any]:
+    return catalog.suggest(q, author=user.name or user.email)
 
 
 @app.post("/api/datasets/table")
@@ -566,6 +573,58 @@ def register_files(body: RegisterFiles, tasks: BackgroundTasks,
         ds = catalog.register_gcs(body.uri, body.format, body.name, body.location,
                                   description=body.description,
                                   csv_skip_header=body.csv_skip_header, profile=False)
+    except CatalogError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    tasks.add_task(_run_profile, catalog, ds["id"])
+    return ds
+
+
+def _read_upload(file: UploadFile, sheet: str, header: bool, skip_rows: int) -> uploads.Table:
+    data = file.file.read(uploads.MAX_UPLOAD_BYTES + 1)
+    try:
+        return uploads.read_table(file.filename or "", data, sheet or None, header, max(0, skip_rows))
+    except uploads.UploadError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/uploads/preview")
+def upload_preview(file: UploadFile = File(...), sheet: str = Form(""), header: bool = Form(True),
+                   skip_rows: int = Form(0)) -> dict[str, Any]:
+    """Read an uploaded file and return its columns and first rows. Nothing is stored."""
+    t = _read_upload(file, sheet, header, skip_rows)
+    return {"format": t.format, "sheets": t.sheets, "sheet": t.sheet, "total": len(t.rows),
+            "columns": [{"name": n, "type": ty} for n, ty in zip(t.columns, t.types)],
+            "rows": t.rows[:uploads.PREVIEW_ROWS]}
+
+
+class UploadOptions(BaseModel):
+    sheet: str = ""
+    header: bool = True
+    skip_rows: int = Field(0, ge=0)
+    include: list[int]
+    names: list[str]
+    name: str = Field(min_length=1, max_length=200)
+    description: str = ""
+    table: str = Field(min_length=1, max_length=200)
+    location: str = "EU"
+
+
+@app.post("/api/uploads")
+def create_upload(tasks: BackgroundTasks, file: UploadFile = File(...), options: str = Form(...),
+                  catalog: Catalog = Depends(get_catalog),
+                  user: User = Depends(current_user)) -> dict[str, Any]:
+    """Load an uploaded file into a new table and add it to the catalog."""
+    try:
+        opts = UploadOptions.model_validate_json(options)
+    except ValidationError as exc:
+        raise HTTPException(422, exc.errors(include_url=False, include_context=False)) from exc
+    if len(opts.names) != len(opts.include):
+        raise HTTPException(400, "Each included attribute needs a name.")
+    t = _read_upload(file, opts.sheet, opts.header, opts.skip_rows)
+    try:
+        ds = catalog.create_from_upload(t, opts.include, opts.names, opts.name, opts.table,
+                                        opts.location, description=opts.description,
+                                        created_by=user.email)
     except CatalogError as exc:
         raise HTTPException(400, str(exc)) from exc
     tasks.add_task(_run_profile, catalog, ds["id"])
@@ -677,6 +736,18 @@ def suggest_description(dataset_id: str, catalog: Catalog = Depends(get_catalog)
     client = _llm_client()
     ds = {**ds, "tags": catalog.store.get_tags(dataset_id)}
     return _llm_call(lambda: assist.describe(client, catalog.store, ds))
+
+
+class RemoveDatasets(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=5000)
+
+
+@app.post("/api/datasets/remove")
+def remove_datasets(body: RemoveDatasets, catalog: Catalog = Depends(get_catalog)) -> dict[str, int]:
+    """Remove several data sets from the catalog at once. Source tables are not touched."""
+    for dataset_id in dict.fromkeys(body.ids):
+        catalog.store.delete_dataset(dataset_id)
+    return {"removed": len(set(body.ids))}
 
 
 @app.delete("/api/datasets/{dataset_id}")

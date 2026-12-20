@@ -1,5 +1,21 @@
 # Cloud Data Wayfinder release notes
 
+## v1.2 (2026-12-20)
+
+### Catalog
+
+- **Remove in bulk.** Select, next to + Data set, puts check boxes on the cards. Tick data sets, or Select all shown, then Remove. Only the catalog entries go; source tables and files are not changed.
+- **File upload.** A File upload tab in Add data takes an Excel (.xlsx), CSV, TSV or TXT file, or a ZIP or GZIP file holding one delimited file, up to 30 MB. Preview the data, untick attributes to leave out, rename headers, set rows to skip and whether the file has a header row, and choose the Excel sheet. Then give a name, a description and a table name. The data is loaded into a new BigQuery table (`upload_<table name>`) in your working data set.
+- **Search as you type.** The header search shows data set refinements (original source, tags), project refinements (projects that use a matching data set), the keyword search, matching projects and matching data sets, with the match highlighted. Arrow keys and Enter work.
+
+### Sign-in
+
+- A new sign-in page: a data network background in the Wayfinder colours, with a framed card and a Sign in with Google button.
+
+### Tests
+
+- Backend: 108 tests. Playwright: 81 criteria.
+
 ## v1.1 (2026-12-20)
 
 ### Discover

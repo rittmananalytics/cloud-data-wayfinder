@@ -1,8 +1,9 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { api, Paged, SourceFile, SourceTable } from "../api";
 import Icon from "./Icon";
+import UploadWizard from "./UploadWizard";
 
-type Mode = "dataset" | "table" | "files";
+type Mode = "dataset" | "table" | "files" | "upload";
 type Files = { uri: string; format: string; name: string; location: string; description: string };
 
 const message = (e: unknown) => String((e as Error)?.message ?? e);
@@ -302,6 +303,7 @@ export default function AddDataDialog({ onClose, onAdded }: { onClose: () => voi
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (mode === "upload") return; // the upload wizard has its own buttons
     setBusy(true);
     setError("");
     try {
@@ -324,20 +326,21 @@ export default function AddDataDialog({ onClose, onAdded }: { onClose: () => voi
   const label = busy ? "Adding…" : mode === "dataset" ? (n ? `Add ${n} table${n === 1 ? "" : "s"}` : "Add") : "Add";
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <form className="modal add-data" role="dialog" aria-label="Add data" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+      <form className={`modal add-data${mode === "upload" ? " wide" : ""}`} role="dialog" aria-label="Add data" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
         <div className="modal-head">
           <h3>Add data</h3>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
         </div>
         <div className="segmented" role="tablist">
-          {(["dataset", "table", "files"] as Mode[]).map((m) => (
+          {(["dataset", "table", "files", "upload"] as Mode[]).map((m) => (
             <button type="button" key={m} role="tab" aria-selected={mode === m} className={mode === m ? "active" : ""} onClick={() => { setMode(m); setError(""); }}>
-              {m === "dataset" ? "BigQuery dataset" : m === "table" ? "BigQuery table" : "Cloud Storage files"}
+              {m === "dataset" ? "BigQuery dataset" : m === "table" ? "BigQuery table" : m === "files" ? "Cloud Storage files" : "File upload"}
             </button>
           ))}
         </div>
 
-        {mode !== "table" && projects.length > 1 && (
+        {mode === "upload" && <UploadWizard onAdded={onAdded} onClose={onClose} />}
+        {(mode === "dataset" || mode === "files") && projects.length > 1 && (
           <label>
             Project
             <select value={project} onChange={(e) => setProject(e.target.value)}>
@@ -385,12 +388,14 @@ export default function AddDataDialog({ onClose, onAdded }: { onClose: () => voi
             </label>
           </>
         )}
+        {mode !== "upload" && <>
         {error && <p className="error">{error}</p>}
         <div className="modal-actions">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn primary" disabled={busy || (mode === "dataset" && !n)}>{label}</button>
         </div>
         <p className="muted small">Wayfinder samples and profiles each data set after it is added. Large tables take a minute or two.</p>
+        </>}
       </form>
     </div>
   );

@@ -220,6 +220,33 @@ class BigQueryWarehouse:
             url = f"{base}/{urlquote(name, safe='')}"
         AuthorizedSession(creds).get(url, timeout=30).raise_for_status()
 
+    def table_exists(self, table_id: str) -> bool:
+        from google.api_core.exceptions import NotFound
+
+        try:
+            self.client.get_table(table_id)
+            return True
+        except NotFound:
+            return False
+
+    def load_rows(self, table_id: str, columns: list[tuple[str, str]], rows: list[list[Any]],
+                  location: str, description: str = "") -> None:
+        """Create ``table_id`` from rows of JSON values. Fails if the table exists."""
+        bq = self._bq
+        config = bq.LoadJobConfig(
+            schema=[bq.SchemaField(n, t, mode="NULLABLE") for n, t in columns],
+            write_disposition=bq.WriteDisposition.WRITE_EMPTY,
+            create_disposition=bq.CreateDisposition.CREATE_IF_NEEDED,
+        )
+        names = [n for n, _ in columns]
+        records = [dict(zip(names, r)) for r in rows]
+        self.client.load_table_from_json(records, table_id, job_config=config,
+                                         location=location or None).result()
+        if description:
+            t = self.client.get_table(table_id)
+            t.description = description
+            self.client.update_table(t, ["description"])
+
     def ensure_dataset(self, dataset_id: str, location: str) -> None:
         from google.api_core.exceptions import NotFound
 

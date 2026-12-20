@@ -266,6 +266,34 @@ class Catalog:
             self.profile(table_id)
         return self.store.get_dataset(table_id) or ds
 
+    def create_from_upload(self, table: Any, keep: list[int], names: list[str], name: str,
+                           table_name: str, location: str, description: str = "",
+                           created_by: str = "") -> dict[str, Any]:
+        """Load an uploaded file (read by uploads.read_table) into a table in the
+        working dataset and register it. Only the columns in ``keep`` are loaded,
+        under ``names``."""
+        from . import uploads
+
+        if not keep:
+            raise CatalogError("Choose at least one attribute to include.")
+        if any(i < 0 or i >= len(table.columns) for i in keep):
+            raise CatalogError("Unknown column.")
+        safe = uploads.clean_name(table_name).lower()
+        if not safe:
+            raise CatalogError("Enter a table name with letters or digits.")
+        columns = uploads.unique_names(names)
+        types = [table.types[i] for i in keep]
+        work = self._work_dataset(location)
+        table_id = f"{work}.upload_{safe}"[:1024]
+        if self.wh.table_exists(table_id) or self.store.get_dataset(table_id):
+            raise CatalogError(f"A table named {table_name} already exists. Enter a different table name.")
+        rows = [[uploads.convert(r[i], t) for i, t in zip(keep, types)] for r in table.rows]
+        self.wh.load_rows(table_id, list(zip(columns, types)), rows, location, description)
+        ds = self.register_table(table_id, profile=False, name=name, description=description,
+                                 created_by=created_by)
+        self.store.update_dataset(table_id, source_type="upload")
+        return self.store.get_dataset(table_id) or ds
+
     def _name_csv_columns(self, table_id: str, uri: str, create: str, location: str) -> None:
         """Use the CSV header for column names when BigQuery could not detect it.
 
@@ -359,7 +387,7 @@ class Catalog:
                has_dates: bool | None = None, has_geo: bool | None = None,
                min_rows: int | None = None, max_rows: int | None = None,
                min_attributes: int | None = None, max_attributes: int | None = None,
-               sort: str = "name") -> dict[str, Any]:
+               sort: str = "name", origin: str | None = None) -> dict[str, Any]:
         """Filter datasets and return facet counts for the filtered set."""
         terms = [t for t in q.lower().split() if t]
 
@@ -372,6 +400,8 @@ class Catalog:
             if source_type and d["source_type"] != source_type:
                 return False
             if tag and tag not in d["tags"]:
+                return False
+            if origin and original_source(d) != origin:
                 return False
             if has_dates is not None and bool(d["has_dates"]) != has_dates:
                 return False
@@ -410,6 +440,59 @@ class Catalog:
         for d in items:
             d.pop("attribute_names", None)
         return {"total": len(items), "items": items, "facets": facets}
+
+    def suggest(self, q: str, author: str = "", limit: int = 6) -> dict[str, Any]:
+        """Typeahead for the header search: refinements, projects and data sets matching ``q``."""
+        term = q.strip().lower()
+        if not term:
+            return {"dataset_refinements": [], "project_refinements": [], "projects": [], "datasets": []}
+        datasets = self.store.list_datasets()
+        by_id = {d["id"]: d for d in datasets}
+
+        origins: dict[str, int] = {}
+        tags: dict[str, int] = {}
+        for d in datasets:
+            o = original_source(d)
+            if term in o.lower():
+                origins[o] = origins.get(o, 0) + 1
+            for t in d["tags"]:
+                if term in t.lower():
+                    tags[t] = tags.get(t, 0) + 1
+        refinements = ([{"attribute": "origin", "label": "Original source", "value": v, "count": n}
+                        for v, n in sorted(origins.items(), key=lambda x: (-x[1], x[0]))]
+                       + [{"attribute": "tag", "label": "Tag", "value": v, "count": n}
+                          for v, n in sorted(tags.items(), key=lambda x: (-x[1], x[0]))])
+
+        projects = self.store.list_projects()
+        in_projects: dict[str, int] = {}
+        for p in projects:
+            for ds_id in p["dataset_ids"]:
+                in_projects[ds_id] = in_projects.get(ds_id, 0) + 1
+        name_hits = [d for d in datasets if term in d["name"].lower()]
+        project_refinements = [{"label": "Data sets", "value": d["name"], "dataset_id": d["id"],
+                                "count": in_projects[d["id"]]}
+                               for d in name_hits if d["id"] in in_projects]
+
+        matched_projects = []
+        for p in projects:
+            names = [by_id[i]["name"] for i in p["dataset_ids"] if i in by_id]
+            hits = [n for n in names if term in n.lower()]
+            if term in p["name"].lower() or hits:
+                matched_projects.append({"id": p["id"], "name": p["name"], "created_at": p["created_at"],
+                                         "author": author, "datasets": hits or names[:3],
+                                         "dataset_count": len(names)})
+
+        found = self.search(q=q)["items"]
+        # Name matches first, then matches on description, attributes and tags.
+        found.sort(key=lambda d: (term not in d["name"].lower(), d["name"].lower()))
+        return {
+            "dataset_refinements": refinements[:limit],
+            "project_refinements": project_refinements[:limit],
+            "projects": matched_projects[:limit],
+            "datasets": [{"id": d["id"], "name": d["name"], "updated_at": d.get("updated_at") or "",
+                          "source_type": d["source_type"]} for d in found[:limit]],
+            "dataset_total": len(found),
+        }
 
     def detail(self, dataset_id: str) -> dict[str, Any]:
         ds = self.store.get_dataset(dataset_id)
@@ -451,6 +534,16 @@ def prof_now() -> str:
     from datetime import datetime, timezone
 
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def original_source(d: dict[str, Any]) -> str:
+    """Where a data set came from: its BigQuery data set, Cloud Storage bucket, or a file upload."""
+    if d.get("source_type") == "upload":
+        return "File upload"
+    uri = (d.get("source_uri") or "").split(",")[0]
+    if uri.startswith("gs://"):
+        return "gs://" + uri[len("gs://"):].split("/", 1)[0]
+    return d["id"].rsplit(".", 1)[0]
 
 
 def _split_dataset(bq_dataset: str) -> tuple[str, str]:

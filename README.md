@@ -4,13 +4,13 @@ Open-source data discovery for BigQuery and Google Cloud Storage, inspired by Or
 
 Cloud Data Wayfinder ("Wayfinder" for short) lets you find, profile, explore, prepare and present data held in BigQuery tables and views, and in CSV, JSON, Parquet, ORC, Avro and Iceberg files on Cloud Storage. Optional LLM features add natural-language search and suggestions; everything works without them.
 
-Status: early development. Catalog, Explore, Transform and Discover pages work. Sharing (bookmarks, snapshots, galleries, export) and the optional LLM layer are next. See [docs/ui-feature-reference.md](docs/ui-feature-reference.md) for the full feature list.
+Status: v1.2. Catalog, Explore, Transform, Discover, sharing and the optional LLM layer work. See [docs/release-notes.md](docs/release-notes.md) for what changed and [docs/ui-feature-reference.md](docs/ui-feature-reference.md) for the full feature list.
 
 ## How it works
 
 | Part | What it does |
 |---|---|
-| Catalog | Registers BigQuery tables, views and GCS files. Profiles each one on a sample and lists them with search and facets |
+| Catalog | Registers BigQuery tables, views, GCS files and uploaded files (Excel, CSV, TSV, ZIP, GZIP). Profiles each one on a sample and lists them with search-as-you-type, facets and bulk remove |
 | Profiling | Copies a random sample (default 1 million rows) into a working dataset, then computes per-attribute statistics, histograms, type hints and an information potential score |
 | Metadata | Stored in a local SQLite file. Your data stays in BigQuery and GCS |
 | GCS files | Exposed as BigQuery external tables (BigLake for Iceberg) in the working dataset |

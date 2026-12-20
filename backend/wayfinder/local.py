@@ -188,9 +188,10 @@ class LocalWarehouse:
             num_rows = None
             if meta[0] == "TABLE":
                 num_rows = self.con.execute(f"SELECT COUNT(*) FROM {table_name(table_id)}").fetchone()[0]
+            # Inside the lock: DuckDB refuses a second call on a busy connection.
+            location = self._dataset_location(table_id.rsplit(".", 1)[0])
         columns = [Column(c[0], *_bq_type(c[1])) for c in cols]
-        dataset = table_id.rsplit(".", 1)[0]
-        return TableInfo(table_id, meta[0], self._dataset_location(dataset), num_rows,
+        return TableInfo(table_id, meta[0], location, num_rows,
                          meta[1] or "", columns, [u for u in (meta[2] or "").split(",") if u],
                          meta[3] or "")
 
@@ -198,6 +199,25 @@ class LocalWarehouse:
         with self._lock:
             self.con.execute("INSERT OR IGNORE INTO _wf_datasets VALUES (?, ?)",
                              [dataset_id, location or self.location])
+
+    def table_exists(self, table_id: str) -> bool:
+        with self._lock:
+            return self.con.execute("SELECT 1 FROM _wf_tables WHERE id = ?", [table_id]).fetchone() is not None
+
+    def load_rows(self, table_id: str, columns: list[tuple[str, str]], rows: list[list[Any]],
+                  location: str, description: str = "") -> None:
+        duck = {"INT64": "BIGINT", "FLOAT64": "DOUBLE", "BOOL": "BOOLEAN", "DATE": "DATE",
+                "TIMESTAMP": "TIMESTAMP"}
+        cols = ", ".join(f"{table_name(n)} {duck.get(t, 'VARCHAR')}" for n, t in columns)
+        with self._lock:
+            if self.table_exists(table_id):
+                raise LocalSQLError(f"Already Exists: Table {table_id}")
+            self.con.execute(f"CREATE TABLE {table_name(table_id)} ({cols})")
+            if rows:
+                marks = ", ".join("?" for _ in columns)
+                self.con.executemany(f"INSERT INTO {table_name(table_id)} VALUES ({marks})", rows)
+            self.ensure_dataset(table_id.rsplit(".", 1)[0], location)
+            self._register(table_id, "TABLE", description)
 
     def validate(self, sql: str, location: str | None = None) -> None:
         self.query(f"SELECT * FROM ({sql}) AS _check LIMIT 0", location)
