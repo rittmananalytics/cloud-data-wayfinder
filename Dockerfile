@@ -4,6 +4,9 @@ WORKDIR /web
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
+# The user guide is built into the front end (Help).
+COPY docs/user-guide /docs/user-guide
+COPY docs/images /docs/images
 RUN npm run build
 
 FROM python:3.12-slim

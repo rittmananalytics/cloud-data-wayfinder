@@ -1,5 +1,11 @@
 # Cloud Data Wayfinder release notes
 
+## v1.3 (2026-12-20)
+
+- **User guide.** A guide to every part of Wayfinder, with screenshots, in `docs/user-guide`. The **?** button in the top bar opens it in the app, at the page for the screen you are on.
+- **README.** Screenshots of the Catalog, Explore, Transform and Discover replace the early mockups.
+- **Tests.** Playwright: 82 criteria (HLP-01 added). `e2e/docs-shots` retakes the guide's screenshots from the local seed data.
+
 ## v1.2 (2026-12-20)
 
 ### Catalog

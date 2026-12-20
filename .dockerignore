@@ -8,4 +8,6 @@
 **/*.db
 .env
 e2e
-docs
+docs/*
+!docs/user-guide
+!docs/images

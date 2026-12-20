@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { api } from "../api";
 import { useSession } from "../auth/session";
 import Icon from "./Icon";
 import Logo from "./Logo";
+import { helpPageFor } from "../help";
 import SearchSuggest from "./SearchSuggest";
 
 export default function Header() {
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const { auth, user } = useSession();
+  const { pathname } = useLocation();
 
   useEffect(() => {
     if (!menu) return;
@@ -35,7 +37,7 @@ export default function Header() {
         {user?.role === "admin" && (
           <Link to="/admin" aria-label="Administration" title="Administration"><Icon name="gear" /></Link>
         )}
-        <button aria-label="Help" title="Help"><Icon name="help" /></button>
+        <Link to={helpPageFor(pathname)} aria-label="Help" title="User guide"><Icon name="help" /></Link>
         <div className="user-menu" ref={menuRef}>
           <button aria-label="User" title={user?.email ?? "User"} aria-expanded={menu}
             onClick={() => setMenu((m) => !m)}>

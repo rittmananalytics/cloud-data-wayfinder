@@ -45,6 +45,17 @@ Playwright starts the backend (port 8100) and the frontend (port 5180) itself. T
 
 The suite writes only to its own datasets (`wayfinder_e2e_work_*` and `wayfinder_e2e_out_*`) and the Dataform repository `wayfinder-e2e`. Output tables expire after a day.
 
+## Screenshots for the user guide
+
+`docs-shots/` holds a script that takes the screenshots in `docs/images` from the local seed data. It is not part of the test run.
+
+```bash
+cd e2e
+npx playwright test -c playwright.docs.config.ts
+```
+
+Check the images before you commit them.
+
 ## Settings
 
 | Variable | Default | Meaning |

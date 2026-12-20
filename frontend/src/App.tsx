@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Route, Routes } from "react-router-dom";
 import { api, Me, SIGNED_OUT_EVENT } from "./api";
 import { SessionContext } from "./auth/session";
@@ -10,6 +10,9 @@ import ExplorePage from "./pages/ExplorePage";
 import SharedProjectPage from "./pages/SharedProjectPage";
 import SignInPage from "./pages/SignInPage";
 import TransformPage from "./pages/TransformPage";
+
+// The user guide carries its own text and screenshots, so it loads only when opened.
+const HelpPage = lazy(() => import("./pages/HelpPage"));
 
 export default function App() {
   const [me, setMe] = useState<Me | null>(null);
@@ -40,6 +43,8 @@ export default function App() {
             <Route path="/shared/:shareId" element={<SharedProjectPage />} />
             <Route path="/shared/:shareId/pages/:pageId" element={<SharedProjectPage />} />
             <Route path="/admin" element={<AdminPage />} />
+            <Route path="/help" element={<Suspense fallback={null}><HelpPage /></Suspense>} />
+            <Route path="/help/:page" element={<Suspense fallback={null}><HelpPage /></Suspense>} />
           </Routes>
         </main>
       </div>

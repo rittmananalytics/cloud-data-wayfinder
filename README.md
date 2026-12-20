@@ -4,7 +4,9 @@ Open-source data discovery for BigQuery and Google Cloud Storage, inspired by Or
 
 Cloud Data Wayfinder ("Wayfinder" for short) lets you find, profile, explore, prepare and present data held in BigQuery tables and views, and in CSV, JSON, Parquet, ORC, Avro and Iceberg files on Cloud Storage. Optional LLM features add natural-language search and suggestions; everything works without them.
 
-Status: v1.2. Catalog, Explore, Transform, Discover, sharing and the optional LLM layer work. See [docs/release-notes.md](docs/release-notes.md) for what changed and [docs/ui-feature-reference.md](docs/ui-feature-reference.md) for the full feature list.
+Status: v1.3. Catalog, Explore, Transform, Discover, sharing and the optional LLM layer work. See [docs/release-notes.md](docs/release-notes.md) for what changed and [docs/ui-feature-reference.md](docs/ui-feature-reference.md) for the full feature list.
+
+**User guide:** [docs/user-guide](docs/user-guide/index.md). The same guide opens in the app from the **?** button in the top bar, at the page for the screen you are on.
 
 ## How it works
 
@@ -12,14 +14,20 @@ Status: v1.2. Catalog, Explore, Transform, Discover, sharing and the optional LL
 |---|---|
 | Catalog | Registers BigQuery tables, views, GCS files and uploaded files (Excel, CSV, TSV, ZIP, GZIP). Profiles each one on a sample and lists them with search-as-you-type, facets and bulk remove |
 | Profiling | Copies a random sample (default 1 million rows) into a working dataset, then computes per-attribute statistics, histograms, type hints and an information potential score |
-| Metadata | Stored in a local SQLite file. Your data stays in BigQuery and GCS |
+| Metadata | Stored in SQLite locally, or Cloud SQL for PostgreSQL on Cloud Run. Your data stays in BigQuery and GCS |
 | GCS files | Exposed as BigQuery external tables (BigLake for Iceberg) in the working dataset |
 
 Wayfinder creates one working dataset per BigQuery location, named `wayfinder_work_<location>`, in the query project. It holds sample tables and external tables. You can delete it at any time; re-profiling recreates what is needed.
 
-Screen mockups are in [docs/ui-feature-reference.md](docs/ui-feature-reference.md#screen-mockups).
+## Catalog
+
+The Catalog opens on your recently viewed and most popular data sets. Search as you type across data sets, attributes, tags and projects, narrow the list with the Refine by panel, and click a card for its Quick Look: description, tags, attribute profiles and related data sets. **+ Data set** adds BigQuery tables and views, Cloud Storage files, or a file uploaded from your computer. See [Catalog](docs/user-guide/catalog.md) in the user guide.
+
+![The Catalog](docs/images/catalog-overview.png)
 
 ## Explore
+
+![Explore, refined to London rides](docs/images/explore.png)
 
 Open a data set from the Catalog and choose Explore. Each attribute shows as a tile with a chart that suits its type. Click a value or a bar to refine; every tile updates. Click a tile name for statistics, a box plot and the value list. The relationship button sorts the other attributes by how much they tell you about the chosen one. Add up to four attributes to the scratchpad to build a chart, then save it. Explore queries run on the sample table made during profiling.
 
@@ -32,6 +40,8 @@ With BigQuery, **Analyze** in Explore runs BigQuery's AI functions on the sample
 - **Key drivers**: `AI.KEY_DRIVERS` finds the segments (combinations of up to 6 attributes) that explain the difference between the refined records and the rest, or between records after and before a date.
 
 ## Transform
+
+![Transform, with the data grid and the transform script](docs/images/transform.png)
 
 Choose Transform from Explore or the Catalog. The data grid shows the sample after your script. Open a column's menu for quick transforms (change type, trim, case, round, truncate or extract dates, delete) or an editor (group values, bin numbers, split, find and replace, fill missing values, convert with a format, rename). **Add attribute** opens the transformation editor for any BigQuery SQL expression, with function and attribute lists. Click a grid value to refine, then **Delete records** or **Keep records**.
 
@@ -66,6 +76,8 @@ Dataform runs workflows as a service account ([strict act-as mode](https://cloud
 Wayfinder creates the repository (no Git remote) and a `wayfinder` workspace on first use.
 
 ## Discover
+
+![A Discover page with a chart, a pivot table and a tag cloud](docs/images/discover.png)
 
 A project groups one or more data sets with a set of pages. Create one from the **Projects** tab in the Catalog, or with **New project with this data set** in a data set's quick look. A new project starts with one page holding a record count and a results table.
 

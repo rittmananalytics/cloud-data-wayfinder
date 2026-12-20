@@ -6,18 +6,7 @@ This document lists what the tool must do, based on the BDD material in the proj
 
 Sources: BDD handout (Catalog, Explore, Transform, Discover and Share screens), BDD deep dive deck, BDD 1.1 Data Exploration and Analysis guide.
 
-## Screen mockups
-
-Mockups of the main screens, using Wayfinder's own look and illustrative sample data. They show the target layout, not the current build.
-
-| Screen | Mockup |
-|---|---|
-| Catalog with search and Quick Look | ![Catalog](mockups/1-catalog.png) |
-| Explore with attribute tiles and detail | ![Explore](mockups/2-explore.png) |
-| Explore scratchpad chart | ![Scratchpad](mockups/3-scratchpad.png) |
-| Transform editor and script | ![Transform](mockups/4-transform.png) |
-| Discover project page | ![Discover](mockups/5-discover.png) |
-| Share: snapshots and export | ![Share](mockups/6-share.png) |
+Screenshots of the current build are in the [user guide](user-guide/index.md).
 
 ## 1. Global layout
 

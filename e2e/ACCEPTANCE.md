@@ -27,6 +27,7 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | CAT-17 | File upload: choose a file, preview with rows to skip, header row, renamed and excluded columns, then create; the table name must be new | `17-catalog-tools.spec.ts` |
 | CAT-18 | The header search shows refinements, keyword search, projects and data sets as you type, with the match highlighted | `17-catalog-tools.spec.ts` |
 | AUTH-01 | The sign-in page offers Google sign-in | `17-catalog-tools.spec.ts` |
+| HLP-01 | The help button opens the user guide at the page for the current screen, with its screenshots and working links | `18-help.spec.ts` |
 
 ## Explore
 
