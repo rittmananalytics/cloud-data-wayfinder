@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from .bq import TableInfo, Warehouse, work_dataset_name
@@ -36,6 +38,9 @@ def _safe_name(text: str) -> str:
 
 def _display_name(table_id: str) -> str:
     return table_id.split(".")[-1].replace("_", " ")
+
+
+log = logging.getLogger("wayfinder.catalog")
 
 
 class CatalogError(Exception):
@@ -82,12 +87,23 @@ class Catalog:
         if self.settings.multi_user and not self.settings.source_projects:
             # Every project this user can see in BigQuery.
             projects = getattr(self.wh, "list_projects", lambda: projects)()
-        for project in projects:
-            for d in self.wh.list_datasets(project):
-                if d["id"].split(".")[-1].startswith(self.settings.work_dataset_prefix):
-                    continue
-                out.append(d)
-        return out
+
+        def datasets(project: str) -> list[dict[str, str]]:
+            try:
+                return self.wh.list_datasets(project)
+            except Exception as exc:  # noqa: BLE001 - one unreadable project should not hide the rest
+                if len(projects) == 1:
+                    raise
+                log.info("Skipping project %s in Sources: %s", project, exc)
+                return []
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for found in pool.map(datasets, projects):
+                for d in found:
+                    if d["id"].split(".")[-1].startswith(self.settings.work_dataset_prefix):
+                        continue
+                    out.append(d)
+        return sorted(out, key=lambda d: d["id"])
 
     def scan_dataset(self, bq_dataset: str, profile: bool = True) -> list[str]:
         """Register every table and view in a BigQuery dataset (project.dataset)."""

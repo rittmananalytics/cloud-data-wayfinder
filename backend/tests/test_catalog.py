@@ -122,3 +122,22 @@ def test_register_csv_uses_header_names(catalog):
     # Duplicates and blanks get unique names; a header cut off mid-record gives none.
     assert csv_header(b"a,a,,1x\n1,2,3,4\n") == ["a", "a_2", "column_3", "_1x"]
     assert csv_header(b'a,"b') == []
+
+
+def test_sources_skip_projects_the_user_cannot_read(tmp_path):
+    from wayfinder.catalog import Catalog
+    from wayfinder.config import Settings
+    from wayfinder.meta import MetaStore
+
+    class Wh(FakeWarehouse):
+        def list_projects(self):
+            return ["p", "locked"]
+
+        def list_datasets(self, project):
+            if project == "locked":
+                raise PermissionError("403 no bigquery.datasets.list")
+            return super().list_datasets(project)
+
+    settings = Settings(auth="google", gcp_project="p", meta_db=str(tmp_path / "m.db"))
+    catalog = Catalog(settings, MetaStore(settings.meta_db), Wh())
+    assert catalog.list_sources() == [{"id": "p.sales", "location": "EU"}]

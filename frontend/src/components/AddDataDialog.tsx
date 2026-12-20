@@ -6,7 +6,7 @@ type Mode = "dataset" | "table" | "files";
 
 export default function AddDataDialog({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
   const [mode, setMode] = useState<Mode>("dataset");
-  const [sources, setSources] = useState<{ id: string; location: string }[]>([]);
+  const [sources, setSources] = useState<{ id: string; location: string }[] | null>(null);
   const [dataset, setDataset] = useState("");
   const [table, setTable] = useState("");
   const [files, setFiles] = useState({ uri: "", format: "parquet", name: "", location: "EU", description: "" });
@@ -14,7 +14,10 @@ export default function AddDataDialog({ onClose, onAdded }: { onClose: () => voi
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.sources().then(setSources).catch((e) => setError(String(e.message ?? e)));
+    api.sources().then(setSources).catch((e) => {
+      setSources([]);
+      setError(String(e.message ?? e));
+    });
   }, []);
 
   async function submit(e: FormEvent) {
@@ -53,8 +56,10 @@ export default function AddDataDialog({ onClose, onAdded }: { onClose: () => voi
           <label>
             Register every table and view in a dataset
             <select value={dataset} onChange={(e) => setDataset(e.target.value)} required>
-              <option value="">Choose a dataset…</option>
-              {sources.map((s) => (
+              <option value="">
+                {sources === null ? "Loading datasets…" : sources.length ? "Choose a dataset…" : "No datasets found"}
+              </option>
+              {(sources ?? []).map((s) => (
                 <option key={s.id} value={s.id}>{s.id} ({s.location})</option>
               ))}
             </select>
