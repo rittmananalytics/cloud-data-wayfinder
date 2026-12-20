@@ -33,7 +33,7 @@ export default function Header() {
 
   return (
     <header className="header">
-      <Link to="/" className="brand" aria-label="Wayfinder home">
+      <Link to="/" className="brand" aria-label="Cloud Data Wayfinder home">
         <Logo size={24} reversed />
       </Link>
       <form className="header-search" onSubmit={submit} role="search">

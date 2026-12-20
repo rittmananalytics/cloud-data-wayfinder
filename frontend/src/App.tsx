@@ -22,7 +22,7 @@ export default function App() {
     return () => window.removeEventListener(SIGNED_OUT_EVENT, signedOut);
   }, []);
 
-  if (error) return <p className="error page-error">Wayfinder is not reachable: {error}</p>;
+  if (error) return <p className="error page-error">Cloud Data Wayfinder is not reachable: {error}</p>;
   if (!me) return null;
   if (me.auth === "google" && !me.user) return <SignInPage />;
 

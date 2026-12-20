@@ -14,13 +14,13 @@ export function Mark({ size = 24, ink = "currentColor", accent = "#4F60FF", bg =
   );
 }
 
-/** Mark and lower-case wordmark. `reversed` is for the dark header. */
+/** Mark and lower-case wordmark ("cloud data wayfinder"; the prefix is lighter). `reversed` is for the dark header. */
 export default function Logo({ size = 24, reversed = false }: { size?: number; reversed?: boolean }) {
   return (
     <span className="wf-logo" style={{ fontSize: Math.round(size * 0.875) }}>
       <Mark size={size} ink={reversed ? "#FFFFFF" : "#181B25"} accent={reversed ? "#8D99FF" : "#4F60FF"}
         bg={reversed ? "#1F2433" : "#FFFFFF"} />
-      <span className="wf-wordmark">wayfinder</span>
+      <span className="wf-wordmark"><span className="wf-prefix">cloud data </span>wayfinder</span>
     </span>
   );
 }

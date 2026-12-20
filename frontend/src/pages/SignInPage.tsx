@@ -5,7 +5,7 @@ export default function SignInPage() {
   return (
     <div className="signin">
       <div className="signin-card">
-        <h1 className="signin-brand"><Logo size={40} /><span className="sr-only">Wayfinder</span></h1>
+        <h1 className="signin-brand"><Logo size={40} /><span className="sr-only">Cloud Data Wayfinder</span></h1>
         <p className="signin-tagline">Open source data discovery</p>
         <p>Sign in with your Google account. You will see the BigQuery data sets and Cloud
           Storage buckets your Google account can already read.</p>

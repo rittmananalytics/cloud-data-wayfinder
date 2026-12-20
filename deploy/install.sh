@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install or update Wayfinder on Cloud Run in your own Google Cloud project.
+# Install or update Cloud Data Wayfinder on Cloud Run in your own Google Cloud project.
 #
 # Creates, in the project:
 #   - service account wayfinder-app: the identity Cloud Run runs Wayfinder as
@@ -93,7 +93,7 @@ Google does not let a script create a sign-in client, so do this once in the con
     Choose "Internal" if everyone is in your Google Workspace (no Google review needed).
     Under Data access, add the scopes .../auth/bigquery and .../auth/devstorage.read_only.
  2. Clients > Create client: https://console.cloud.google.com/auth/clients/create?project=$PROJECT
-    Application type: Web application. Name: Wayfinder.
+    Application type: Web application. Name: Cloud Data Wayfinder.
     Authorized redirect URI: $REDIRECT
  3. Paste the client ID and secret below.
 EOT
@@ -190,7 +190,7 @@ gcloud run deploy "$SERVICE" --source "$ROOT" --region "$REGION" \
 
 cat <<EOT
 
-Wayfinder is deployed: $URL
+Cloud Data Wayfinder is deployed: $URL
 
  - Sign in as $ADMIN to open Administration (gear icon) and check the settings.
  - Other people need: an account ${DOMAIN:+in $DOMAIN }that can sign in, BigQuery Job User on

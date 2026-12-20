@@ -1,4 +1,4 @@
-# Wayfinder release notes
+# Cloud Data Wayfinder release notes
 
 ## v1.1 (2026-12-20)
 

@@ -41,7 +41,8 @@ a { color: var(--primary); }
 .brand { display: flex; align-items: center; color: #fff; text-decoration: none; }
 .wf-logo { display: inline-flex; align-items: center; gap: 0.4em; font-weight: 600; letter-spacing: -0.04em; line-height: 1; }
 .wf-logo .wf-mark { flex-shrink: 0; }
-.wf-wordmark { padding-bottom: 0.08em; }
+.wf-wordmark { padding-bottom: 0.08em; white-space: nowrap; }
+.wf-prefix { font-weight: 400; opacity: 0.72; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .header-search { margin-left: auto; display: flex; width: 340px; }
 .header-search input { flex: 1; border: 0; border-radius: 6px 0 0 6px; }

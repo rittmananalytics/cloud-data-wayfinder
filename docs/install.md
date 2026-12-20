@@ -1,4 +1,4 @@
-# Install Wayfinder on Cloud Run
+# Install Cloud Data Wayfinder on Cloud Run
 
 `deploy/install.sh` installs Wayfinder in a Google Cloud project you own. Run it from a clone of the repository. Re-run it to update Wayfinder to the code you have checked out.
 
