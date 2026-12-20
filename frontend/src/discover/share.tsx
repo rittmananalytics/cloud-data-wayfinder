@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { api, Bookmark, Gallery, ProjectDataset, Refinement, RefinementMap, Snapshot } from "../api";
+import { api, Bookmark, Gallery, ProjectDataset, ProjectShare, Refinement, RefinementMap, Snapshot } from "../api";
 import Icon from "../components/Icon";
 
 /** "city: London, Leeds · price: 10 to 20", for bookmark and snapshot lists. */
@@ -27,16 +27,18 @@ function copy(text: string) {
   navigator.clipboard?.writeText(text).catch(() => window.prompt("Copy this link", text));
 }
 
-export function bookmarkUrl(b: Bookmark): string {
+export function bookmarkUrl(b: Bookmark, root = `/projects/${b.project_id}`): string {
   const r = Object.keys(b.refinements).length ? `?r=${encodeURIComponent(JSON.stringify(b.refinements))}` : "";
-  return `/projects/${b.project_id}${b.page_id ? `/pages/${b.page_id}` : ""}${r}`;
+  return `${root}${b.page_id ? `/pages/${b.page_id}` : ""}${r}`;
 }
 
 // Bookmarks
 
-export function BookmarksPanel({ bookmarks, nameOf, onOpen, onAdd, onChanged }: {
+export function BookmarksPanel({ bookmarks, nameOf, onOpen, onAdd, onChanged, root }: {
   bookmarks: Bookmark[]; nameOf: (id: string) => string;
-  onOpen: (b: Bookmark) => void; onAdd: () => void; onChanged: () => void;
+  onOpen: (b: Bookmark) => void; onAdd?: () => void; onChanged: () => void;
+  /** Path of the project, for copied links. */
+  root?: string;
 }) {
   async function remove(b: Bookmark) {
     if (!window.confirm(`Delete the bookmark "${b.name}"?`)) return;
@@ -45,7 +47,7 @@ export function BookmarksPanel({ bookmarks, nameOf, onOpen, onAdd, onChanged }: 
   }
   return (
     <div className="share-panel" aria-label="Bookmarks">
-      <button className="btn small share-new" onClick={onAdd}><Icon name="bookmark" size={13} /> Add bookmark</button>
+      {onAdd && <button className="btn small share-new" onClick={onAdd}><Icon name="bookmark" size={13} /> Add bookmark</button>}
       {bookmarks.length === 0 && <p className="muted small share-empty">No bookmarks yet. A bookmark saves this page with its refinements.</p>}
       <ul className="share-list">
         {bookmarks.map((b) => (
@@ -57,8 +59,8 @@ export function BookmarksPanel({ bookmarks, nameOf, onOpen, onAdd, onChanged }: 
             </button>
             <span className="share-item-actions">
               <button className="icon-btn" title="Copy link" aria-label={`Copy link to ${b.name}`}
-                onClick={() => copy(window.location.origin + bookmarkUrl(b))}><Icon name="link" size={14} /></button>
-              <button className="icon-btn" title="Delete" aria-label={`Delete bookmark ${b.name}`} onClick={() => remove(b)}><Icon name="trash" size={14} /></button>
+                onClick={() => copy(window.location.origin + bookmarkUrl(b, root))}><Icon name="link" size={14} /></button>
+              {onAdd && <button className="icon-btn" title="Delete" aria-label={`Delete bookmark ${b.name}`} onClick={() => remove(b)}><Icon name="trash" size={14} /></button>}
             </span>
           </li>
         ))}
@@ -140,8 +142,8 @@ export function SnapshotDialog({ image, defaultTitle, refinements, nameOf, onSav
 
 export function SnapshotsPanel({ snapshots, galleries, nameOf, onSnapshotPage, onOpenSnapshot, onOpenGallery, onNewGallery }: {
   snapshots: Snapshot[]; galleries: Gallery[]; nameOf: (id: string) => string;
-  onSnapshotPage: () => void; onOpenSnapshot: (s: Snapshot) => void; onOpenGallery: (g: Gallery) => void;
-  onNewGallery: (ids: number[]) => void;
+  onSnapshotPage?: () => void; onOpenSnapshot: (s: Snapshot) => void; onOpenGallery: (g: Gallery) => void;
+  onNewGallery?: (ids: number[]) => void;
 }) {
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const toggle = (id: number) => setPicked((p) => {
@@ -151,18 +153,18 @@ export function SnapshotsPanel({ snapshots, galleries, nameOf, onSnapshotPage, o
   });
   return (
     <div className="share-panel" aria-label="Snapshots">
-      <div className="share-buttons">
+      {onSnapshotPage && onNewGallery && <div className="share-buttons">
         <button className="btn small" onClick={onSnapshotPage}><Icon name="camera" size={13} /> Snapshot page</button>
         <button className="btn small" disabled={!snapshots.length}
           onClick={() => onNewGallery(picked.size ? snapshots.filter((s) => picked.has(s.id)).map((s) => s.id).reverse() : snapshots.map((s) => s.id).reverse())}>
           <Icon name="images" size={13} /> New gallery{picked.size ? ` (${picked.size})` : ""}
         </button>
-      </div>
+      </div>}
       {snapshots.length === 0 && <p className="muted small share-empty">No snapshots yet. Use the camera on a component, or Snapshot page.</p>}
       <ul className="share-list">
         {snapshots.map((s) => (
           <li key={s.id} className="share-item snapshot-item">
-            <input type="checkbox" checked={picked.has(s.id)} onChange={() => toggle(s.id)} aria-label={`Select ${s.title}`} />
+            {onNewGallery && <input type="checkbox" checked={picked.has(s.id)} onChange={() => toggle(s.id)} aria-label={`Select ${s.title}`} />}
             <button className="share-item-main" onClick={() => onOpenSnapshot(s)}>
               <img className="snapshot-thumb" src={api.snapshotImage(s.id)} alt="" loading="lazy" />
               <span className="snapshot-meta">
@@ -263,7 +265,7 @@ export function GalleryViewer({ gallery, snapshots, nameOf, onChange, onDelete, 
       <div className="gallery" role="dialog" aria-label={single ? "Snapshot" : "Gallery"} onClick={(e) => e.stopPropagation()}>
         <header className="gallery-head">
           {single ? <h3>{gallery.title}</h3> : (
-            <input className="gallery-title" value={title} aria-label="Gallery title"
+            <input className="gallery-title" value={title} aria-label="Gallery title" readOnly={!onChange}
               onChange={(e) => setTitle(e.target.value)} onBlur={() => title.trim() && title !== gallery.title && onChange?.({ title: title.trim() })} />
           )}
           {!single && <span className="muted small">Gallery · {items.length} snapshot{items.length === 1 ? "" : "s"}</span>}
@@ -275,7 +277,7 @@ export function GalleryViewer({ gallery, snapshots, nameOf, onChange, onDelete, 
             <figure className="gallery-figure">
               <img src={api.snapshotImage(snap.id)} alt={snap.title} />
               <figcaption>
-                <textarea className="gallery-caption" value={caption} onChange={(e) => setCaption(e.target.value)} onBlur={saveCaption}
+                <textarea className="gallery-caption" value={caption} readOnly={!onChange} onChange={(e) => setCaption(e.target.value)} onBlur={saveCaption}
                   placeholder="Add a comment" aria-label="Comment" rows={2} />
                 <span className="gallery-meta">{snap.title} · Created {shortDate(snap.created_at)}
                   {Object.keys(snap.refinements).length ? ` · Refined by ${refinementText(snap.refinements, nameOf)}` : ""}</span>
@@ -295,14 +297,14 @@ export function GalleryViewer({ gallery, snapshots, nameOf, onChange, onDelete, 
             </div>
           )}
           <div className="gallery-actions">
-            {!single && snap && (
+            {!single && snap && onChange && (
               <>
                 <button className="btn small" onClick={() => move(-1)} disabled={idx === 0}>Move earlier</button>
                 <button className="btn small" onClick={() => move(1)} disabled={idx >= items.length - 1}>Move later</button>
                 <button className="btn small" onClick={() => { setItems(items.filter((i) => i !== current)); setIdx(Math.max(0, idx - 1)); }}>Remove from gallery</button>
               </>
             )}
-            {!single && unused.length > 0 && (
+            {!single && onChange && unused.length > 0 && (
               <select value={adding} aria-label="Add snapshot" onChange={(e) => {
                 const id = Number(e.target.value);
                 if (id) { setItems([...items, { snapshot_id: id, caption: "" }]); setIdx(items.length); }
@@ -409,6 +411,80 @@ export function ExportDialog({ datasets, defaultDataset, refinements, counts, on
           <button type="button" className="btn" onClick={onClose}>Close</button>
           <button className="btn primary" type="submit" disabled={busy || !datasetId}>{busy ? "Exporting…" : "Export"}</button>
         </div>
+      </form>
+    </div>
+  );
+}
+
+// Sharing a project with other users
+
+export function ShareDialog({ projectId, projectName, onClose }: { projectId: number; projectName: string; onClose: () => void }) {
+  const [shares, setShares] = useState<ProjectShare[]>([]);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<"view" | "edit">("view");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [messages, setMessages] = useState<string[]>([]);
+  useEffect(() => { api.projectShares(projectId).then(setShares).catch((e) => setError(String(e.message ?? e))); }, [projectId]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setMessages([]);
+    try {
+      const r = await api.shareProject(projectId, email.trim(), role);
+      setShares(r.shares);
+      setMessages([...(r.note ? [r.note] : []), ...r.warnings]);
+      setEmail("");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function change(s: ProjectShare, next: "view" | "edit") {
+    const r = await api.shareProject(projectId, s.email, next);
+    setShares(r.shares);
+  }
+  async function remove(s: ProjectShare) {
+    if (!window.confirm(`Stop sharing "${projectName}" with ${s.email}?`)) return;
+    await api.deleteShare(s.id);
+    setShares((list) => list.filter((x) => x.id !== s.id));
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal share-modal" role="dialog" aria-label="Share project" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <div className="modal-head"><h3>Share "{projectName}"</h3>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" /></button></div>
+        <p className="muted small">People you share with see this project under Shared with me. Queries run with their own
+          Google access: they see a data set only if they can already read its source table or file.</p>
+        <div className="share-add">
+          <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="name@example.com" /></label>
+          <label>Access
+            <select value={role} onChange={(e) => setRole(e.target.value as "view" | "edit")}>
+              <option value="view">Can view</option><option value="edit">Can edit</option>
+            </select>
+          </label>
+          <button className="btn primary" type="submit" disabled={busy}>Share</button>
+        </div>
+        {error && <p className="error" role="alert">{error}</p>}
+        {messages.map((m) => <p key={m} className="notice small" role="status">{m}</p>)}
+        <ul className="share-people">
+          {shares.length === 0 && <li className="muted small">Not shared with anyone yet.</li>}
+          {shares.map((s) => (
+            <li key={s.id}>
+              <span><strong>{s.name || s.email}</strong>{s.name && <span className="muted small"> {s.email}</span>}
+                {!s.user_id && <span className="muted small"> (not signed in yet)</span>}</span>
+              <select value={s.role} aria-label={`Access for ${s.email}`} onChange={(e) => change(s, e.target.value as "view" | "edit")}>
+                <option value="view">Can view</option><option value="edit">Can edit</option>
+              </select>
+              <button type="button" className="icon-btn" aria-label={`Stop sharing with ${s.email}`} title="Stop sharing" onClick={() => remove(s)}><Icon name="trash" size={14} /></button>
+            </li>
+          ))}
+        </ul>
+        <div className="modal-actions"><button type="button" className="btn" onClick={onClose}>Done</button></div>
       </form>
     </div>
   );

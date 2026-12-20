@@ -67,6 +67,14 @@ Refine from the **Refine by** panel or by clicking a bar, point, map region, wor
 
 In Explore, **Add to Discover page** on the scratchpad saves the current chart to a page in any project that uses the data set.
 
+### Share
+
+- **Bookmarks** save a page with its refinements. Open one from the Bookmarks tab, or copy its link.
+- **Snapshots** save a picture of one component (camera icon) or the whole page, with a title, a comment and the refinements at the time.
+- **Galleries** put snapshots in order with a caption each. Print a gallery to PDF from its viewer.
+- **Export** writes the refined records of a data set's sample to a CSV download (up to 200,000 rows), a new BigQuery table, or Cloud Storage files (CSV or Parquet).
+- **Share** (with Google sign-in on) gives other users view or edit access to a project. It appears under **Shared with me** in their Catalog. Queries run with the recipient's own Google access, so Wayfinder gives them read access to the project's sample tables only for data sets whose source they can already read, and warns about the rest. Editors can change pages, bookmarks, snapshots and galleries; only the owner can rename, delete, share or change the project's data sets.
+
 Not yet built: links between data sets in a project, pie, box plot and timeline components, container components, and drag and drop on pages.
 
 ## Requirements

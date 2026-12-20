@@ -130,6 +130,23 @@ class BigQueryWarehouse:
         resp.raise_for_status()
         return resp.content[:nbytes]
 
+    def can_read_uri(self, uri: str) -> None:
+        """Raise if these credentials cannot read the GCS object (or, with a
+        wildcard, list the objects) at ``uri``. Reads metadata only."""
+        import google.auth
+        from google.auth.transport.requests import AuthorizedSession
+        from urllib.parse import quote as urlquote
+
+        bucket, _, name = uri[len("gs://"):].partition("/")
+        creds = self.credentials or google.auth.default(
+            scopes=["https://www.googleapis.com/auth/devstorage.read_only"])[0]
+        base = f"https://storage.googleapis.com/storage/v1/b/{urlquote(bucket, safe='')}/o"
+        if "*" in name:
+            url = f"{base}?maxResults=1&prefix={urlquote(name.split('*')[0], safe='')}"
+        else:
+            url = f"{base}/{urlquote(name, safe='')}"
+        AuthorizedSession(creds).get(url, timeout=30).raise_for_status()
+
     def ensure_dataset(self, dataset_id: str, location: str) -> None:
         from google.api_core.exceptions import NotFound
 

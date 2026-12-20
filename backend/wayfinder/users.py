@@ -56,6 +56,15 @@ CREATE TABLE IF NOT EXISTS wf_settings (
     updated_at TEXT,
     updated_by TEXT DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS wf_shares (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL,         -- the user whose project it is
+    project_id INTEGER NOT NULL,       -- id in the owner's store
+    email TEXT NOT NULL,               -- who it is shared with
+    role TEXT DEFAULT 'view',          -- view or edit
+    created_at TEXT,
+    UNIQUE (owner_id, project_id, email)
+);
 """
 
 
@@ -230,6 +239,43 @@ class SystemStore:
                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value, "
                     "updated_at = excluded.updated_at, updated_by = excluded.updated_by",
                     (key, value, now, by))
+
+
+    # Projects shared with other users
+
+    def share_project(self, owner_id: int, project_id: int, email: str, role: str) -> dict[str, Any]:
+        email = email.strip().lower()
+        self.db.execute(
+            "INSERT INTO wf_shares (owner_id, project_id, email, role, created_at) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(owner_id, project_id, email) DO UPDATE SET role = excluded.role",
+            (owner_id, project_id, email, role, _iso(_now())))
+        rows = self.db.execute(
+            "SELECT * FROM wf_shares WHERE owner_id = ? AND project_id = ? AND email = ?",
+            (owner_id, project_id, email))
+        return rows[0]
+
+    def get_share(self, share_id: int) -> dict[str, Any] | None:
+        rows = self.db.execute("SELECT * FROM wf_shares WHERE id = ?", (share_id,))
+        return rows[0] if rows else None
+
+    def project_shares(self, owner_id: int, project_id: int) -> list[dict[str, Any]]:
+        return self.db.execute(
+            "SELECT s.id, s.email, s.role, s.created_at, u.name, u.id AS user_id FROM wf_shares s "
+            "LEFT JOIN wf_users u ON u.email = s.email "
+            "WHERE s.owner_id = ? AND s.project_id = ? ORDER BY s.email", (owner_id, project_id))
+
+    def shared_with(self, email: str) -> list[dict[str, Any]]:
+        return self.db.execute(
+            "SELECT s.id, s.owner_id, s.project_id, s.role, s.created_at, u.email AS owner_email, "
+            "u.name AS owner_name FROM wf_shares s JOIN wf_users u ON u.id = s.owner_id "
+            "WHERE s.email = ? AND u.disabled = 0 ORDER BY s.created_at DESC", (email.lower(),))
+
+    def delete_share(self, share_id: int) -> None:
+        self.db.execute("DELETE FROM wf_shares WHERE id = ?", (share_id,))
+
+    def delete_project_shares(self, owner_id: int, project_id: int) -> None:
+        self.db.execute("DELETE FROM wf_shares WHERE owner_id = ? AND project_id = ?",
+                        (owner_id, project_id))
 
 
 # Google sign-in

@@ -30,6 +30,8 @@ from .config import ADMIN_SETTINGS, Settings, apply_overrides, get_settings
 from .db import Database, is_postgres
 from .explore import Dimension, Explorer, ExploreError, Measure, Refinement
 from .meta import MetaStore
+from .sharing import (ROLES, SharedStore, ShareDenied, check_source_access, grant_sample_read,
+                      revoke_sample_read)
 from .dataform import DataformError, GoogleDataformRunner
 from .transform import Step, TransformError
 from .transform_service import Transformer
@@ -55,6 +57,11 @@ def google_error(_request: Any, exc: google_exceptions.GoogleAPICallError) -> JS
     return JSONResponse(status_code=400, content={"detail": str(exc.message or exc)})
 
 
+@app.exception_handler(ShareDenied)
+def share_denied(_request: Any, exc: ShareDenied) -> JSONResponse:
+    return JSONResponse(status_code=403, content={"detail": str(exc)})
+
+
 # Users and per-user workspaces
 
 @lru_cache
@@ -65,7 +72,8 @@ def get_system() -> SystemStore:
 
 _settings_cache: list[Settings] = []
 _workspaces: dict[int, "Workspace"] = {}
-_workspace_lock = threading.Lock()
+_shared_workspaces: dict[str, "Workspace"] = {}
+_workspace_lock = threading.RLock()
 
 
 def effective_settings() -> Settings:
@@ -80,7 +88,15 @@ def reset_workspaces() -> None:
     with _workspace_lock:
         _settings_cache.clear()
         _workspaces.clear()
+        _shared_workspaces.clear()
         _shared.pop("system", None)  # the local DuckDB warehouse holds data: keep it
+
+
+def _drop_workspaces(user_id: int) -> None:
+    with _workspace_lock:
+        _workspaces.pop(user_id, None)
+        for key in [k for k in _shared_workspaces if k.startswith(f"{user_id}:")]:
+            _shared_workspaces.pop(key, None)
 
 
 def current_user(request: Request) -> User:
@@ -106,6 +122,7 @@ class Workspace:
     catalog: Catalog
     explorer: Explorer
     transformer: Transformer
+    share: dict[str, Any] | None = None  # set when working on a project shared with this user
 
 
 _shared: dict[str, Any] = {}
@@ -166,7 +183,51 @@ def _build_workspace(user: User) -> Workspace:
     return Workspace(catalog, Explorer(store, wh), Transformer(catalog, runner))
 
 
-def get_workspace(user: User = Depends(current_user)) -> Workspace:
+SHARE_HEADER = "X-Wayfinder-Share"
+
+
+def _share_id(request: Request) -> int | None:
+    raw = request.headers.get(SHARE_HEADER) or request.query_params.get("share")
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise HTTPException(400, "Bad share id") from exc
+
+
+def _shared_workspace(user: User, share: dict[str, Any], owner: User) -> Workspace:
+    """A workspace on the owner's project, limited to it, with the recipient's Google access."""
+    base = effective_settings()
+    settings = dataclasses.replace(base, user_suffix=owner.suffix)
+    wh = _warehouse(settings, user)
+    info = {"id": share["id"], "project_id": share["project_id"], "role": share["role"],
+            "owner_name": owner.name, "owner_email": owner.email, "email": user.email}
+    store = SharedStore(MetaStore(settings.meta_db, owner.schema), share["project_id"], share["role"], info)
+    catalog = Catalog(settings, store, wh)  # type: ignore[arg-type]
+
+    def runner() -> Any:
+        raise ShareDenied("Transforms are not available in a project shared with you")
+
+    return Workspace(catalog, Explorer(store, wh), Transformer(catalog, runner),  # type: ignore[arg-type]
+                     share=info)
+
+
+def get_workspace(request: Request, user: User = Depends(current_user)) -> Workspace:
+    share_id = _share_id(request)
+    if share_id is not None and get_settings().multi_user:
+        share = get_system().get_share(share_id)
+        owner = get_system().get_user(share["owner_id"]) if share else None
+        if not share or not owner or owner.disabled or (
+                share["email"] != user.email.lower() and owner.id != user.id):
+            raise HTTPException(404, "This shared project is not available to you")
+        if owner.id != user.id:
+            key = f"{user.id}:share:{share_id}:{share['role']}"
+            with _workspace_lock:
+                ws = _shared_workspaces.get(key)
+                if ws is None:
+                    ws = _shared_workspaces[key] = _shared_workspace(user, share, owner)
+                return ws
     with _workspace_lock:
         ws = _workspaces.get(user.id)
         if ws is None:
@@ -302,7 +363,7 @@ def auth_callback(request: Request, code: str = "", state: str = "",
     if user.disabled:
         return _auth_error("Your Wayfinder account is disabled. Ask an administrator.")
     with _workspace_lock:
-        _workspaces.pop(user.id, None)  # pick up a new refresh token
+        _drop_workspaces(user.id)  # pick up a new refresh token
     resp = RedirectResponse("/")
     resp.delete_cookie(STATE_COOKIE)
     resp.set_cookie(SESSION_COOKIE, system.create_session(user.id), max_age=30 * 86400,
@@ -395,7 +456,7 @@ def admin_update_user(user_id: int, body: UserPatch,
         raise HTTPException(400, "You cannot disable your own account")
     system.update_user(user_id, role=body.role, disabled=body.disabled)
     with _workspace_lock:
-        _workspaces.pop(user_id, None)
+        _drop_workspaces(user_id)
     return system.list_users()
 
 
@@ -839,6 +900,11 @@ def project_detail(project_id: int, catalog: Catalog = Depends(get_catalog),
     if record:
         catalog.store.record_project_view(project_id)
     p["datasets"] = [_dataset_summary(catalog.store, d) for d in p["dataset_ids"]]
+    store = catalog.store
+    if isinstance(store, SharedStore):
+        p["share"] = store.info
+        p["share_warnings"] = _ensure_share_access(store.info, store.owner_store, catalog.wh,
+                                                   p["dataset_ids"])
     return p
 
 
@@ -853,10 +919,181 @@ def update_project(project_id: int, body: ProjectPatch,
 
 
 @app.delete("/api/projects/{project_id}")
-def delete_project(project_id: int, catalog: Catalog = Depends(get_catalog)) -> dict[str, str]:
+def delete_project(project_id: int, catalog: Catalog = Depends(get_catalog),
+                   user: User = Depends(current_user)) -> dict[str, str]:
     _project(catalog.store, project_id)
+    if get_settings().multi_user:
+        for sh in get_system().project_shares(user.id, project_id):
+            _unshare(user, sh)
     catalog.store.delete_project(project_id)
     return {"status": "deleted"}
+
+
+# Sharing projects with other users
+
+SHARE_CHECK_SECONDS = 600
+_share_checked: dict[int, tuple[float, list[str]]] = {}
+
+
+def _sample_tables(store: MetaStore, dataset_ids: list[str]) -> dict[str, str]:
+    out = {}
+    for d in dataset_ids:
+        ds = store.get_dataset(d)
+        if ds and ds.get("sample_table"):
+            out[d] = ds["sample_table"]
+    return out
+
+
+def _ensure_share_access(info: dict[str, Any], owner_store: MetaStore, wh: Any,
+                         dataset_ids: list[str], force: bool = False) -> list[str]:
+    """Give the recipient read access to the project's sample tables, for each data set
+    whose source they can already read. Returns a warning for each one they cannot."""
+    import time
+
+    hit = _share_checked.get(info["id"])
+    if hit and not force and time.time() - hit[0] < SHARE_CHECK_SECONDS:
+        return hit[1]
+    warnings = []
+    system = getattr(wh, "system", None)
+    for d in dataset_ids:
+        ds = owner_store.get_dataset(d)
+        if not ds:
+            continue
+        reason = check_source_access(wh, ds)
+        if reason:
+            warnings.append(f"{ds['name']}: {reason}, so its components stay empty for them.")
+            continue
+        if system is not None and ds.get("sample_table"):
+            try:
+                grant_sample_read(system, ds["sample_table"], info["email"])
+            except google_exceptions.GoogleAPICallError as exc:
+                log.warning("Could not share %s with %s: %s", ds["sample_table"], info["email"], exc)
+                warnings.append(f"{ds['name']}: Wayfinder could not give access to its sample ({exc.message}).")
+    _share_checked[info["id"]] = (time.time(), warnings)
+    return warnings
+
+
+def _unshare(owner: User, share: dict[str, Any]) -> None:
+    """Remove a share and the sample access it gave, unless another share from this owner needs it."""
+    system_store = get_system()
+    system_store.delete_share(share["id"])
+    _share_checked.pop(share["id"], None)
+    with _workspace_lock:
+        for key in [k for k in _shared_workspaces if f":share:{share['id']}:" in k]:
+            _shared_workspaces.pop(key, None)
+    client = _shared.get("system")
+    if client is None or effective_settings().warehouse == "local":
+        return
+    store = MetaStore(effective_settings().meta_db, owner.schema)
+    project = store.get_project(share["project_id"])
+    if not project:
+        return
+    still = set()
+    for other in system_store.shared_with(share["email"]):
+        if other["owner_id"] == owner.id:
+            p = store.get_project(other["project_id"])
+            still |= set(_sample_tables(store, p["dataset_ids"]).values()) if p else set()
+    for table in set(_sample_tables(store, project["dataset_ids"]).values()) - still:
+        try:
+            revoke_sample_read(client, table, share["email"])
+        except google_exceptions.GoogleAPICallError as exc:
+            log.warning("Could not remove %s access to %s: %s", share["email"], table, exc)
+
+
+class ShareIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    role: Literal["view", "edit"] = "view"
+
+
+def _owner_project(catalog: Catalog, project_id: int) -> dict[str, Any]:
+    if not get_settings().multi_user:
+        raise HTTPException(400, "Sharing needs Google sign-in (WAYFINDER_AUTH=google)")
+    if isinstance(catalog.store, SharedStore):
+        raise ShareDenied("Only the project's owner can share it")
+    return _project(catalog.store, project_id)
+
+
+@app.get("/api/projects/{project_id}/shares")
+def project_shares(project_id: int, catalog: Catalog = Depends(get_catalog),
+                   user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    _owner_project(catalog, project_id)
+    return get_system().project_shares(user.id, project_id)
+
+
+@app.post("/api/projects/{project_id}/shares")
+def share_project(project_id: int, body: ShareIn, catalog: Catalog = Depends(get_catalog),
+                  user: User = Depends(current_user)) -> dict[str, Any]:
+    p = _owner_project(catalog, project_id)
+    email = body.email.strip().lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(400, "Enter an email address")
+    if email == user.email.lower():
+        raise HTTPException(400, "This is your own project")
+    settings = effective_settings()
+    domain = email.rsplit("@", 1)[1]
+    if settings.allowed_domains and domain not in settings.allowed_domains:
+        raise HTTPException(400, f"{email} cannot sign in to Wayfinder: only {', '.join(settings.allowed_domains)} accounts can")
+    system_store = get_system()
+    share = system_store.share_project(user.id, project_id, email, body.role)
+    _share_checked.pop(share["id"], None)
+    with _workspace_lock:
+        for key in [k for k in _shared_workspaces if f":share:{share['id']}:" in k]:
+            _shared_workspaces.pop(key, None)
+    recipient = system_store.find_user(email)
+    warnings: list[str] = []
+    note = ""
+    if recipient is None:
+        note = f"{email} has not signed in to Wayfinder yet. The project appears under Shared with me when they do."
+    else:
+        try:
+            wh = _warehouse(dataclasses.replace(settings, user_suffix=user.suffix), recipient)
+            info = {"id": share["id"], "email": email}
+            warnings = _ensure_share_access(info, catalog.store, wh, p["dataset_ids"], force=True)
+        except HTTPException:
+            note = f"{email} needs to sign in again before Wayfinder can check their access."
+    return {"share": share, "warnings": warnings, "note": note,
+            "shares": system_store.project_shares(user.id, project_id)}
+
+
+@app.delete("/api/shares/{share_id}")
+def delete_share(share_id: int, user: User = Depends(current_user)) -> dict[str, str]:
+    share = get_system().get_share(share_id) if get_settings().multi_user else None
+    if not share or share["owner_id"] != user.id:
+        raise HTTPException(404, "Share not found")
+    _unshare(user, share)
+    return {"status": "deleted"}
+
+
+@app.get("/api/shared")
+def shared_with_me(user: User = Depends(current_user)) -> list[dict[str, Any]]:
+    """Projects other users have shared with this user."""
+    if not get_settings().multi_user:
+        return []
+    out = []
+    for sh in get_system().shared_with(user.email):
+        owner = get_system().get_user(sh["owner_id"])
+        if owner is None:
+            continue
+        p = MetaStore(effective_settings().meta_db, owner.schema).get_project(sh["project_id"])
+        if p is None:
+            continue
+        out.append({"share_id": sh["id"], "role": sh["role"], "owner_name": sh["owner_name"],
+                    "owner_email": sh["owner_email"], "project_id": p["id"], "name": p["name"],
+                    "description": p["description"], "page_count": len(p["pages"]),
+                    "dataset_count": len(p["dataset_ids"]), "updated_at": p["updated_at"]})
+    return out
+
+
+@app.get("/api/shared/{share_id}")
+def shared_project(share_id: int, ws: Workspace = Depends(get_workspace),
+                   user: User = Depends(current_user)) -> dict[str, Any]:
+    """What a share link opens. The share id must also be sent as the X-Wayfinder-Share header."""
+    if ws.share is None or ws.share["id"] != share_id:
+        share = get_system().get_share(share_id) if get_settings().multi_user else None
+        if share and share["owner_id"] == user.id:
+            return {"id": share_id, "project_id": share["project_id"], "role": "owner"}
+        raise HTTPException(404, "This shared project is not available to you")
+    return ws.share
 
 
 @app.post("/api/projects/{project_id}/datasets")

@@ -123,6 +123,39 @@ export interface Project {
   datasets: ProjectDataset[];
   pages?: Page[];
   page_count?: number;
+  /** Set when the project was shared with this user. */
+  share?: ShareInfo;
+  share_warnings?: string[];
+}
+
+export interface ShareInfo {
+  id: number;
+  project_id: number;
+  role: "view" | "edit" | "owner";
+  owner_name?: string;
+  owner_email?: string;
+}
+
+export interface ProjectShare {
+  id: number;
+  email: string;
+  role: "view" | "edit";
+  name: string | null;
+  user_id: number | null;
+  created_at: string;
+}
+
+export interface SharedProject {
+  share_id: number;
+  role: "view" | "edit";
+  owner_name: string;
+  owner_email: string;
+  project_id: number;
+  name: string;
+  description: string;
+  page_count: number;
+  dataset_count: number;
+  updated_at: string;
 }
 
 export interface SavedChart {
@@ -332,9 +365,20 @@ export interface ExportRequest {
 /** Fired when the API says the user is no longer signed in. */
 export const SIGNED_OUT_EVENT = "wayfinder:signed-out";
 
+/** While a project shared with this user is open (/shared/<id>/...), every request names the share. */
+function currentShare(): number | null {
+  const m = /^\/shared\/(\d+)(\/|$)/.exec(window.location.pathname);
+  return m ? Number(m[1]) : null;
+}
+function headers(): Record<string, string> {
+  const shareContext = currentShare();
+  return shareContext ? { "Content-Type": "application/json", "X-Wayfinder-Share": String(shareContext) }
+    : { "Content-Type": "application/json" };
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
-    headers: { "Content-Type": "application/json" },
+    headers: headers(),
     ...init,
   });
   if (res.status === 401) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
@@ -419,7 +463,7 @@ export const api = {
   updateSnapshot: (id: number, patch: { title?: string; comment?: string }) =>
     call<Snapshot>(`/snapshots/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteSnapshot: (id: number) => call<{ status: string }>(`/snapshots/${id}`, { method: "DELETE" }),
-  snapshotImage: (id: number) => `/api/snapshots/${id}/image`,
+  snapshotImage: (id: number) => `/api/snapshots/${id}/image${currentShare() ? `?share=${currentShare()}` : ""}`,
   galleries: (pid: number) => call<Gallery[]>(`/projects/${pid}/galleries`),
   addGallery: (pid: number, g: { title: string; description?: string; items: GalleryItem[] }) =>
     call<Gallery>(`/projects/${pid}/galleries`, { method: "POST", body: JSON.stringify(g) }),
@@ -428,7 +472,7 @@ export const api = {
   deleteGallery: (id: number) => call<{ status: string }>(`/galleries/${id}`, { method: "DELETE" }),
   exportData: async (datasetId: string, req: ExportRequest): Promise<{ blob?: Blob; rows?: number; truncated?: boolean; table?: string; uri?: string }> => {
     const res = await fetch(`/api/datasets/${enc(datasetId)}/export`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req),
+      method: "POST", headers: headers(), body: JSON.stringify(req),
     });
     if (res.status === 401) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
     if (!res.ok) {
@@ -442,6 +486,13 @@ export const api = {
     }
     return res.json();
   },
+  projectShares: (pid: number) => call<ProjectShare[]>(`/projects/${pid}/shares`),
+  shareProject: (pid: number, email: string, role: "view" | "edit") =>
+    call<{ warnings: string[]; note: string; shares: ProjectShare[] }>(`/projects/${pid}/shares`,
+      { method: "POST", body: JSON.stringify({ email, role }) }),
+  deleteShare: (id: number) => call<{ status: string }>(`/shares/${id}`, { method: "DELETE" }),
+  sharedWithMe: () => call<SharedProject[]>(`/shared`),
+  sharedInfo: (id: number) => call<ShareInfo>(`/shared/${id}`),
   logout: () => call<{ status: string }>("/auth/logout", { method: "POST" }),
   adminSettings: () => call<AdminSettings>("/admin/settings"),
   saveAdminSettings: (values: Record<string, string | null>) =>

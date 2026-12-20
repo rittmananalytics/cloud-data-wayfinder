@@ -1,6 +1,7 @@
 // Small line icons drawn for Wayfinder.
 const paths: Record<string, string> = {
   camera: "M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+  users: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 3.5a4 4 0 0 1 0 7.5M19 15c2 .7 3 2.6 3 6",
   bookmark: "M6 3h12v18l-6-4-6 4z",
   download: "M12 3v12M7 10l5 5 5-5M4 19h16",
   images: "M3 5h14v12H3zM7 21h14V9M3 14l4-4 4 4 2-2 4 4",

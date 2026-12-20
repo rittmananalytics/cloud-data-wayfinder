@@ -132,3 +132,103 @@ def test_single_user_mode_is_admin(tmp_path, monkeypatch):
     assert client.patch("/api/admin/users/1", json={"role": "user"}).status_code == 400
     api.get_system.cache_clear()
     api.reset_workspaces()
+
+
+def test_share_project_with_viewer_and_editor(google):
+    ann = sign_in("ann@example.com")
+    bob = sign_in("bob@example.com")
+    pid = ann.post("/api/projects", json={"name": "Ann's"}).json()["id"]
+    ann.post(f"/api/projects/{pid}/pages", json={"title": "Second"})
+    ann.post("/api/projects", json={"name": "Private"})
+
+    # Only the owner can share, and only with an allowed domain.
+    assert ann.post(f"/api/projects/{pid}/shares", json={"email": "x@other.org"}).status_code == 400
+    r = ann.post(f"/api/projects/{pid}/shares", json={"email": "Bob@example.com", "role": "view"}).json()
+    share_id = r["share"]["id"]
+    assert r["warnings"] == [] and [s["email"] for s in r["shares"]] == ["bob@example.com"]
+    # Someone who has not signed in yet gets the share when they do.
+    note = ann.post(f"/api/projects/{pid}/shares", json={"email": "cy@example.com"}).json()["note"]
+    assert "not signed in" in note
+
+    shared = bob.get("/api/shared").json()
+    assert [(s["name"], s["role"], s["owner_email"]) for s in shared] == [("Ann's", "view", "ann@example.com")]
+    h = {"X-Wayfinder-Share": str(share_id)}
+    assert bob.get(f"/api/shared/{share_id}", headers=h).json()["project_id"] == pid
+    detail = bob.get(f"/api/projects/{pid}", headers=h).json()
+    assert detail["name"] == "Ann's" and detail["share"]["role"] == "view"
+    # The share reaches this project alone, and a viewer cannot change it.
+    assert [p["name"] for p in bob.get("/api/projects", headers=h).json()] == ["Ann's"]
+    assert bob.get(f"/api/projects/{pid + 1}", headers=h).status_code == 404
+    page_id = detail["pages"][0]["id"]
+    assert bob.patch(f"/api/pages/{page_id}", headers=h, json={"title": "No"}).status_code == 403
+    assert bob.post(f"/api/projects/{pid}/bookmarks", headers=h,
+                    json={"name": "b", "refinements": {}}).status_code == 403
+    assert bob.delete(f"/api/projects/{pid}", headers=h).status_code == 403
+    assert bob.post(f"/api/projects/{pid}/shares", headers=h, json={"email": "d@example.com"}).status_code == 403
+    assert bob.get("/api/datasets", headers=h).status_code in (200, 403)
+    # Without the header Bob is in his own workspace.
+    assert bob.get("/api/projects").json() == []
+    # Someone else cannot use Bob's share.
+    cy = sign_in("cy@example.com")
+    assert cy.get(f"/api/projects/{pid}", headers=h).status_code == 404
+
+    # An editor can change pages and add bookmarks.
+    ann.post(f"/api/projects/{pid}/shares", json={"email": "bob@example.com", "role": "edit"})
+    assert bob.patch(f"/api/pages/{page_id}", headers=h, json={"title": "Renamed"}).json()["title"] == "Renamed"
+    assert bob.post(f"/api/projects/{pid}/bookmarks", headers=h,
+                    json={"name": "b", "refinements": {}}).status_code == 200
+    assert bob.get("/api/projects", headers=h).json()[0]["name"] == "Ann's"  # not a rename right
+
+    # Removing the share ends access.
+    assert bob.delete(f"/api/shares/{share_id}").status_code == 404  # only the owner
+    assert ann.delete(f"/api/shares/{share_id}").status_code == 200
+    assert bob.get(f"/api/projects/{pid}", headers=h).status_code == 404
+    assert bob.get("/api/shared").json() == []
+    # Deleting the project removes its shares.
+    ann.delete(f"/api/projects/{pid}")
+    assert cy.get("/api/shared").json() == []
+
+
+def test_share_grants_read_on_samples_only_where_source_is_readable():
+    from google.api_core.exceptions import Forbidden
+    from wayfinder.sharing import check_source_access, grant_sample_read, revoke_sample_read
+
+    class Policy:
+        def __init__(self):
+            self.bindings = []
+
+    class System:
+        def __init__(self):
+            self.policies = {}
+
+        def get_iam_policy(self, table):
+            return self.policies.setdefault(table, Policy())
+
+        def set_iam_policy(self, table, policy):
+            self.policies[table] = policy
+
+    class Wh:
+        def get_table(self, table_id):
+            if "secret" in table_id:
+                raise Forbidden("no")
+
+        def can_read_uri(self, uri):
+            if "private" in uri:
+                raise Forbidden("no")
+
+    wh = Wh()
+    assert check_source_access(wh, {"id": "p.d.t"}) is None
+    assert "p.secret.t" in check_source_access(wh, {"id": "p.secret.t"})
+    assert check_source_access(wh, {"id": "x", "source_uri": "gs://b/*.csv"}) is None
+    assert "gs://private/a.csv" in check_source_access(wh, {"id": "x", "source_uri": "gs://private/a.csv"})
+
+    system = System()
+    grant_sample_read(system, "p.w.s", "bob@example.com")
+    grant_sample_read(system, "p.w.s", "bob@example.com")
+    grant_sample_read(system, "p.w.s", "cy@example.com")
+    (binding,) = system.policies["p.w.s"].bindings
+    assert binding["role"] == "roles/bigquery.dataViewer"
+    assert binding["members"] == {"user:bob@example.com", "user:cy@example.com"}
+    revoke_sample_read(system, "p.w.s", "bob@example.com")
+    revoke_sample_read(system, "p.w.s", "cy@example.com")
+    assert system.policies["p.w.s"].bindings == []

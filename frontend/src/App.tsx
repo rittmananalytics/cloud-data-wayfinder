@@ -7,6 +7,7 @@ import AdminPage from "./pages/AdminPage";
 import CatalogPage from "./pages/CatalogPage";
 import DiscoverPage from "./pages/DiscoverPage";
 import ExplorePage from "./pages/ExplorePage";
+import SharedProjectPage from "./pages/SharedProjectPage";
 import SignInPage from "./pages/SignInPage";
 import TransformPage from "./pages/TransformPage";
 
@@ -36,6 +37,8 @@ export default function App() {
             <Route path="/datasets/:id/transform" element={<TransformPage />} />
             <Route path="/projects/:pid" element={<DiscoverPage />} />
             <Route path="/projects/:pid/pages/:pageId" element={<DiscoverPage />} />
+            <Route path="/shared/:shareId" element={<SharedProjectPage />} />
+            <Route path="/shared/:shareId/pages/:pageId" element={<SharedProjectPage />} />
             <Route path="/admin" element={<AdminPage />} />
           </Routes>
         </main>

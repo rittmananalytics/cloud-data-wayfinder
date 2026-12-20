@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toPng } from "html-to-image";
-import { api, Attribute, Bookmark, ExploreResult, Gallery, Page, PageComponent, Project, Refinement, Snapshot } from "../api";
+import { api, Attribute, Bookmark, ShareInfo, ExploreResult, Gallery, Page, PageComponent, Project, Refinement, Snapshot } from "../api";
 import Icon from "../components/Icon";
 import { formatNumber, refinementLabel } from "../explore/format";
 import ComponentEditor from "../discover/ComponentEditor";
@@ -9,7 +9,8 @@ import { ComponentBody } from "../discover/components";
 import ProjectDatasetsDialog from "../discover/ProjectDatasetsDialog";
 import { PageRefinements } from "../discover/refine";
 import RefineBy from "../discover/RefineBy";
-import { BookmarkDialog, bookmarkUrl, BookmarksPanel, ExportDialog, GalleryViewer, SnapshotDialog, SnapshotsPanel } from "../discover/share";
+import { BookmarkDialog, bookmarkUrl, BookmarksPanel, ExportDialog, GalleryViewer, ShareDialog, SnapshotDialog, SnapshotsPanel } from "../discover/share";
+import { useSession } from "../auth/session";
 
 type LeftTab = "refine" | "bookmarks" | "snapshots";
 type Viewer = { gallery: Gallery } | { snapshot: Snapshot };
@@ -49,9 +50,10 @@ interface FrameProps {
   onMove: (delta: number) => void;
   onMaximise: () => void;
   onSnapshot?: () => void;
+  editable?: boolean;
 }
 
-function Frame({ component, datasetName, showDataset, attrs, baseAttrs, refinements, maximised, first, last, onRefine, onEdit, onRemove, onMove, onMaximise, onSnapshot }: FrameProps) {
+function Frame({ component, datasetName, showDataset, attrs, baseAttrs, refinements, maximised, first, last, onRefine, onEdit, onRemove, onMove, onMaximise, onSnapshot, editable = true }: FrameProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(400);
   useLayoutEffect(() => {
@@ -73,16 +75,18 @@ function Frame({ component, datasetName, showDataset, attrs, baseAttrs, refineme
         <span className="frame-actions">
           {!maximised && (
             <>
+              {editable && <>
               <button className="icon-btn" onClick={() => onMove(-1)} disabled={first} title="Move earlier" aria-label="Move earlier"><Icon name="chevronLeft" size={15} /></button>
               <button className="icon-btn" onClick={() => onMove(1)} disabled={last} title="Move later" aria-label="Move later"><Icon name="chevronRight" size={15} /></button>
               <button className="icon-btn" onClick={onEdit} title="Edit" aria-label={`Edit ${component.title}`}><Icon name="edit" size={15} /></button>
+              </>}
               {onSnapshot && <button className="icon-btn" onClick={onSnapshot} title="Snapshot" aria-label={`Snapshot ${component.title}`}><Icon name="camera" size={15} /></button>}
             </>
           )}
           <button className="icon-btn" onClick={onMaximise} title={maximised ? "Restore" : "Maximise"} aria-label={maximised ? "Restore" : "Maximise"}>
             <Icon name={maximised ? "shrink" : "expand"} size={15} />
           </button>
-          {!maximised && <button className="icon-btn" onClick={onRemove} title="Remove" aria-label={`Remove ${component.title}`}><Icon name="trash" size={15} /></button>}
+          {!maximised && editable && <button className="icon-btn" onClick={onRemove} title="Remove" aria-label={`Remove ${component.title}`}><Icon name="trash" size={15} /></button>}
         </span>
       </header>
       <div className="frame-body" ref={ref}>
@@ -97,9 +101,14 @@ function Frame({ component, datasetName, showDataset, attrs, baseAttrs, refineme
   );
 }
 
-export default function DiscoverPage() {
+export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
   const { pid = "", pageId } = useParams();
-  const projectId = Number(pid);
+  const projectId = shared ? shared.project_id : Number(pid);
+  const root = shared ? `/shared/${shared.id}` : `/projects/${projectId}`;
+  const canEdit = !shared || shared.role === "edit";
+  const session = useSession();
+  const canShare = !shared && session.auth === "google";
+  const [sharing, setSharing] = useState(false);
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const refs = useMemo(() => parse<PageRefinements>(params.get("r"), {}), [params]);
@@ -154,8 +163,8 @@ export default function DiscoverPage() {
   const pages = project?.pages ?? [];
   const page: Page | undefined = pages.find((p) => String(p.id) === pageId) ?? pages[0];
   useEffect(() => {
-    if (project && page && String(page.id) !== pageId) navigate(`/projects/${projectId}/pages/${page.id}${window.location.search}`, { replace: true });
-  }, [project, page, pageId, projectId, navigate]);
+    if (project && page && String(page.id) !== pageId) navigate(`${root}/pages/${page.id}${window.location.search}`, { replace: true });
+  }, [project, page, pageId, root, navigate]);
 
   const datasets = useMemo(() => project?.datasets ?? [], [project]);
   const readyIds = datasets.filter((d) => d.status === "ready").map((d) => d.id);
@@ -221,7 +230,7 @@ export default function DiscoverPage() {
     if (!title?.trim() || !project) return;
     const created = await api.createPage(project.id, { title: title.trim(), columns: page?.columns ?? 2 });
     setProject({ ...project, pages: [...pages, created] });
-    navigate(`/projects/${project.id}/pages/${created.id}${window.location.search}`);
+    navigate(`${root}/pages/${created.id}${window.location.search}`);
   }
 
   async function renamePage(p: Page) {
@@ -236,7 +245,7 @@ export default function DiscoverPage() {
     await api.deletePage(p.id);
     const rest = pages.filter((x) => x.id !== p.id);
     setProject({ ...project, pages: rest });
-    if (rest[0]) navigate(`/projects/${project.id}/pages/${rest[0].id}${window.location.search}`);
+    if (rest[0]) navigate(`${root}/pages/${rest[0].id}${window.location.search}`);
   }
 
   async function renameProject() {
@@ -297,7 +306,9 @@ export default function DiscoverPage() {
     <div className="discover">
       <div className="explore-header discover-header">
         <Link to="/?tab=projects" className="back-link"><Icon name="back" size={16} /> Catalog</Link>
-        <button className="project-name" onClick={renameProject} title="Rename project"><h1>{project.name}</h1></button>
+        {shared ? <div className="project-name"><h1>{project.name}</h1></div>
+          : <button className="project-name" onClick={renameProject} title="Rename project"><h1>{project.name}</h1></button>}
+        {shared && <span className="shared-badge" title={shared.owner_email}>Shared by {shared.owner_name || shared.owner_email} · {shared.role === "edit" ? "can edit" : "view only"}</span>}
         <div className="explore-counts">
           {shownCounts.map((id) => {
             const total = base[id].total;
@@ -312,12 +323,12 @@ export default function DiscoverPage() {
           {saving && <span className="muted">Saving…</span>}
         </div>
         <div className="mode-tabs">
-          {readyIds[0] && (
+          {!shared && readyIds[0] && (
             <Link to={`/datasets/${encodeURIComponent(refineDs || readyIds[0])}/explore${refs[refineDs]?.length ? `?r=${encodeURIComponent(JSON.stringify(refs[refineDs]))}` : ""}`} className="mode-tab">
               <Icon name="grid" size={15} /> Explore
             </Link>
           )}
-          {readyIds[0] && (
+          {!shared && readyIds[0] && (
             <Link to={`/datasets/${encodeURIComponent(refineDs || readyIds[0])}/transform`} className="mode-tab">
               <Icon name="wrench" size={15} /> Transform
             </Link>
@@ -339,6 +350,7 @@ export default function DiscoverPage() {
         {allRefs.length > 0 && <button className="link small" onClick={clearAll}>Clear all</button>}
       </div>
 
+      {project.share_warnings?.map((w) => <div key={w} className="notice small discover-error">{w}</div>)}
       {error && <div className="error small discover-error">{error} <button className="link small" onClick={() => setError("")}>Dismiss</button></div>}
 
       <div className="discover-body">
@@ -351,14 +363,14 @@ export default function DiscoverPage() {
           ))}
         </div>
         {leftTab === "bookmarks" && (
-          <BookmarksPanel bookmarks={bookmarks} nameOf={nameOf} onAdd={() => setAddingBookmark(true)} onChanged={loadShare}
-            onOpen={(b) => navigate(bookmarkUrl(b))} />
+          <BookmarksPanel bookmarks={bookmarks} nameOf={nameOf} onAdd={canEdit ? () => setAddingBookmark(true) : undefined} onChanged={loadShare}
+            root={root} onOpen={(b) => navigate(bookmarkUrl(b, root))} />
         )}
         {leftTab === "snapshots" && (
           <SnapshotsPanel snapshots={snapshots} galleries={galleries} nameOf={nameOf}
-            onSnapshotPage={() => snapshot(document.querySelector(".page-grid"), page?.title ?? project.name, "")}
+            onSnapshotPage={canEdit ? () => snapshot(document.querySelector(".page-grid"), page?.title ?? project.name, "") : undefined}
             onOpenSnapshot={(s) => setViewer({ snapshot: s })} onOpenGallery={(g) => setViewer({ gallery: g })}
-            onNewGallery={newGallery} />
+            onNewGallery={canEdit ? newGallery : undefined} />
         )}
         {leftTab === "refine" && (refineDs && refineBase ? (
           <RefineBy
@@ -383,18 +395,19 @@ export default function DiscoverPage() {
               <>
                 <label className="layout-pick">
                   Layout
-                  <select value={columns} onChange={(e) => savePage({ columns: Number(e.target.value) })}>
+                  <select value={columns} disabled={!canEdit} onChange={(e) => savePage({ columns: Number(e.target.value) })}>
                     <option value={1}>1 column</option>
                     <option value={2}>2 columns</option>
                     <option value={3}>3 columns</option>
                   </select>
                 </label>
-                <button className="btn" onClick={() => setManaging(true)}><Icon name="database" size={14} /> Data sets ({datasets.length})</button>
-                <button className="btn" onClick={() => setAddingBookmark(true)}><Icon name="bookmark" size={14} /> Bookmark</button>
+                {!shared && <button className="btn" onClick={() => setManaging(true)}><Icon name="database" size={14} /> Data sets ({datasets.length})</button>}
+                {canEdit && <button className="btn" onClick={() => setAddingBookmark(true)}><Icon name="bookmark" size={14} /> Bookmark</button>}
                 <button className="btn" onClick={() => setExporting(true)} disabled={!readyIds.length}><Icon name="download" size={14} /> Export</button>
-                <button className="btn primary" onClick={() => setEditing("new")} disabled={!readyIds.length}>
+                {canShare && <button className="btn" onClick={() => setSharing(true)}><Icon name="users" size={14} /> Share</button>}
+                {canEdit && <button className="btn primary" onClick={() => setEditing("new")} disabled={!readyIds.length}>
                   <Icon name="plus" size={14} /> Add component
-                </button>
+                </button>}
               </>
             )}
           </div>
@@ -402,7 +415,7 @@ export default function DiscoverPage() {
           {page && components.length === 0 && (
             <div className="empty">
               <p>This page is empty.</p>
-              {readyIds.length ? (
+              {!canEdit ? null : readyIds.length ? (
                 <button className="btn primary" onClick={() => setEditing("new")}>Add a component</button>
               ) : (
                 <button className="btn primary" onClick={() => setManaging(true)}>Add a data set</button>
@@ -428,7 +441,8 @@ export default function DiscoverPage() {
                   onRemove={() => window.confirm(`Remove "${c.title}" from the page?`) && savePage({ components: components.filter((x) => x.id !== c.id) })}
                   onMove={(d) => moveComponent(i, d)}
                   onMaximise={() => setMaximised(c.id)}
-                  onSnapshot={() => snapshot(document.querySelector(`[data-component-id="${c.id}"]`), c.title, c.id)}
+                  onSnapshot={canEdit ? () => snapshot(document.querySelector(`[data-component-id="${c.id}"]`), c.title, c.id) : undefined}
+                  editable={canEdit}
                 />
               </div>
             ))}
@@ -439,15 +453,15 @@ export default function DiscoverPage() {
       <footer className="page-tabs">
         {pages.map((p) => (
           <span key={p.id} className={`page-tab${p.id === page?.id ? " active" : ""}`}>
-            <Link to={`/projects/${project.id}/pages/${p.id}${window.location.search}`} onDoubleClick={(e) => { e.preventDefault(); renamePage(p); }} title="Double-click to rename">
+            <Link to={`${root}/pages/${p.id}${window.location.search}`} onDoubleClick={(e) => { e.preventDefault(); if (canEdit) renamePage(p); }} title={canEdit ? "Double-click to rename" : p.title}>
               {p.title}
             </Link>
-            {p.id === page?.id && pages.length > 1 && (
+            {canEdit && p.id === page?.id && pages.length > 1 && (
               <button onClick={() => deletePage(p)} aria-label={`Delete page ${p.title}`} title="Delete page">×</button>
             )}
           </span>
         ))}
-        <button className="page-tab add" onClick={addPage} aria-label="Add page" title="Add page"><Icon name="plus" size={14} /></button>
+        {canEdit && <button className="page-tab add" onClick={addPage} aria-label="Add page" title="Add page"><Icon name="plus" size={14} /></button>}
         <span className="muted small page-tabs-note">{components.length} components{project.datasets.length ? ` · ${project.datasets.map((d) => formatNumber(d.num_rows ?? 0)).join(", ")} records in source` : ""}</span>
       </footer>
 
@@ -487,8 +501,8 @@ export default function DiscoverPage() {
       {viewer && "gallery" in viewer && (
         <GalleryViewer key={viewer.gallery.id} gallery={viewer.gallery} snapshots={snapshots} nameOf={nameOf}
           onClose={() => setViewer(null)}
-          onChange={(patch) => updateGallery(viewer.gallery, patch)}
-          onDelete={async () => {
+          onChange={canEdit ? (patch) => updateGallery(viewer.gallery, patch) : undefined}
+          onDelete={!canEdit ? undefined : async () => {
             if (!window.confirm(`Delete the gallery "${viewer.gallery.title}"? Its snapshots are kept.`)) return;
             await api.deleteGallery(viewer.gallery.id);
             setGalleries((list) => list.filter((g) => g.id !== viewer.gallery.id));
@@ -498,14 +512,16 @@ export default function DiscoverPage() {
       {viewer && "snapshot" in viewer && (
         <GalleryViewer key={`s${viewer.snapshot.id}`} gallery={{ id: 0, title: viewer.snapshot.title, items: [{ snapshot_id: viewer.snapshot.id, caption: "" }] }}
           snapshots={snapshots} nameOf={nameOf} onClose={() => setViewer(null)}
-          onChange={async () => loadShare()}
-          onDelete={async () => {
+          onChange={canEdit ? async () => loadShare() : undefined}
+          onDelete={!canEdit ? undefined : async () => {
             if (!window.confirm(`Delete the snapshot "${viewer.snapshot.title}"?`)) return;
             await api.deleteSnapshot(viewer.snapshot.id);
             setViewer(null);
             loadShare();
           }} />
       )}
+
+      {sharing && <ShareDialog projectId={project.id} projectName={project.name} onClose={() => setSharing(false)} />}
 
       {exporting && (
         <ExportDialog datasets={datasets.filter((d) => d.status === "ready")} defaultDataset={refineDs || readyIds[0]}
