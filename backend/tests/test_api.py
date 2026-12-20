@@ -130,3 +130,20 @@ def test_google_errors_become_400(client):
 def test_source_projects_and_datasets_by_project(client):
     assert client.get("/api/sources/projects").json() == {"projects": ["p"], "default": "p"}
     assert client.get("/api/sources", params={"project": "p"}).json() == [{"id": "p.sales", "location": "EU"}]
+
+
+def test_add_data_picker_pages_and_chosen_tables(client):
+    page = client.get("/api/sources/datasets", params={"project": "p"}).json()
+    assert page == {"items": [{"id": "p.sales", "location": "EU"}], "next_page_token": ""}
+    tables = client.get("/api/sources/tables", params={"dataset": "p.sales"}).json()["items"]
+    assert {t["id"] for t in tables} == {"p.sales.orders", "p.sales.customers"}
+    assert not any(t["registered"] for t in tables)
+    res = client.post("/api/sources/scan", json={"dataset": "p.sales", "tables": ["p.sales.orders"]})
+    assert res.json()["registered"] == ["p.sales.orders"]
+    tables = client.get("/api/sources/tables", params={"dataset": "p.sales"}).json()["items"]
+    assert {t["id"]: t["registered"] for t in tables} == {"p.sales.orders": True, "p.sales.customers": False}
+    assert client.get("/api/datasets").json()["total"] == 1
+    bad = client.post("/api/sources/scan", json={"dataset": "p.sales", "tables": ["p.other.x"]})
+    assert bad.status_code == 400
+    assert client.get("/api/sources/tables", params={"dataset": "nodot"}).status_code == 400
+    assert client.get("/api/sources/buckets", params={"project": "p"}).status_code == 400

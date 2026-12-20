@@ -129,9 +129,66 @@ class Catalog:
                 out.extend(found)
         return sorted(out, key=lambda d: d["id"])
 
+    # Add data picker: one page at a time, so the first page shows at once.
+
+    def source_datasets_page(self, project: str, page_token: str = "",
+                             limit: int = 100) -> dict[str, Any]:
+        pager = getattr(self.wh, "list_datasets_page", None)
+        if pager:
+            items, token = pager(project, page_token, limit)
+        else:
+            items, token = self.wh.list_datasets(project), ""
+        prefix = self.settings.work_dataset_prefix
+        items = [d for d in items if not d["id"].split(".")[-1].startswith(prefix)]
+        return {"items": items, "next_page_token": token}
+
+    def source_tables_page(self, bq_dataset: str, page_token: str = "",
+                           limit: int = 500) -> dict[str, Any]:
+        project, dataset = _split_dataset(bq_dataset)
+        pager = getattr(self.wh, "list_tables_page", None)
+        if pager:
+            items, token = pager(project, dataset, page_token, limit)
+        else:
+            items, token = [{"id": t, "type": ""} for t in self.wh.list_tables(project, dataset)], ""
+        known = {d["id"] for d in self.store.list_datasets()}
+        out = [{"id": t["id"], "name": t["id"].split(".")[-1],
+                "type": SOURCE_TYPES.get(t["type"], "table") if t["type"] else "",
+                "registered": t["id"] in known} for t in items]
+        return {"items": out, "next_page_token": token}
+
+    def source_buckets_page(self, project: str, page_token: str = "",
+                            limit: int = 200) -> dict[str, Any]:
+        pager = getattr(self.wh, "list_buckets_page", None)
+        if not pager:
+            raise CatalogError("Browsing Cloud Storage is not available here")
+        items, token = pager(project, page_token, limit)
+        return {"items": items, "next_page_token": token}
+
+    def source_objects_page(self, bucket: str, prefix: str = "", page_token: str = "",
+                            limit: int = 500) -> dict[str, Any]:
+        pager = getattr(self.wh, "list_objects_page", None)
+        if not pager:
+            raise CatalogError("Browsing Cloud Storage is not available here")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,221}", bucket) or ".." in prefix:
+            raise CatalogError(f"Bad bucket name: {bucket}")
+        folders, files, token = pager(bucket, prefix, page_token, limit)
+        return {"folders": folders, "files": files, "next_page_token": token}
+
+    def register_tables(self, bq_dataset: str, tables: list[str],
+                        profile: bool = True) -> list[str]:
+        """Register chosen tables from one dataset."""
+        _split_dataset(bq_dataset)
+        ids = []
+        for table_id in tables:
+            if table_id.rsplit(".", 1)[0] != bq_dataset:
+                raise CatalogError(f"{table_id} is not in {bq_dataset}")
+            self.register_table(table_id, profile=profile)
+            ids.append(table_id)
+        return ids
+
     def scan_dataset(self, bq_dataset: str, profile: bool = True) -> list[str]:
         """Register every table and view in a BigQuery dataset (project.dataset)."""
-        project, dataset = bq_dataset.split(".", 1)
+        project, dataset = _split_dataset(bq_dataset)
         ids = []
         for table_id in self.wh.list_tables(project, dataset):
             self.register_table(table_id, profile=profile)
@@ -388,3 +445,10 @@ def prof_now() -> str:
     from datetime import datetime, timezone
 
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _split_dataset(bq_dataset: str) -> tuple[str, str]:
+    parts = bq_dataset.split(".")
+    if len(parts) != 2 or not all(parts):
+        raise CatalogError(f"Expected project.dataset, got {bq_dataset}")
+    return parts[0], parts[1]

@@ -8,9 +8,15 @@
 - **Containers.** A container component holds other components in tabs, or stacked in one column.
 - **Drag and drop.** Drag a component by its title bar to reorder the page, or onto a container tab to move it into the container.
 
+### Catalog
+
+- **Add data, BigQuery.** The data set list shows the first page at once and loads the rest in the background, with a filter. Choose a data set to see its tables and views, then tick the ones to add. Tables already in the catalog are marked.
+- **Add data, Cloud Storage.** Browse buckets and folders, then pick a file or use every file of one type in a folder. The URI, format, name and BigQuery location are filled in. A bucket you can read but not list can be opened by name.
+- The catalog grid stays inside the window.
+
 ### Tests
 
-- Backend: 94 tests. Playwright: 71 criteria; local mode 65 pass, 6 skipped (BigQuery-only checks).
+- Backend: 97 tests. Playwright: 74 criteria; local mode 68 pass, 6 skipped (BigQuery-only checks).
 
 ## v1 (2026-12-20)
 

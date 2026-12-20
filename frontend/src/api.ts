@@ -503,8 +503,17 @@ export const api = {
   sources: (project?: string) =>
     call<{ id: string; location: string }[]>(project ? `/sources?project=${enc(project)}` : `/sources`),
   sourceProjects: () => call<{ projects: string[]; default: string }>(`/sources/projects`),
-  scan: (dataset: string) =>
-    call<{ registered: string[] }>(`/sources/scan`, { method: "POST", body: JSON.stringify({ dataset }) }),
+  scan: (dataset: string, tables?: string[]) =>
+    call<{ registered: string[] }>(`/sources/scan`, { method: "POST", body: JSON.stringify({ dataset, tables }) }),
+  sourceDatasets: (project: string, pageToken = "") =>
+    call<Paged<{ id: string; location: string }>>(`/sources/datasets?${new URLSearchParams({ project, page_token: pageToken })}`),
+  sourceTables: (dataset: string, pageToken = "") =>
+    call<Paged<SourceTable>>(`/sources/tables?${new URLSearchParams({ dataset, page_token: pageToken })}`),
+  sourceBuckets: (project: string, pageToken = "") =>
+    call<Paged<{ name: string; location: string }>>(`/sources/buckets?${new URLSearchParams({ project, page_token: pageToken })}`),
+  sourceObjects: (bucket: string, prefix = "", pageToken = "") =>
+    call<{ folders: string[]; files: SourceFile[]; next_page_token: string }>(
+      `/sources/objects?${new URLSearchParams({ bucket, prefix, page_token: pageToken })}`),
   registerTable: (table_id: string) =>
     call<Dataset>(`/datasets/table`, { method: "POST", body: JSON.stringify({ table_id }) }),
   explore: (id: string, refinements: Refinement[]) =>
@@ -653,3 +662,7 @@ export function formatCount(n: number | null | undefined): string {
   if (n >= 1e4) return `${Math.round(n / 1e3)}K`;
   return n.toLocaleString();
 }
+
+export interface Paged<T> { items: T[]; next_page_token: string }
+export interface SourceTable { id: string; name: string; type: string; registered: boolean }
+export interface SourceFile { name: string; size: number; updated: string }

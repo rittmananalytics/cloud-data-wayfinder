@@ -269,6 +269,7 @@ class RegisterFiles(BaseModel):
 
 class ScanDataset(BaseModel):
     dataset: str  # project.dataset
+    tables: list[str] | None = Field(default=None, max_length=1000)  # None: every table
 
 
 class Tags(BaseModel):
@@ -480,10 +481,50 @@ def source_projects(catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
     return {"projects": projects, "default": default or (projects[0] if projects else "")}
 
 
+@app.get("/api/sources/datasets")
+def source_datasets(project: str, page_token: str = "", limit: int = Query(100, ge=1, le=1000),
+                    catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    return catalog.source_datasets_page(project, page_token, limit)
+
+
+@app.get("/api/sources/tables")
+def source_tables(dataset: str, page_token: str = "", limit: int = Query(500, ge=1, le=1000),
+                  catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    try:
+        return catalog.source_tables_page(dataset, page_token, limit)
+    except CatalogError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/sources/buckets")
+def source_buckets(project: str, page_token: str = "", limit: int = Query(200, ge=1, le=1000),
+                   catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    try:
+        return catalog.source_buckets_page(project, page_token, limit)
+    except CatalogError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/sources/objects")
+def source_objects(bucket: str, prefix: str = "", page_token: str = "",
+                   limit: int = Query(500, ge=1, le=1000),
+                   catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    try:
+        return catalog.source_objects_page(bucket, prefix, page_token, limit)
+    except CatalogError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @app.post("/api/sources/scan")
 def scan(body: ScanDataset, tasks: BackgroundTasks,
          catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
-    ids = catalog.scan_dataset(body.dataset, profile=False)
+    try:
+        if body.tables is None:
+            ids = catalog.scan_dataset(body.dataset, profile=False)
+        else:
+            ids = catalog.register_tables(body.dataset, body.tables, profile=False)
+    except CatalogError as exc:
+        raise HTTPException(400, str(exc)) from exc
     for table_id in ids:
         tasks.add_task(_run_profile, catalog, table_id)
     return {"registered": ids}

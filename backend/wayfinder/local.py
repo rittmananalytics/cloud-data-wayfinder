@@ -137,6 +137,44 @@ class LocalWarehouse:
                                     [f"{project}.{dataset}.%"]).fetchall()
         return [r[0] for r in rows if r[0].count(".") == 2]
 
+    # Paged listing and Cloud Storage browsing (page tokens are offsets).
+
+    def list_datasets_page(self, project: str, page_token: str = "",
+                           limit: int = 100) -> tuple[list[dict[str, str]], str]:
+        return _page(self.list_datasets(project), page_token, limit)
+
+    def list_tables_page(self, project: str, dataset: str, page_token: str = "",
+                         limit: int = 500) -> tuple[list[dict[str, str]], str]:
+        with self._lock:
+            rows = self.con.execute("SELECT id, table_type FROM _wf_tables WHERE id LIKE ? ORDER BY id",
+                                    [f"{project}.{dataset}.%"]).fetchall()
+        items = [{"id": r[0], "type": r[1] or "TABLE"} for r in rows if r[0].count(".") == 2]
+        return _page(items, page_token, limit)
+
+    def list_buckets_page(self, project: str, page_token: str = "",
+                          limit: int = 200) -> tuple[list[dict[str, str]], str]:
+        if not self.gcs_dir or not self.gcs_dir.is_dir():
+            return [], ""
+        items = [{"name": d.name, "location": self.location}
+                 for d in sorted(self.gcs_dir.iterdir()) if d.is_dir()]
+        return _page(items, page_token, limit)
+
+    def list_objects_page(self, bucket: str, prefix: str = "", page_token: str = "",
+                          limit: int = 500) -> tuple[list[str], list[dict[str, Any]], str]:
+        root = Path(self._gcs_path(f"gs://{bucket}/"))
+        folder = root / prefix if prefix else root
+        if not folder.is_dir():
+            return [], [], ""
+        prefixes, files = [], []
+        for p in sorted(folder.iterdir()):
+            rel = p.relative_to(root).as_posix()
+            if p.is_dir():
+                prefixes.append(rel + "/")
+            else:
+                files.append({"name": rel, "size": p.stat().st_size, "updated": ""})
+        page, token = _page([("p", x) for x in prefixes] + [("f", x) for x in files], page_token, limit)
+        return [x for k, x in page if k == "p"], [x for k, x in page if k == "f"], token
+
     def get_table(self, table_id: str) -> TableInfo:
         with self._lock:
             meta = self.con.execute(
@@ -278,6 +316,12 @@ class LocalWarehouse:
         if not uri.startswith("gs://") or ".." in uri:
             raise LocalSQLError(f"Bad GCS URI: {uri}")
         return str(self.gcs_dir / uri[len("gs://"):])
+
+
+def _page(items: list[Any], page_token: str, limit: int) -> tuple[list[Any], str]:
+    start = int(page_token or 0)
+    end = start + max(1, limit)
+    return items[start:end], (str(end) if end < len(items) else "")
 
 
 def _py(v: Any) -> Any:

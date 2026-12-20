@@ -212,3 +212,20 @@ def test_linked_data_sets_and_containers(catalog):
         assert c.delete(f"/api/projects/{pid}/datasets/{cities}").json()["links"] == []
     finally:
         api.app.dependency_overrides.clear()
+
+
+def test_local_paging_and_bucket_browser(tmp_path):
+    from wayfinder.local import LocalWarehouse
+    gcs = tmp_path / "gcs"
+    (gcs / "b1" / "dir").mkdir(parents=True)
+    (gcs / "b1" / "dir" / "a.csv").write_text("x\n1\n")
+    (gcs / "b1" / "top.parquet").write_bytes(b"")
+    (gcs / "b2").mkdir()
+    wh = LocalWarehouse("p", gcs_dir=str(gcs))
+    buckets, token = wh.list_buckets_page("p", "", 1)
+    assert buckets == [{"name": "b1", "location": "EU"}] and token == "1"
+    assert wh.list_buckets_page("p", token, 1) == ([{"name": "b2", "location": "EU"}], "")
+    folders, files, token = wh.list_objects_page("b1")
+    assert folders == ["dir/"] and [f["name"] for f in files] == ["top.parquet"] and token == ""
+    folders, files, _ = wh.list_objects_page("b1", "dir/")
+    assert folders == [] and [f["name"] for f in files] == ["dir/a.csv"]

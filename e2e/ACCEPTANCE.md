@@ -20,6 +20,8 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | CAT-10 | A missing Cloud Storage file gives a readable error | `01-catalog.spec.ts` |
 | CAT-11 | The BigQuery dataset picker lists the seed dataset | `01-catalog.spec.ts` |
 | CAT-12 | The catalog and quick look fit the window, with no sideways scrolling, even with long data set names | `13-catalog-fit.spec.ts` |
+| CAT-13 | Add data lists data sets, then the tables in the chosen one; tables already in the catalog are marked; only the chosen tables are added | `14-add-data.spec.ts` |
+| CAT-14 | Add data browses a bucket and its folders; picking a file fills in the URI, format and name | `14-add-data.spec.ts` |
 
 ## Explore
 

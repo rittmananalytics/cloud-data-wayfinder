@@ -146,6 +146,6 @@ test.describe("Catalog", () => {
     await open(page, "/");
     await page.getByRole("button", { name: "Data set", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Add data" });
-    await expect(dialog.locator("select option", { hasText: "wayfinder_e2e" }).first()).toBeAttached();
+    await expect(dialog.getByRole("list", { name: "BigQuery data sets" }).getByRole("button", { name: /^wayfinder_e2e\b/ })).toBeVisible();
   });
 });

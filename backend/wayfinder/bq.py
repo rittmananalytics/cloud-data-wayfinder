@@ -28,11 +28,7 @@ class TableInfo:
 
 
 class Warehouse(Protocol):
-    def list_datasets(self, project: str) -> list[dict[str, str]]:
-        # The list call already returns each dataset's location: no lookup per dataset.
-        return [{"id": f"{project}.{d.dataset_id}", "location": d._properties.get("location", "")}
-                for d in self.client.list_datasets(project)]
-
+    def list_datasets(self, project: str) -> list[dict[str, str]]: ...
     def list_tables(self, project: str, dataset: str) -> list[str]: ...
     def get_table(self, table_id: str) -> TableInfo: ...
     def query(self, sql: str, location: str | None = None) -> list[dict[str, Any]]: ...
@@ -105,20 +101,68 @@ class BigQueryWarehouse:
         return sorted(p.project_id for p in self.client.list_projects())
 
     def list_datasets(self, project: str) -> list[dict[str, str]]:
-        from google.api_core.exceptions import Forbidden
+        out: list[dict[str, str]] = []
+        token = ""
+        while True:
+            items, token = self.list_datasets_page(project, token, 1000)
+            out.extend(items)
+            if not token:
+                return out
 
-        out = []
-        for d in self.client.list_datasets(project):
-            try:
-                ds = self.client.get_dataset(d.reference)
-            except Forbidden:
-                continue  # listed but not readable by this account
-            out.append({"id": f"{project}.{d.dataset_id}", "location": ds.location or ""})
-        return out
+    def list_datasets_page(self, project: str, page_token: str = "",
+                           limit: int = 100) -> tuple[list[dict[str, str]], str]:
+        """One page of datasets. The list call returns each dataset's location,
+        so there is no lookup per dataset."""
+        it = self.client.list_datasets(project, max_results=limit, page_token=page_token or None)
+        page = next(it.pages, None)
+        items = [{"id": f"{project}.{d.dataset_id}", "location": d._properties.get("location", "")}
+                 for d in (page or [])]
+        return items, it.next_page_token or ""
 
     def list_tables(self, project: str, dataset: str) -> list[str]:
         return [f"{project}.{dataset}.{t.table_id}"
                 for t in self.client.list_tables(f"{project}.{dataset}")]
+
+    def list_tables_page(self, project: str, dataset: str, page_token: str = "",
+                         limit: int = 500) -> tuple[list[dict[str, str]], str]:
+        it = self.client.list_tables(f"{project}.{dataset}", max_results=limit,
+                                     page_token=page_token or None)
+        page = next(it.pages, None)
+        items = [{"id": f"{project}.{dataset}.{t.table_id}", "type": t.table_type or "TABLE"}
+                 for t in (page or [])]
+        return items, it.next_page_token or ""
+
+    def _gcs(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
+        """GET from the Cloud Storage JSON API with this user's credentials."""
+        from google.api_core import exceptions
+        from google.auth.transport.requests import AuthorizedSession
+
+        session = AuthorizedSession(self.client._credentials)
+        r = session.get(f"https://storage.googleapis.com/storage/v1/{path}",
+                        params={k: v for k, v in params.items() if v}, timeout=60)
+        if r.status_code >= 400:
+            raise exceptions.from_http_response(r)
+        return r.json()
+
+    def list_buckets_page(self, project: str, page_token: str = "",
+                          limit: int = 200) -> tuple[list[dict[str, str]], str]:
+        data = self._gcs("b", {"project": project, "maxResults": limit, "pageToken": page_token,
+                               "fields": "items(name,location),nextPageToken"})
+        items = [{"name": b["name"], "location": b.get("location", "")}
+                 for b in data.get("items", [])]
+        return items, data.get("nextPageToken", "")
+
+    def list_objects_page(self, bucket: str, prefix: str = "", page_token: str = "",
+                          limit: int = 500) -> tuple[list[str], list[dict[str, Any]], str]:
+        """Folders and files directly under ``prefix``."""
+        from urllib.parse import quote
+
+        data = self._gcs(f"b/{quote(bucket, safe='')}/o", {
+            "prefix": prefix, "delimiter": "/", "maxResults": limit, "pageToken": page_token,
+            "fields": "prefixes,items(name,size,updated),nextPageToken"})
+        files = [{"name": o["name"], "size": int(o.get("size", 0)), "updated": o.get("updated", "")}
+                 for o in data.get("items", []) if not o["name"].endswith("/")]
+        return data.get("prefixes", []), files, data.get("nextPageToken", "")
 
     def get_table(self, table_id: str) -> TableInfo:
         t = self.client.get_table(table_id)

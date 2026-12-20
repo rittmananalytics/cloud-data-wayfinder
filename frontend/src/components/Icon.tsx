@@ -44,6 +44,9 @@ const paths: Record<string, string> = {
   layout: "M3 4h18v16H3zM9 4v16M15 4v16",
   database: "M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
   compass: "M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20zm4-14-2.5 5.5L8 16l2.5-5.5z",
+  "chevron-right": "M9 6l6 6-6 6",
+  "chevron-left": "M15 6l-6 6 6 6",
+  folder: "M3 6h6l2 2h10v11H3z",
   grip: "M8.5 6h1M14.5 6h1M8.5 12h1M14.5 12h1M8.5 18h1M14.5 18h1",
 };
 
