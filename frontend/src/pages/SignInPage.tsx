@@ -77,7 +77,7 @@ export default function SignInPage() {
       <main className="signin-frame">
         <div className="signin-card">
           <h1 className="signin-brand"><Logo size={36} /><span className="sr-only">Cloud Data Wayfinder</span></h1>
-          <p className="signin-tagline">Open source data discovery for BigQuery and Cloud Storage</p>
+          <p className="signin-tagline">Open source data discovery<br />for BigQuery and Cloud Storage</p>
           {error && <p className="error" role="alert">{error}</p>}
           <a className="signin-google" href="/api/auth/login"><GoogleG /> Sign in with Google</a>
           <p className="signin-note">You see the data your Google account can already read.</p>
