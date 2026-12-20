@@ -16,6 +16,8 @@ export interface BodyProps {
   attrs: Attribute[];
   baseAttrs: Attribute[];
   refinements: Refinement[];
+  /** Refinements from linked data sets: used in queries, never edited here. */
+  linked?: Refinement[];
   width: number;
   height: number;
   onRefine: (refs: Refinement[]) => void;
@@ -28,6 +30,7 @@ export const COMPONENT_LABELS: Record<string, string> = {
   pivot: "Pivot table",
   tagcloud: "Tag cloud",
   map: "Map",
+  container: "Container",
 };
 
 export function metricLabel(m: Metric): string {
@@ -62,11 +65,12 @@ function Status({ error, loading, empty }: { error: string; loading: boolean; em
 
 // Chart
 
-function ChartBody({ component, baseAttrs, refinements, width, height, onRefine }: BodyProps) {
+function ChartBody({ component, baseAttrs, refinements, linked = [], width, height, onRefine }: BodyProps) {
   const spec = component.config.spec as ChartSpec | undefined;
   const type = (component.config.chart_type as ChartType) ?? "column";
-  const key = JSON.stringify([component.dataset_id, spec, refinements]);
-  const { data, error, loading } = useQuery<ChartResult>(key, () => api.chart(component.dataset_id, spec!, refinements));
+  const q = [...refinements, ...linked];
+  const key = JSON.stringify([component.dataset_id, spec, q]);
+  const { data, error, loading } = useQuery<ChartResult>(key, () => api.chart(component.dataset_id, spec!, q));
   if (!spec) return <div className="chart-empty">Choose attributes for this chart.</div>;
   const dims = type === "scatter" ? 0 : spec.dimensions.length;
   const first = baseAttrs.find((a) => a.name === spec.dimensions[0]?.attribute);
@@ -90,15 +94,16 @@ function ChartBody({ component, baseAttrs, refinements, width, height, onRefine 
 
 // Summary bar
 
-function SummaryBody({ component, refinements }: BodyProps) {
+function SummaryBody({ component, refinements, linked = [] }: BodyProps) {
   const metrics = (component.config.metrics as Metric[] | undefined) ?? [{ agg: "count", attribute: null }];
   const spec: ChartSpec = { type: "grouped", dimensions: [], measures: metrics };
-  const key = JSON.stringify([component.dataset_id, metrics, refinements]);
-  const refined = useQuery<ChartResult>(key, () => api.chart(component.dataset_id, spec, refinements));
-  const baseKey = JSON.stringify([component.dataset_id, metrics]);
-  const base = useQuery<ChartResult | null>(baseKey, () => (refinements.length ? api.chart(component.dataset_id, spec, []) : Promise.resolve(null)));
+  const q = [...refinements, ...linked];
+  const key = JSON.stringify([component.dataset_id, metrics, q]);
+  const refined = useQuery<ChartResult>(key, () => api.chart(component.dataset_id, spec, q));
+  const baseKey = JSON.stringify([component.dataset_id, metrics, q.length > 0]);
+  const base = useQuery<ChartResult | null>(baseKey, () => (q.length ? api.chart(component.dataset_id, spec, []) : Promise.resolve(null)));
   const row = refined.data?.rows[0] ?? [];
-  const baseRow = refinements.length ? base.data?.rows[0] : undefined;
+  const baseRow = q.length ? base.data?.rows[0] : undefined;
   return (
     <div className="summary-bar">
       <Status error={refined.error} loading={refined.loading} empty={!refined.data} />
@@ -121,16 +126,17 @@ function SummaryBody({ component, refinements }: BodyProps) {
 
 // Results table
 
-function TableBody({ component, baseAttrs, refinements, height, onRefine }: BodyProps) {
+function TableBody({ component, baseAttrs, refinements, linked = [], height, onRefine }: BodyProps) {
   const columns = (component.config.columns as string[] | undefined) ?? [];
   const pageSize = Number(component.config.page_size ?? 25);
   const [sort, setSort] = useState<{ attribute: string; descending: boolean } | null>(null);
   const [offset, setOffset] = useState(0);
-  const refKey = JSON.stringify(refinements);
+  const q = [...refinements, ...linked];
+  const refKey = JSON.stringify(q);
   useEffect(() => setOffset(0), [refKey]);
-  const key = JSON.stringify([component.dataset_id, columns, sort, offset, pageSize, refinements]);
+  const key = JSON.stringify([component.dataset_id, columns, sort, offset, pageSize, q]);
   const { data, error, loading } = useQuery<RecordsResult>(key, () =>
-    api.records(component.dataset_id, { columns, sort: sort?.attribute, descending: sort?.descending, limit: pageSize, offset }, refinements));
+    api.records(component.dataset_id, { columns, sort: sort?.attribute, descending: sort?.descending, limit: pageSize, offset }, q));
   const kinds = useMemo(() => new Map(baseAttrs.map((a) => [a.name, a.kind])), [baseAttrs]);
   const canPick = (name: string) => ["string", "boolean", "number"].includes(kinds.get(name) ?? "");
   const selected = (name: string) => new Set(selectedValues(refinements, name).map(String));
@@ -196,15 +202,16 @@ const PIVOT_RAMP = ["#eef0fc", "#d6dbf8", "#b4bcf1", "#8994e6", "#5f6bd9"];
 const PIVOT_MAX_COLUMNS = 12;
 const PIVOT_MAX_ROWS = 60;
 
-function PivotBody({ component, refinements, height, onRefine }: BodyProps) {
+function PivotBody({ component, refinements, linked = [], height, onRefine }: BodyProps) {
   const rowsAttr = component.config.rows as string | undefined;
   const colsAttr = (component.config.columns as string | undefined) || undefined;
   const measure = (component.config.measure as Metric | undefined) ?? { agg: "count", attribute: null };
   const spec: ChartSpec | null = rowsAttr
     ? { type: "grouped", dimensions: [{ attribute: rowsAttr }, ...(colsAttr ? [{ attribute: colsAttr }] : [])], measures: [measure] }
     : null;
-  const key = JSON.stringify([component.dataset_id, spec, refinements]);
-  const { data, error, loading } = useQuery<ChartResult | null>(key, () => (spec ? api.chart(component.dataset_id, spec, refinements) : Promise.resolve(null)));
+  const q = [...refinements, ...linked];
+  const key = JSON.stringify([component.dataset_id, spec, q]);
+  const { data, error, loading } = useQuery<ChartResult | null>(key, () => (spec ? api.chart(component.dataset_id, spec, q) : Promise.resolve(null)));
   const table = useMemo(() => {
     if (!data) return null;
     const k = (v: unknown) => (v === null || v === undefined ? "(missing)" : String(v));
@@ -322,14 +329,15 @@ function TagCloudBody({ component, attrs, refinements, onRefine }: BodyProps) {
 
 // Map
 
-function MapBody({ component, attrs, refinements, width, height, onRefine }: BodyProps) {
+function MapBody({ component, attrs, refinements, linked = [], width, height, onRefine }: BodyProps) {
   const name = component.config.attribute as string | undefined;
   const measure = (component.config.measure as Metric | undefined) ?? { agg: "count", attribute: null };
   const attr = attrs.find((a) => a.name === name);
   const points = attr?.paired_with || attr?.kind === "geo";
   const spec: ChartSpec | null = name && !points ? { type: "grouped", dimensions: [{ attribute: name }], measures: [measure] } : null;
-  const key = JSON.stringify([component.dataset_id, spec, refinements]);
-  const { data, error, loading } = useQuery<ChartResult | null>(key, () => (spec ? api.chart(component.dataset_id, spec, refinements) : Promise.resolve(null)));
+  const q = [...refinements, ...linked];
+  const key = JSON.stringify([component.dataset_id, spec, q]);
+  const { data, error, loading } = useQuery<ChartResult | null>(key, () => (spec ? api.chart(component.dataset_id, spec, q) : Promise.resolve(null)));
   if (!attr) return <div className="chart-empty">Choose a place or location attribute for this map.</div>;
   if (points) return <PointBaseMap points={attr.points ?? []} width={width} height={Math.min(height, Math.round(width * 0.55))} />;
   return (

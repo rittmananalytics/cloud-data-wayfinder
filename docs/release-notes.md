@@ -1,5 +1,17 @@
 # Wayfinder release notes
 
+## v1.1 (2026-12-20)
+
+### Discover
+
+- **Links between data sets.** Link two data sets in a project on a key (Data sets, then Links). A refinement on one refines the other to the records whose key matches. Applies to every component, the Refine by counts, the record counts and Export.
+- **Containers.** A container component holds other components in tabs, or stacked in one column.
+- **Drag and drop.** Drag a component by its title bar to reorder the page, or onto a container tab to move it into the container.
+
+### Tests
+
+- Backend: 94 tests. Playwright: 71 criteria; local mode 65 pass, 6 skipped (BigQuery-only checks).
+
 ## v1 (2026-12-20)
 
 First full version. Covers all four areas of the Big Data Discovery workflow, plus sharing, users and optional language-model features.
@@ -52,5 +64,4 @@ First full version. Covers all four areas of the Big Data Discovery workflow, pl
 
 ### Known gaps
 
-- Links between data sets in a project, container components, drag and drop on pages.
 - Enrichment modules (TF-IDF, language detection, geotagging, sentiment), interest sort in the Catalog, per-dataset sample size and browser upload.

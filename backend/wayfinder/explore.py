@@ -11,7 +11,7 @@ import datetime as dt
 import json
 import math
 from collections import OrderedDict
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from .bq import Warehouse
@@ -49,12 +49,20 @@ class Refinement:
     attribute: str
     # in: value is one of ``values``; contains: text contains one of ``values``;
     # range: lo <= value < hi (<= hi if inclusive);
-    # null / not_null: value is or is not missing.
+    # null / not_null: value is or is not missing;
+    # linked: value is a key of the records of ``link_dataset`` that match ``link_refinements``,
+    # where ``link_attribute`` is the key in that data set.
     op: str = "in"
     values: list[Any] = field(default_factory=list)
     lo: float | None = None
     hi: float | None = None
     inclusive: bool = False
+    link_dataset: str | None = None
+    link_attribute: str | None = None
+    link_refinements: list["Refinement"] = field(default_factory=list)
+    # Set by Explorer.resolve for linked refinements: the cast type and the SELECT of keys.
+    subquery: str | None = None
+    cast: str = "STRING"
 
 
 def literal(value: Any) -> str:
@@ -113,6 +121,12 @@ def where_sql(refinements: list[Refinement], columns: dict[str, prof.Column]) ->
                 raise ExploreError(f"Cannot refine on list attribute {col.name}")
             text = f"LOWER(CAST({c} AS STRING))"
             parts.append(" OR ".join(f"STRPOS({text}, {literal(w)}) > 0" for w in words))
+        elif r.op == "linked":
+            if r.subquery is None:
+                raise ExploreError("Linked refinements must be resolved first")
+            if col.repeated:
+                raise ExploreError(f"Cannot link on list attribute {col.name}")
+            parts.append(f"CAST({c} AS {r.cast}) IN ({r.subquery})")
         elif r.op == "range":
             if not (col.is_numeric or col.is_date):
                 raise ExploreError(f"Range refinements need a number or date: {col.name}")
@@ -451,6 +465,42 @@ class Explorer:
         columns = {p["name"]: column_from_profile(p) for p in profiles}
         return ds, profiles, columns
 
+    def resolve(self, ds: dict[str, Any], columns: dict[str, prof.Column],
+                refinements: list[Refinement]) -> list[Refinement]:
+        """Turn linked refinements into subqueries on the linked data set's sample.
+
+        Only one level: refinements on the linked data set that are themselves linked are ignored."""
+        out = []
+        for r in refinements:
+            if r.op != "linked":
+                out.append(r)
+                continue
+            if r.attribute not in columns:
+                raise ExploreError(f"Unknown attribute: {r.attribute}")
+            inner = [x for x in r.link_refinements if x.op != "linked"]
+            if not inner:
+                continue
+            if not r.link_dataset or not r.link_attribute:
+                raise ExploreError("A linked refinement needs a data set and an attribute")
+            try:
+                other, _, ocols = self._context(r.link_dataset)
+            except KeyError as exc:
+                raise ExploreError(f"Unknown linked data set: {r.link_dataset}") from exc
+            ocol = ocols.get(r.link_attribute)
+            if ocol is None:
+                raise ExploreError(f"Unknown attribute in {other['name']}: {r.link_attribute}")
+            if ocol.repeated:
+                raise ExploreError(f"Cannot link on list attribute {ocol.name}")
+            if (other.get("location") or "").upper() != (ds.get("location") or "").upper():
+                raise ExploreError("Linked data sets must be in the same location")
+            cast = "FLOAT64" if columns[r.attribute].is_numeric and ocol.is_numeric else "STRING"
+            key = prof.quote(ocol.name)
+            where = where_sql(inner, ocols)
+            sub = (f"SELECT DISTINCT CAST({key} AS {cast}) FROM {prof.quote(other['sample_table'])} "
+                   f"WHERE {key} IS NOT NULL" + (f" AND {where}" if where else ""))
+            out.append(replace(r, subquery=sub, cast=cast, link_refinements=[]))
+        return out
+
     def _cached(self, key: list[Any], fn: Any) -> Any:
         k = json.dumps(key, sort_keys=True, default=str)
         if k in self._cache:
@@ -469,6 +519,7 @@ class Explorer:
         """Attribute profiles for the sample with the refinements applied."""
         ds, profiles, columns = self._context(dataset_id)
         key = ["attributes", dataset_id, ds.get("profiled_at"), [asdict(r) for r in refinements]]
+        refinements = self.resolve(ds, columns, refinements)
         return self._cached(key, lambda: self._attributes(ds, profiles, columns, refinements))
 
     def _attributes(self, ds: dict[str, Any], profiles: list[dict[str, Any]],
@@ -534,6 +585,7 @@ class Explorer:
         if target not in columns:
             raise ExploreError(f"Unknown attribute: {target}")
         key = ["rel", dataset_id, ds.get("profiled_at"), target, [asdict(r) for r in refinements]]
+        refinements = self.resolve(ds, columns, refinements)
 
         def run() -> dict[str, float]:
             by_name = {p["name"]: p for p in profiles}
@@ -561,6 +613,7 @@ class Explorer:
     def chart(self, dataset_id: str, dims: list[Dimension], measures: list[Measure],
               chart_type: str, refinements: list[Refinement]) -> dict[str, Any]:
         ds, profiles, columns = self._context(dataset_id)
+        refinements = self.resolve(ds, columns, refinements)
         used = {d.attribute for d in dims} | {m.attribute for m in measures if m.attribute}
         if len(used) > 4 or len(measures) > 8:
             raise ExploreError("A chart can use up to 4 attributes")
@@ -578,6 +631,7 @@ class Explorer:
                 limit: int = 50, offset: int = 0) -> dict[str, Any]:
         """A page of records from the sample, for results tables."""
         ds, _, columns = self._context(dataset_id)
+        refinements = self.resolve(ds, columns, refinements)
         names = names or list(columns)
         where = where_sql(refinements, columns)
         sql = records_sql(ds["sample_table"], columns, names, where, sort, descending, limit, offset)
@@ -596,6 +650,7 @@ class Explorer:
                    refinements: list[Refinement]) -> tuple[dict[str, Any], str]:
         """SELECT for the refined records of the sample, for Export."""
         ds, _, columns = self._context(dataset_id)
+        refinements = self.resolve(ds, columns, refinements)
         names = names or list(columns)
         for n in names:
             if n not in columns:

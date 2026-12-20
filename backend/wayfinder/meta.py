@@ -94,6 +94,14 @@ CREATE TABLE IF NOT EXISTS project_datasets (
     position INTEGER DEFAULT 0,
     PRIMARY KEY (project_id, dataset_id)
 );
+CREATE TABLE IF NOT EXISTS project_links (
+    project_id INTEGER NOT NULL,      -- two data sets in a project joined on a key
+    left_dataset TEXT NOT NULL,
+    left_attribute TEXT NOT NULL,
+    right_dataset TEXT NOT NULL,
+    right_attribute TEXT NOT NULL,
+    position INTEGER DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS pages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     project_id INTEGER NOT NULL,
@@ -212,6 +220,7 @@ class MetaStore:
     def delete_dataset(self, dataset_id: str) -> None:
         for table in ("attributes", "tags", "attribute_prefs", "saved_charts", "project_datasets"):
             self._exec(f"DELETE FROM {table} WHERE dataset_id = ?", (dataset_id,))
+        self._exec("DELETE FROM project_links WHERE left_dataset = ? OR right_dataset = ?", (dataset_id, dataset_id))
         self._exec("DELETE FROM datasets WHERE id = ?", (dataset_id,))
 
     def record_view(self, dataset_id: str) -> None:
@@ -363,12 +372,14 @@ class MetaStore:
         p["dataset_ids"] = [r["dataset_id"] for r in self._exec(
             "SELECT dataset_id FROM project_datasets WHERE project_id = ? ORDER BY position", (project_id,))]
         p["pages"] = self.list_pages(project_id)
+        p["links"] = self.list_links(project_id)
         return p
 
     def delete_project(self, project_id: int) -> None:
         for table in ("bookmarks", "snapshots", "galleries", "pages"):
             self._exec(f"DELETE FROM {table} WHERE project_id = ?", (project_id,))
         self._exec("DELETE FROM project_datasets WHERE project_id = ?", (project_id,))
+        self._exec("DELETE FROM project_links WHERE project_id = ?", (project_id,))
         self._exec("DELETE FROM projects WHERE id = ?", (project_id,))
 
     def add_project_dataset(self, project_id: int, dataset_id: str) -> None:
@@ -381,6 +392,22 @@ class MetaStore:
     def remove_project_dataset(self, project_id: int, dataset_id: str) -> None:
         self._exec("DELETE FROM project_datasets WHERE project_id = ? AND dataset_id = ?",
                    (project_id, dataset_id))
+        self._exec("DELETE FROM project_links WHERE project_id = ? AND (left_dataset = ? OR right_dataset = ?)",
+                   (project_id, dataset_id, dataset_id))
+        self.touch_project(project_id)
+
+    def list_links(self, project_id: int) -> list[dict[str, Any]]:
+        return [{k: r[k] for k in ("left_dataset", "left_attribute", "right_dataset", "right_attribute")}
+                for r in self._exec("SELECT * FROM project_links WHERE project_id = ? ORDER BY position",
+                                    (project_id,))]
+
+    def set_project_links(self, project_id: int, links: list[dict[str, str]]) -> None:
+        self._exec("DELETE FROM project_links WHERE project_id = ?", (project_id,))
+        for i, k in enumerate(links):
+            self._exec("INSERT INTO project_links (project_id, left_dataset, left_attribute, right_dataset, "
+                       "right_attribute, position) VALUES (?, ?, ?, ?, ?, ?)",
+                       (project_id, k["left_dataset"], k["left_attribute"], k["right_dataset"],
+                        k["right_attribute"], i))
         self.touch_project(project_id)
 
     def projects_for_dataset(self, dataset_id: str) -> list[dict[str, Any]]:

@@ -62,6 +62,7 @@ export function refinementLabel(r: Refinement, attr?: Attribute): string {
     const f = (n: number | null | undefined) => (n === null || n === undefined ? "" : attr ? formatBound(attr, n) : formatNumber(n));
     return `${f(r.lo)} – ${f(r.hi)}`;
   }
+  if (r.op === "linked") return `linked to ${(r.link_refinements ?? []).length} refinements on ${r.link_attribute}`;
   if (r.op === "contains") return `contains ${(r.values ?? []).map((v) => `"${v}"`).join(" or ")}`;
   return (r.values ?? []).map(formatValue).join(", ");
 }

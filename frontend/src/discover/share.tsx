@@ -18,6 +18,7 @@ function describe(r: Refinement): string {
   if (r.op === "range") return `${r.lo ?? "…"} to ${r.hi ?? "…"}`;
   if (r.op === "null") return "empty";
   if (r.op === "not_null") return "not empty";
+  if (r.op === "linked") return `matches ${r.link_attribute} in the linked data set (${(r.link_refinements ?? []).map((x) => `${x.attribute}: ${describe(x)}`).join(", ")})`;
   return (r.values ?? []).map(String).join(", ");
 }
 

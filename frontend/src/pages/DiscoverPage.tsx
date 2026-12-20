@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { DragEvent, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toPng } from "html-to-image";
 import { api, Attribute, Bookmark, ShareInfo, ExploreResult, Gallery, Page, PageComponent, Project, Refinement, Snapshot } from "../api";
@@ -7,7 +7,7 @@ import { formatNumber, refinementLabel } from "../explore/format";
 import ComponentEditor from "../discover/ComponentEditor";
 import { ComponentBody } from "../discover/components";
 import ProjectDatasetsDialog from "../discover/ProjectDatasetsDialog";
-import { PageRefinements } from "../discover/refine";
+import { containerConfig, DropTarget, flatComponents, linkedRefinements, moveComponentTo, PageRefinements, updateTab } from "../discover/refine";
 import RefineBy from "../discover/RefineBy";
 import { BookmarkDialog, bookmarkUrl, BookmarksPanel, ExportDialog, GalleryViewer, ShareDialog, SnapshotDialog, SnapshotsPanel } from "../discover/share";
 import { useSession } from "../auth/session";
@@ -41,6 +41,14 @@ interface FrameProps {
   attrs: Attribute[] | null;
   baseAttrs: Attribute[] | null;
   refinements: Refinement[];
+  linked?: Refinement[];
+  /** Replaces the component body (containers). */
+  body?: ReactNode;
+  /** Extra header buttons (containers: add a component). */
+  extraActions?: ReactNode;
+  /** Drag handlers for the header, when the page can be edited. */
+  onDragStart?: (e: DragEvent) => void;
+  onDragEnd?: () => void;
   maximised: boolean;
   first: boolean;
   last: boolean;
@@ -53,7 +61,7 @@ interface FrameProps {
   editable?: boolean;
 }
 
-function Frame({ component, datasetName, showDataset, attrs, baseAttrs, refinements, maximised, first, last, onRefine, onEdit, onRemove, onMove, onMaximise, onSnapshot, editable = true }: FrameProps) {
+function Frame({ component, datasetName, showDataset, attrs, baseAttrs, refinements, linked, body, extraActions, onDragStart, onDragEnd, maximised, first, last, onRefine, onEdit, onRemove, onMove, onMaximise, onSnapshot, editable = true }: FrameProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(400);
   useLayoutEffect(() => {
@@ -69,13 +77,15 @@ function Frame({ component, datasetName, showDataset, attrs, baseAttrs, refineme
   const height = maximised ? Math.max(360, window.innerHeight - 220) : BODY_HEIGHT[component.type] || 280;
   return (
     <section className={`frame frame-${component.type}${maximised ? " maximised" : ""}`} aria-label={component.title} data-component-id={component.id}>
-      <header className="frame-head">
+      <header className="frame-head" draggable={!!onDragStart && !maximised} onDragStart={onDragStart} onDragEnd={onDragEnd}>
+        {onDragStart && !maximised && <span className="drag-handle" title="Drag to move" aria-hidden="true"><Icon name="grip" size={14} /></span>}
         <h3 title={component.title}>{component.title}</h3>
-        {showDataset && <span className="frame-ds">{datasetName}</span>}
+        {showDataset && component.dataset_id && <span className="frame-ds">{datasetName}</span>}
         <span className="frame-actions">
           {!maximised && (
             <>
               {editable && <>
+              {extraActions}
               <button className="icon-btn" onClick={() => onMove(-1)} disabled={first} title="Move earlier" aria-label="Move earlier"><Icon name="chevronLeft" size={15} /></button>
               <button className="icon-btn" onClick={() => onMove(1)} disabled={last} title="Move later" aria-label="Move later"><Icon name="chevronRight" size={15} /></button>
               <button className="icon-btn" onClick={onEdit} title="Edit" aria-label={`Edit ${component.title}`}><Icon name="edit" size={15} /></button>
@@ -90,14 +100,47 @@ function Frame({ component, datasetName, showDataset, attrs, baseAttrs, refineme
         </span>
       </header>
       <div className="frame-body" ref={ref}>
-        {attrs && baseAttrs ? (
-          <ComponentBody component={component} attrs={attrs} baseAttrs={baseAttrs} refinements={refinements}
+        {body ? body : attrs && baseAttrs ? (
+          <ComponentBody component={component} attrs={attrs} baseAttrs={baseAttrs} refinements={refinements} linked={linked}
             width={width} height={height} onRefine={onRefine} />
         ) : (
           <div className="muted small">Loading…</div>
         )}
       </div>
     </section>
+  );
+}
+
+/** Tabs, or a stacked list, of the components in a container. */
+function ContainerBody({ component, dragging, renderChild, dropZone, tabDrop }: {
+  component: PageComponent;
+  dragging: boolean;
+  renderChild: (child: PageComponent, tab: number, i: number, list: PageComponent[]) => ReactNode;
+  dropZone: (tab: number, empty: boolean) => ReactNode;
+  tabDrop: (tab: number) => { onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void } | null;
+}) {
+  const cfg = containerConfig(component);
+  const [active, setActive] = useState(0);
+  const tab = Math.min(active, cfg.tabs.length - 1);
+  const list = cfg.tabs[tab].components;
+  return (
+    <div className={`container-body container-style-${cfg.style}`}>
+      {cfg.style === "tabs" && (
+        <div className="container-bar" role="tablist" aria-label={`${component.title} tabs`}>
+          {cfg.tabs.map((t, i) => (
+            <button key={i} role="tab" aria-selected={i === tab} className={i === tab ? "active" : ""} onClick={() => setActive(i)}
+              onDragOver={(e) => { if (dragging) { setActive(i); tabDrop(i)?.onDragOver(e); } }}
+              onDrop={(e) => tabDrop(i)?.onDrop(e)}>
+              {t.title || `Tab ${i + 1}`}{t.components.length ? <span className="muted"> ({t.components.length})</span> : null}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="container-list">
+        {list.map((c, i) => renderChild(c, tab, i, list))}
+        {dropZone(tab, list.length === 0)}
+      </div>
+    </div>
   );
 }
 
@@ -119,7 +162,9 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
   const [base, setBase] = useState<Record<string, ExploreResult>>({});
   const [refined, setRefined] = useState<Record<string, ExploreResult>>({});
   const [refineDs, setRefineDs] = useState("");
-  const [editing, setEditing] = useState<PageComponent | "new" | null>(null);
+  const [editing, setEditing] = useState<{ component?: PageComponent; container: string | null; tab: number } | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropAt, setDropAt] = useState<string | null>(null);
   const [maximised, setMaximised] = useState<string | null>(null);
   const [managing, setManaging] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -169,6 +214,11 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
   const datasets = useMemo(() => project?.datasets ?? [], [project]);
   const readyIds = datasets.filter((d) => d.status === "ready").map((d) => d.id);
   const readyKey = readyIds.join("|");
+  const links = useMemo(() => project?.links ?? [], [project]);
+  const linkKey = JSON.stringify(links);
+  const queryRefs = useCallback((id: string) => [...(refs[id] ?? []), ...linkedRefinements(refs, links, id)],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [refKey, linkKey]);
 
   // Unrefined profiles for every data set in the project.
   useEffect(() => {
@@ -181,16 +231,16 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
   // Refined profiles for data sets with refinements: Refine By counts, tag clouds and point maps.
   useEffect(() => {
     let live = true;
-    const ids = Object.keys(refs).filter((id) => refs[id]?.length && readyIds.includes(id));
+    const ids = readyIds.filter((id) => queryRefs(id).length);
     if (!ids.length) { setRefined({}); return; }
-    Promise.all(ids.map((id) => api.explore(id, refs[id]).then((r) => [id, r] as const)))
+    Promise.all(ids.map((id) => api.explore(id, queryRefs(id)).then((r) => [id, r] as const)))
       .then((pairs) => live && setRefined(Object.fromEntries(pairs)))
       .catch((e) => live && setError(String(e.message ?? e)));
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refKey, readyKey]);
+  }, [refKey, readyKey, linkKey]);
 
-  const used = useMemo(() => [...new Set((page?.components ?? []).map((c) => c.dataset_id))], [page]);
+  const used = useMemo(() => [...new Set(flatComponents(page?.components ?? []).map((c) => c.dataset_id).filter(Boolean))], [page]);
   useEffect(() => {
     if (!refineDs || !datasets.some((d) => d.id === refineDs)) setRefineDs(used[0] ?? datasets[0]?.id ?? "");
   }, [used, datasets, refineDs]);
@@ -267,14 +317,125 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
   const refineBase = base[refineDs];
   const shownCounts = (used.length ? used : readyIds.slice(0, 1)).filter((id) => base[id]);
 
-  function moveComponent(i: number, delta: number) {
-    const next = [...components];
-    const [c] = next.splice(i, 1);
-    next.splice(i + delta, 0, c);
-    savePage({ components: next });
+  /** Change the list a component is in: the page, or a container tab. */
+  function updateList(container: string | null, tab: number, fn: (list: PageComponent[]) => PageComponent[]) {
+    savePage({ components: container ? updateTab(components, container, tab, fn) : fn(components) });
   }
 
-  const max = components.find((c) => c.id === maximised);
+  function moveWithin(container: string | null, tab: number, i: number, delta: number) {
+    updateList(container, tab, (list) => {
+      const next = [...list];
+      const [c] = next.splice(i, 1);
+      next.splice(i + delta, 0, c);
+      return next;
+    });
+  }
+
+  const max = flatComponents(components).find((c) => c.id === maximised);
+  const linkedIds = readyIds.filter((id) => linkedRefinements(refs, links, id).length);
+
+  // Drag and drop
+
+  function startDrag(e: DragEvent, id: string) {
+    e.dataTransfer.setData("text/plain", id);
+    e.dataTransfer.effectAllowed = "move";
+    setDragId(id);
+  }
+
+  function endDrag() {
+    setDragId(null);
+    setDropAt(null);
+  }
+
+  const dragged = dragId ? flatComponents(components).find((c) => c.id === dragId) : undefined;
+
+  function canDrop(target: DropTarget) {
+    return !!dragged && !(target.container && dragged.type === "container") && dragged.id !== target.before && dragged.id !== target.container;
+  }
+
+  function dropKey(t: DropTarget) {
+    return `${t.container ?? ""}/${t.tab}/${t.before ?? ""}`;
+  }
+
+  function dropProps(target: DropTarget) {
+    return {
+      onDragOver: (e: DragEvent) => {
+        if (!canDrop(target)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = "move";
+        if (dropAt !== dropKey(target)) setDropAt(dropKey(target));
+      },
+      onDrop: (e: DragEvent) => {
+        if (!canDrop(target)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const next = moveComponentTo(components, dragId!, target);
+        endDrag();
+        if (next) savePage({ components: next });
+      },
+    };
+  }
+
+  function dropZone(container: string | null, tab: number, empty: boolean) {
+    const target = { container, tab, before: null };
+    const show = (dragged && canDrop(target)) || empty;
+    if (!show) return null;
+    return (
+      <div key="drop-end" className={`drop-zone${dropAt === dropKey(target) ? " over" : ""}${empty ? " empty" : ""}`}
+        data-drop={container ? `${container}:${tab}` : "page"} {...dropProps(target)}>
+        {dragged ? "Drop here" : container ? (canEdit ? "Empty. Add a component with the plus button, or drag one here." : "Empty") : null}
+      </div>
+    );
+  }
+
+  /** One component on the page or in a container tab. */
+  function renderItem(c: PageComponent, container: string | null, tab: number, i: number, list: PageComponent[]): ReactNode {
+    const target = { container, tab, before: c.id };
+    const isBox = c.type === "container";
+    return (
+      <div key={c.id} className={`drop-slot${dropAt === dropKey(target) ? " drop-before" : ""}${dragId === c.id ? " dragging" : ""}`}
+        style={container ? undefined : { gridColumn: `span ${Math.min(c.span, columns)}` }} {...(canEdit ? dropProps(target) : {})}>
+        <Frame
+          component={c}
+          datasetName={nameOf(c.dataset_id)}
+          showDataset={datasets.length > 1}
+          attrs={isBox ? [] : attrsFor(c.dataset_id)}
+          baseAttrs={isBox ? [] : base[c.dataset_id]?.attributes ?? null}
+          refinements={refs[c.dataset_id] ?? []}
+          linked={isBox ? [] : linkedRefinements(refs, links, c.dataset_id)}
+          body={isBox ? (
+            <ContainerBody component={c} dragging={!!dragged}
+              renderChild={(child, t, j, l) => renderItem(child, c.id, t, j, l)}
+              dropZone={(t, empty) => dropZone(c.id, t, empty)}
+              tabDrop={(t) => (canEdit ? dropProps({ container: c.id, tab: t, before: null }) : null)} />
+          ) : undefined}
+          extraActions={isBox ? (
+            <button className="icon-btn" title="Add a component to this container" aria-label={`Add component to ${c.title}`}
+              onClick={() => {
+                const tabEl = document.querySelector(`[data-component-id="${c.id}"] .container-bar > [aria-selected="true"]`);
+                const tabs = Array.from(tabEl?.parentElement?.children ?? []);
+                setEditing({ container: c.id, tab: Math.max(0, tabs.indexOf(tabEl as Element)) });
+              }}><Icon name="plus" size={15} /></button>
+          ) : undefined}
+          onDragStart={canEdit ? (e) => startDrag(e, c.id) : undefined}
+          onDragEnd={endDrag}
+          maximised={false}
+          first={i === 0}
+          last={i === list.length - 1}
+          onRefine={(next) => setRefs(c.dataset_id, next)}
+          onEdit={() => setEditing({ component: c, container, tab })}
+          onRemove={() => window.confirm(isBox && containerConfig(c).tabs.some((t) => t.components.length)
+            ? `Remove "${c.title}" and the components in it from the page?`
+            : `Remove "${c.title}" from the page?`) && updateList(container, tab, (l) => l.filter((x) => x.id !== c.id))}
+          onMove={(d) => moveWithin(container, tab, i, d)}
+          onMaximise={() => setMaximised(c.id)}
+          onSnapshot={canEdit ? () => snapshot(document.querySelector(`[data-component-id="${c.id}"]`), c.title, c.id) : undefined}
+          editable={canEdit}
+        />
+      </div>
+    );
+  }
 
   async function snapshot(el: Element | null, title: string, componentId: string) {
     if (!(el instanceof HTMLElement)) return;
@@ -348,6 +509,9 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
           </span>
         ))}
         {allRefs.length > 0 && <button className="link small" onClick={clearAll}>Clear all</button>}
+        {linkedIds.length > 0 && (
+          <span className="muted small linked-note"><Icon name="link" size={13} /> Linked refinements also filter {linkedIds.map(nameOf).join(", ")}</span>
+        )}
       </div>
 
       {project.share_warnings?.map((w) => <div key={w} className="notice small discover-error">{w}</div>)}
@@ -405,7 +569,7 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
                 {canEdit && <button className="btn" onClick={() => setAddingBookmark(true)}><Icon name="bookmark" size={14} /> Bookmark</button>}
                 <button className="btn" onClick={() => setExporting(true)} disabled={!readyIds.length}><Icon name="download" size={14} /> Export</button>
                 {canShare && <button className="btn" onClick={() => setSharing(true)}><Icon name="users" size={14} /> Share</button>}
-                {canEdit && <button className="btn primary" onClick={() => setEditing("new")} disabled={!readyIds.length}>
+                {canEdit && <button className="btn primary" onClick={() => setEditing({ container: null, tab: 0 })} disabled={!readyIds.length}>
                   <Icon name="plus" size={14} /> Add component
                 </button>}
               </>
@@ -416,7 +580,7 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
             <div className="empty">
               <p>This page is empty.</p>
               {!canEdit ? null : readyIds.length ? (
-                <button className="btn primary" onClick={() => setEditing("new")}>Add a component</button>
+                <button className="btn primary" onClick={() => setEditing({ container: null, tab: 0 })}>Add a component</button>
               ) : (
                 <button className="btn primary" onClick={() => setManaging(true)}>Add a data set</button>
               )}
@@ -424,28 +588,8 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
           )}
 
           <div className="page-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-            {components.map((c, i) => (
-              <div key={c.id} style={{ gridColumn: `span ${Math.min(c.span, columns)}` }}>
-                <Frame
-                  component={c}
-                  datasetName={nameOf(c.dataset_id)}
-                  showDataset={datasets.length > 1}
-                  attrs={attrsFor(c.dataset_id)}
-                  baseAttrs={base[c.dataset_id]?.attributes ?? null}
-                  refinements={refs[c.dataset_id] ?? []}
-                  maximised={false}
-                  first={i === 0}
-                  last={i === components.length - 1}
-                  onRefine={(next) => setRefs(c.dataset_id, next)}
-                  onEdit={() => setEditing(c)}
-                  onRemove={() => window.confirm(`Remove "${c.title}" from the page?`) && savePage({ components: components.filter((x) => x.id !== c.id) })}
-                  onMove={(d) => moveComponent(i, d)}
-                  onMaximise={() => setMaximised(c.id)}
-                  onSnapshot={canEdit ? () => snapshot(document.querySelector(`[data-component-id="${c.id}"]`), c.title, c.id) : undefined}
-                  editable={canEdit}
-                />
-              </div>
-            ))}
+            {components.map((c, i) => renderItem(c, null, 0, i, components))}
+            {components.length > 0 && dropZone(null, 0, false)}
           </div>
         </section>
       </div>
@@ -469,8 +613,21 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
         <div className="modal-backdrop" onClick={() => setMaximised(null)}>
           <div className="maximised-wrap" onClick={(e) => e.stopPropagation()}>
             <Frame component={max} datasetName={nameOf(max.dataset_id)} showDataset={datasets.length > 1}
-              attrs={attrsFor(max.dataset_id)} baseAttrs={base[max.dataset_id]?.attributes ?? null}
-              refinements={refs[max.dataset_id] ?? []} maximised first last
+              attrs={max.type === "container" ? [] : attrsFor(max.dataset_id)} baseAttrs={max.type === "container" ? [] : base[max.dataset_id]?.attributes ?? null}
+              refinements={refs[max.dataset_id] ?? []} linked={linkedRefinements(refs, links, max.dataset_id)}
+              body={max.type === "container" ? (
+                <ContainerBody component={max} dragging={false}
+                  renderChild={(child) => (
+                    <Frame key={child.id} component={child} datasetName={nameOf(child.dataset_id)} showDataset={datasets.length > 1}
+                      attrs={attrsFor(child.dataset_id)} baseAttrs={base[child.dataset_id]?.attributes ?? null}
+                      refinements={refs[child.dataset_id] ?? []} linked={linkedRefinements(refs, links, child.dataset_id)}
+                      maximised={false} first last editable={false}
+                      onRefine={(next) => setRefs(child.dataset_id, next)} onEdit={() => {}} onRemove={() => {}} onMove={() => {}}
+                      onMaximise={() => {}} />
+                  )}
+                  dropZone={() => null} tabDrop={() => null} />
+              ) : undefined}
+              maximised first last
               onRefine={(next) => setRefs(max.dataset_id, next)} onEdit={() => {}} onRemove={() => {}} onMove={() => {}}
               onMaximise={() => setMaximised(null)} />
           </div>
@@ -525,28 +682,30 @@ export default function DiscoverPage({ shared }: { shared?: ShareInfo } = {}) {
 
       {exporting && (
         <ExportDialog datasets={datasets.filter((d) => d.status === "ready")} defaultDataset={refineDs || readyIds[0]}
-          refinements={refs} counts={counts} onClose={() => setExporting(false)} />
+          refinements={Object.fromEntries(readyIds.map((id) => [id, queryRefs(id)]).filter(([, l]) => l.length))}
+          counts={counts} onClose={() => setExporting(false)} />
       )}
 
       {editing && page && (
         <ComponentEditor
-          initial={editing === "new" ? undefined : editing}
+          initial={editing.component}
+          allowContainer={!editing.container}
           datasets={datasets.filter((d) => d.status === "ready")}
           defaultDataset={refineDs || readyIds[0]}
-          columns={columns}
+          columns={editing.container ? 1 : columns}
           attrsFor={(id) => base[id]?.attributes ?? null}
           onClose={() => setEditing(null)}
           onSave={(c) => {
-            const exists = components.some((x) => x.id === c.id);
-            savePage({ components: exists ? components.map((x) => (x.id === c.id ? c : x)) : [...components, c] });
+            updateList(editing.container, editing.tab, (list) =>
+              list.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? c : x)) : [...list, c]);
             setEditing(null);
           }}
         />
       )}
 
       {managing && (
-        <ProjectDatasetsDialog project={project} onClose={() => setManaging(false)}
-          onChanged={(p) => setProject({ ...project, dataset_ids: p.dataset_ids, datasets: p.datasets })} />
+        <ProjectDatasetsDialog project={project} attrsFor={(id) => base[id]?.attributes ?? null} onClose={() => setManaging(false)}
+          onChanged={(p) => setProject({ ...project, dataset_ids: p.dataset_ids, datasets: p.datasets, links: p.links ?? [] })} />
       )}
     </div>
   );

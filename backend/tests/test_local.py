@@ -146,3 +146,69 @@ def test_share_and_export_api(catalog):
         assert catalog.store.list_bookmarks(pid) == []
     finally:
         api.app.dependency_overrides.clear()
+
+
+def test_linked_data_sets_and_containers(catalog):
+    from fastapi.testclient import TestClient
+
+    from wayfinder import api
+    from wayfinder.explore import Explorer
+
+    rides, cities = "p.wayfinder_e2e.rides", "p.wayfinder_e2e.cities"
+    catalog.register_table(rides, profile=True)
+    catalog.register_table(cities, profile=True)
+    api.app.dependency_overrides[api.get_catalog] = lambda: catalog
+    api.app.dependency_overrides[api.get_explorer] = lambda: Explorer(catalog.store, catalog.wh)
+    try:
+        c = TestClient(api.app)
+        pid = c.post("/api/projects", json={"name": "P", "dataset_ids": [rides, cities]}).json()["id"]
+        link = {"left_dataset": rides, "left_attribute": "city",
+                "right_dataset": cities, "right_attribute": "city"}
+        assert c.put(f"/api/projects/{pid}/links", json={"links": [{**link, "right_attribute": "nope"}]}).status_code == 400
+        assert c.put(f"/api/projects/{pid}/links", json={"links": [link, link]}).status_code == 400
+        p = c.put(f"/api/projects/{pid}/links", json={"links": [link]}).json()
+        assert p["links"] == [link]
+
+        scotland = {"attribute": "city", "op": "linked", "link_dataset": cities, "link_attribute": "city",
+                    "link_refinements": [{"attribute": "nation", "values": ["Scotland"]}]}
+        assert c.post(f"/api/datasets/{rides}/explore", json={"refinements": [scotland]}).json()["count"] == 120
+        # Linked plus own refinements; the other direction; and an empty link refinement does nothing.
+        r = c.post(f"/api/datasets/{rides}/explore", json={"refinements": [
+            scotland, {"attribute": "car", "values": ["XL"]}]}).json()
+        assert r["count"] == 30
+        london = {"attribute": "city", "op": "linked", "link_dataset": rides, "link_attribute": "city",
+                  "link_refinements": [{"attribute": "city", "values": ["London"]}]}
+        chart = c.post(f"/api/datasets/{cities}/chart", json={
+            "dimensions": [{"attribute": "nation"}], "measures": [{"agg": "sum", "attribute": "population"}],
+            "refinements": [london]}).json()
+        assert chart["rows"] == [["England", 8866000]]
+        assert c.post(f"/api/datasets/{rides}/explore", json={"refinements": [
+            {**scotland, "link_refinements": []}]}).json()["count"] == 1200
+        recs = c.post(f"/api/datasets/{rides}/records", json={"refinements": [scotland], "columns": ["city"]}).json()
+        assert recs["total"] == 120 and {row[0] for row in recs["rows"]} == {"Edinburgh"}
+        csv = c.post(f"/api/datasets/{rides}/export", json={"refinements": [scotland], "columns": ["city"]}).text
+        assert len(csv.strip().splitlines()) == 121
+        assert c.post(f"/api/datasets/{rides}/explore", json={"refinements": [
+            {**scotland, "link_attribute": "nope"}]}).status_code == 400
+
+        # Containers hold components in tabs; one level only; children must use project data sets.
+        page = c.get(f"/api/projects/{pid}").json()["pages"][0]
+        child = {"id": "t1", "type": "table", "title": "Rides", "dataset_id": rides, "config": {}}
+        box = {"id": "box", "type": "container", "title": "Tabs", "span": 2,
+               "config": {"style": "tabs", "tabs": [{"title": "A", "components": [child]},
+                                                     {"title": "B", "components": []}]}}
+        saved = c.patch(f"/api/pages/{page['id']}", json={"components": [box]}).json()
+        assert saved["components"][0]["config"]["tabs"][0]["components"][0]["id"] == "t1"
+        nested = {**box, "config": {"style": "tabs", "tabs": [{"title": "A", "components": [{**box, "id": "inner"}]}]}}
+        assert c.patch(f"/api/pages/{page['id']}", json={"components": [nested]}).status_code == 400
+        other = {**box, "config": {"style": "tabs", "tabs": [{"title": "A", "components": [{**child, "dataset_id": "x.y.z"}]}]}}
+        assert c.patch(f"/api/pages/{page['id']}", json={"components": [other]}).status_code == 400
+        stacked = {**box, "config": {"style": "stack", "tabs": [{"title": "", "components": []}, {"title": "", "components": []}]}}
+        assert c.patch(f"/api/pages/{page['id']}", json={"components": [stacked]}).status_code == 400
+        dup = {**box, "config": {"style": "tabs", "tabs": [{"title": "A", "components": [child, child]}]}}
+        assert c.patch(f"/api/pages/{page['id']}", json={"components": [dup]}).status_code == 400
+        # A data set used inside a container cannot be removed; removing a data set drops its links.
+        assert c.delete(f"/api/projects/{pid}/datasets/{rides}").status_code == 400
+        assert c.delete(f"/api/projects/{pid}/datasets/{cities}").json()["links"] == []
+    finally:
+        api.app.dependency_overrides.clear()

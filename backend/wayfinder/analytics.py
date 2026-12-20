@@ -75,6 +75,7 @@ class Analyst:
                 refinements: list[Refinement]) -> tuple[dict[str, Any], str, list[dict[str, Any]]]:
         _check_bigquery(self.ex)
         ds, _, columns = self.ex._context(dataset_id)
+        refinements = self.ex.resolve(ds, columns, refinements)
         sql = series_sql(ds["sample_table"], columns, date_attr, grain,
                          measure_sql(fn, attribute, columns), where_sql(refinements, columns))
         rows = self.ex._q(ds, f"{sql} ORDER BY t")
@@ -138,6 +139,7 @@ class Analyst:
         if fn not in ("count", "sum"):
             raise ExploreError("Key drivers needs a count or a sum")
         ds, _, columns = self.ex._context(dataset_id)
+        refinements = self.ex.resolve(ds, columns, refinements)
         dims = [d for d in dict.fromkeys(dimensions) if d]
         if not dims:
             raise ExploreError("Choose at least one attribute to break the change down by")

@@ -71,6 +71,9 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | DSC-20 | A pie chart shows each city's share, and a slice refines the page | `11-charts.spec.ts` |
 | DSC-21 | A box plot shows the spread of price for each city | `11-charts.spec.ts` |
 | DSC-22 | Dragging across a timeline refines the page to the date range | `11-charts.spec.ts` |
+| DSC-23 | Linking two data sets on a key makes a refinement on one refine the other | `12-layout.spec.ts` |
+| DSC-24 | A tabbed container holds components in tabs, saved with the page | `12-layout.spec.ts` |
+| DSC-25 | Components can be dragged to a new place on the page and into a container tab | `12-layout.spec.ts` |
 
 ## Transform: shape and suggestions
 

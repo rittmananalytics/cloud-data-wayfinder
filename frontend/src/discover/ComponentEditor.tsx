@@ -1,12 +1,12 @@
 import { FormEvent, useMemo, useState } from "react";
-import { Attribute, ComponentType, PageComponent, ProjectDataset } from "../api";
+import { Attribute, ComponentType, ContainerConfig, PageComponent, ProjectDataset } from "../api";
 import Icon from "../components/Icon";
 import { AGG_LABELS, AGGREGATES, ChartType, chartOptions, chartTitle } from "../explore/chartPick";
 import { useMappableNames } from "../explore/maps";
 import { COMPONENT_LABELS, Metric, metricLabel } from "./components";
-import { newId } from "./refine";
+import { containerConfig, newId } from "./refine";
 
-const TYPES: ComponentType[] = ["chart", "summary", "table", "pivot", "tagcloud", "map"];
+const TYPES: ComponentType[] = ["chart", "summary", "table", "pivot", "tagcloud", "map", "container"];
 const TYPE_HELP: Record<ComponentType, string> = {
   chart: "Column, bar, line, area, scatter or map chart from up to 4 attributes.",
   summary: "Headline numbers such as record count, totals and averages.",
@@ -14,6 +14,7 @@ const TYPE_HELP: Record<ComponentType, string> = {
   pivot: "Totals for one attribute down the side and another across the top.",
   tagcloud: "The most common values or words, sized by how often they occur.",
   map: "Values shaded by region, or locations as points.",
+  container: "Holds other components in tabs, or stacked in one column.",
 };
 const GROUPABLE = ["string", "number", "date", "boolean"];
 const MAX_METRICS = 6;
@@ -23,6 +24,8 @@ interface Props {
   datasets: ProjectDataset[];
   defaultDataset: string;
   columns: number;
+  /** False when adding a component inside a container. */
+  allowContainer?: boolean;
   attrsFor: (datasetId: string) => Attribute[] | null;
   onClose: () => void;
   onSave: (c: PageComponent) => void;
@@ -55,8 +58,12 @@ function MetricPicker({ value, attrs, onChange, allowRecords = true }: {
   );
 }
 
-export default function ComponentEditor({ initial, datasets, defaultDataset, columns, attrsFor, onClose, onSave }: Props) {
+export default function ComponentEditor({ initial, datasets, defaultDataset, columns, allowContainer = true, attrsFor, onClose, onSave }: Props) {
   const [type, setType] = useState<ComponentType>(initial?.type ?? "chart");
+  const types = allowContainer ? TYPES : TYPES.filter((t) => t !== "container");
+  // Container
+  const [box, setBox] = useState<ContainerConfig>(() =>
+    initial?.type === "container" ? containerConfig(initial) : { style: "tabs", tabs: [{ title: "Tab 1", components: [] }, { title: "Tab 2", components: [] }] });
   const [title, setTitle] = useState(initial?.title ?? "");
   const [datasetId, setDatasetId] = useState(initial?.dataset_id ?? defaultDataset);
   const [span, setSpan] = useState(Math.min(initial?.span ?? 1, columns));
@@ -98,6 +105,7 @@ export default function ComponentEditor({ initial, datasets, defaultDataset, col
       case "pivot": return rows ? `${metricLabel(measure)} by ${rows}${cols ? ` and ${cols}` : ""}` : "Pivot table";
       case "tagcloud": return attribute ? `Common ${byName.get(attribute)?.kind === "text" ? "words in" : "values of"} ${attribute}` : "Tag cloud";
       case "map": return attribute ? `${metricLabel(measure)} by ${attribute}` : "Map";
+      case "container": return box.style === "tabs" ? "Tabs" : "Group";
     }
   }
 
@@ -109,17 +117,21 @@ export default function ComponentEditor({ initial, datasets, defaultDataset, col
       case "pivot": return { rows, columns: cols || null, measure };
       case "tagcloud": return { attribute, limit: 40 };
       case "map": return { attribute, measure };
+      case "container": return box.style === "stack"
+        ? { style: "stack", tabs: [{ title: "", components: box.tabs.flatMap((t) => t.components) }] }
+        : { style: "tabs", tabs: box.tabs.map((t, i) => ({ ...t, title: t.title.trim() || `Tab ${i + 1}` })) };
     }
   }
 
   const ready =
+    type === "container" ||
     (type === "chart" && !!option) || type === "summary" || type === "table" ||
     (type === "pivot" && !!rows) || ((type === "tagcloud" || type === "map") && !!attribute);
 
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!ready) return;
-    onSave({ id: initial?.id ?? newId(), type, title: title.trim() || defaultTitle(), dataset_id: datasetId, span, config: config() });
+    onSave({ id: initial?.id ?? newId(), type, title: title.trim() || defaultTitle(), dataset_id: type === "container" ? "" : datasetId, span, config: config() });
   }
 
   return (
@@ -132,7 +144,7 @@ export default function ComponentEditor({ initial, datasets, defaultDataset, col
         </div>
         {!initial && (
           <div className="type-picker" role="radiogroup" aria-label="Component type">
-            {TYPES.map((t) => (
+            {types.map((t) => (
               <button type="button" key={t} role="radio" aria-checked={type === t} className={type === t ? "active" : ""} onClick={() => setType(t)}>
                 <strong>{COMPONENT_LABELS[t]}</strong>
                 <span>{TYPE_HELP[t]}</span>
@@ -154,7 +166,34 @@ export default function ComponentEditor({ initial, datasets, defaultDataset, col
             </select>
           </label>
         </div>
-        {datasets.length > 1 && (
+        {type === "container" && (
+          <div className="container-editor">
+            <div className="chart-types" role="radiogroup" aria-label="Container style">
+              <button type="button" role="radio" aria-checked={box.style === "tabs"} className={box.style === "tabs" ? "active" : ""}
+                onClick={() => setBox({ style: "tabs", tabs: box.tabs.length > 1 ? box.tabs : [{ ...box.tabs[0], title: box.tabs[0].title || "Tab 1" }, { title: "Tab 2", components: [] }] })}>Tabs</button>
+              <button type="button" role="radio" aria-checked={box.style === "stack"} className={box.style === "stack" ? "active" : ""}
+                onClick={() => setBox({ ...box, style: "stack" })}>Stacked</button>
+            </div>
+            {box.style === "tabs" && (
+              <div className="tab-titles">
+                {box.tabs.map((t, i) => (
+                  <div key={i} className="tab-title-row">
+                    <input value={t.title} aria-label={`Tab ${i + 1} title`} placeholder={`Tab ${i + 1}`}
+                      onChange={(e) => setBox({ ...box, tabs: box.tabs.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)) })} />
+                    <span className="muted small">{t.components.length === 1 ? "1 component" : `${t.components.length} components`}</span>
+                    <button type="button" className="icon-btn" aria-label={`Remove tab ${i + 1}`} disabled={box.tabs.length < 2 || t.components.length > 0}
+                      title={t.components.length ? "Move or remove its components first" : "Remove tab"}
+                      onClick={() => setBox({ ...box, tabs: box.tabs.filter((_, j) => j !== i) })}><Icon name="trash" size={14} /></button>
+                  </div>
+                ))}
+                <button type="button" className="link small" disabled={box.tabs.length >= 12}
+                  onClick={() => setBox({ ...box, tabs: [...box.tabs, { title: `Tab ${box.tabs.length + 1}`, components: [] }] })}>Add tab</button>
+              </div>
+            )}
+            <p className="muted small">Add components with the plus button in the container, or drag components into it.</p>
+          </div>
+        )}
+        {type !== "container" && datasets.length > 1 && (
           <label>
             Data set
             <select value={datasetId} onChange={(e) => setDatasetId(e.target.value)}>
@@ -162,7 +201,7 @@ export default function ComponentEditor({ initial, datasets, defaultDataset, col
             </select>
           </label>
         )}
-        {!attrs.length && <p className="muted small">Loading attributes…</p>}
+        {type !== "container" && !attrs.length && <p className="muted small">Loading attributes…</p>}
 
         {attrs.length > 0 && type === "chart" && (
           <>

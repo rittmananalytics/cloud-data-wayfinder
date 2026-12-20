@@ -21,7 +21,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Req
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from google.api_core import exceptions as google_exceptions
-from pydantic import BaseModel, Field
+from pydantic import ValidationError, BaseModel, Field
 
 from . import __version__
 from . import profiling as prof
@@ -626,11 +626,21 @@ def delete_dataset(dataset_id: str, catalog: Catalog = Depends(get_catalog)) -> 
 
 class RefinementIn(BaseModel):
     attribute: str
-    op: str = "in"
+    op: Literal["in", "contains", "range", "null", "not_null", "linked"] = "in"
     values: list[str | float | int | bool] = []
     lo: float | None = None
     hi: float | None = None
     inclusive: bool = False
+    # For op "linked": records whose ``attribute`` matches ``link_attribute`` of the
+    # records of ``link_dataset`` that pass ``link_refinements``.
+    link_dataset: str | None = None
+    link_attribute: str | None = None
+    link_refinements: list["RefinementIn"] = []
+
+
+def to_refinement(r: RefinementIn) -> Refinement:
+    d = r.model_dump(exclude={"link_refinements"})
+    return Refinement(**d, link_refinements=[to_refinement(x) for x in r.link_refinements])
 
 
 class ExploreQuery(BaseModel):
@@ -668,7 +678,7 @@ class SavedChartIn(BaseModel):
 
 
 def _refinements(q: ExploreQuery) -> list[Refinement]:
-    return [Refinement(**r.model_dump()) for r in q.refinements]
+    return [to_refinement(r) for r in q.refinements]
 
 
 def _explore_call(fn: Any) -> Any:
@@ -851,7 +861,7 @@ def save_script(dataset_id: str, body: ScriptIn,
 @app.post("/api/datasets/{dataset_id}/transform/preview")
 def preview_script(dataset_id: str, body: PreviewIn,
                    t: Transformer = Depends(get_transformer)) -> dict[str, Any]:
-    refs = [Refinement(**r.model_dump()) for r in body.refinements]
+    refs = [to_refinement(r) for r in body.refinements]
     return _transform_call(lambda: t.preview(dataset_id, _steps(body), refs,
                                              limit=min(body.limit, 500),
                                              measure_last=body.measure_last))
@@ -919,13 +929,36 @@ def transform_run(run_id: int, tasks: BackgroundTasks,
 
 # Discover: projects and pages
 
+CONTAINER_STYLES = ("tabs", "stack")
+MAX_CONTAINER_TABS = 12
+MAX_CONTAINER_COMPONENTS = 24
+
+
 class ComponentIn(BaseModel):
+    """A page component. A container (no data set of its own) holds other components
+    in tabs or stacked in one column: config ``{"style": "tabs" | "stack",
+    "tabs": [{"title": str, "components": [component, ...]}]}``. A stacked container
+    has one tab. Containers cannot hold containers."""
     id: str = Field(min_length=1, max_length=40)
-    type: Literal["chart", "summary", "table", "pivot", "tagcloud", "map"]
+    type: Literal["chart", "summary", "table", "pivot", "tagcloud", "map", "container"]
     title: str = ""
-    dataset_id: str
+    dataset_id: str = ""
     span: int = Field(1, ge=1, le=3)
     config: dict[str, Any] = {}
+
+
+def container_children(c: dict[str, Any]) -> list[dict[str, Any]]:
+    return [x for t in (c.get("config") or {}).get("tabs") or [] for x in t.get("components") or []]
+
+
+def flat_components(components: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Page components with the components inside containers."""
+    out = []
+    for c in components:
+        out.append(c)
+        if c.get("type") == "container":
+            out.extend(container_children(c))
+    return out
 
 
 class ProjectIn(BaseModel):
@@ -981,9 +1014,42 @@ def starter_components(dataset_id: str) -> list[dict[str, Any]]:
 
 def _check_components(store: MetaStore, project_id: int, components: list[ComponentIn]) -> None:
     allowed = set(_project(store, project_id)["dataset_ids"])
+    ids: set[str] = set()
+
+    def check(c: ComponentIn, inside: bool) -> None:
+        if c.id in ids:
+            raise HTTPException(400, f"Two components have the id {c.id}")
+        ids.add(c.id)
+        if c.type != "container":
+            if c.dataset_id not in allowed:
+                raise HTTPException(400, f"Data set {c.dataset_id} is not in this project")
+            return
+        if inside:
+            raise HTTPException(400, "A container cannot hold another container")
+        style = c.config.get("style", "tabs")
+        tabs = c.config.get("tabs")
+        if style not in CONTAINER_STYLES:
+            raise HTTPException(400, f"Unknown container style: {style}")
+        if not isinstance(tabs, list) or not 1 <= len(tabs) <= MAX_CONTAINER_TABS:
+            raise HTTPException(400, f"A container needs 1 to {MAX_CONTAINER_TABS} tabs")
+        if style == "stack" and len(tabs) != 1:
+            raise HTTPException(400, "A stacked container has one list of components")
+        total = 0
+        for t in tabs:
+            if not isinstance(t, dict) or not isinstance(t.get("components", []), list):
+                raise HTTPException(400, "Each container tab needs a title and a list of components")
+            try:
+                children = [ComponentIn.model_validate(x) for x in t.get("components", [])]
+            except ValidationError as exc:
+                raise HTTPException(400, f"A component in {c.title or 'a container'} is not valid") from exc
+            total += len(children)
+            for child in children:
+                check(child, True)
+        if total > MAX_CONTAINER_COMPONENTS:
+            raise HTTPException(400, f"A container can hold up to {MAX_CONTAINER_COMPONENTS} components")
+
     for c in components:
-        if c.dataset_id not in allowed:
-            raise HTTPException(400, f"Data set {c.dataset_id} is not in this project")
+        check(c, False)
 
 
 @app.get("/api/projects")
@@ -1225,10 +1291,54 @@ def add_project_dataset(project_id: int, body: ProjectDatasetIn,
 def remove_project_dataset(project_id: int, dataset_id: str,
                            catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
     p = _project(catalog.store, project_id)
-    used = [pg["title"] for pg in p["pages"] if any(c["dataset_id"] == dataset_id for c in pg["components"])]
+    used = [pg["title"] for pg in p["pages"]
+            if any(c.get("dataset_id") == dataset_id for c in flat_components(pg["components"]))]
     if used:
         raise HTTPException(400, f"Remove the components that use this data set first (pages: {', '.join(used)})")
     catalog.store.remove_project_dataset(project_id, dataset_id)
+    return project_detail(project_id, catalog, record=False)
+
+
+class LinkIn(BaseModel):
+    left_dataset: str
+    left_attribute: str
+    right_dataset: str
+    right_attribute: str
+
+
+class LinksIn(BaseModel):
+    links: list[LinkIn] = Field(default_factory=list, max_length=20)
+
+
+@app.put("/api/projects/{project_id}/links")
+def set_project_links(project_id: int, body: LinksIn,
+                      catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
+    """Replace the links between the project's data sets. A refinement on one linked
+    data set filters the other to the records whose key matches."""
+    store = catalog.store
+    p = _project(store, project_id)
+    seen = set()
+    for k in body.links:
+        if k.left_dataset == k.right_dataset:
+            raise HTTPException(400, "Link two different data sets")
+        pair = tuple(sorted((k.left_dataset, k.right_dataset)))
+        if pair in seen:
+            raise HTTPException(400, "Two data sets can only have one link")
+        seen.add(pair)
+        locations = set()
+        for d, a in ((k.left_dataset, k.left_attribute), (k.right_dataset, k.right_attribute)):
+            if d not in p["dataset_ids"]:
+                raise HTTPException(400, f"Data set {d} is not in this project")
+            ds = store.get_dataset(d)
+            profiles = {x["name"]: x for x in store.get_profiles(d)} if ds else {}
+            if a not in profiles:
+                raise HTTPException(400, f"Unknown attribute {a} in {ds['name'] if ds else d}")
+            if profiles[a]["bq_type"].endswith("[]"):
+                raise HTTPException(400, f"{a} is a list attribute and cannot be a link key")
+            locations.add((ds.get("location") or "").upper())
+        if len(locations) > 1:
+            raise HTTPException(400, "Linked data sets must be in the same location")
+    store.set_project_links(project_id, [k.model_dump() for k in body.links])
     return project_detail(project_id, catalog, record=False)
 
 

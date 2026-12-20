@@ -34,11 +34,23 @@ export interface Attribute {
 
 export interface Refinement {
   attribute: string;
-  op: "in" | "contains" | "range" | "null" | "not_null";
+  op: "in" | "contains" | "range" | "null" | "not_null" | "linked";
   values?: (string | number | boolean)[];
   lo?: number | null;
   hi?: number | null;
   inclusive?: boolean;
+  /** For "linked": keep records whose attribute matches link_attribute in the refined records of link_dataset. */
+  link_dataset?: string;
+  link_attribute?: string;
+  link_refinements?: Refinement[];
+}
+
+/** Two data sets in a project joined on a key. */
+export interface ProjectLink {
+  left_dataset: string;
+  left_attribute: string;
+  right_dataset: string;
+  right_attribute: string;
 }
 
 export interface ExploreResult {
@@ -81,7 +93,13 @@ export interface RecordsResult {
   sql: string;
 }
 
-export type ComponentType = "chart" | "summary" | "table" | "pivot" | "tagcloud" | "map";
+export type ComponentType = "chart" | "summary" | "table" | "pivot" | "tagcloud" | "map" | "container";
+
+/** Config of a container component: tabs, or one stacked list (style "stack"). */
+export interface ContainerConfig {
+  style: "tabs" | "stack";
+  tabs: { title: string; components: PageComponent[] }[];
+}
 
 export interface PageComponent {
   id: string;
@@ -126,6 +144,7 @@ export interface Project {
   /** Set when the project was shared with this user. */
   share?: ShareInfo;
   share_warnings?: string[];
+  links?: ProjectLink[];
 }
 
 export interface ShareInfo {
@@ -614,6 +633,8 @@ export const api = {
   deleteProject: (id: number) => call(`/projects/${id}`, { method: "DELETE" }),
   addProjectDataset: (id: number, dataset_id: string) =>
     call<Project>(`/projects/${id}/datasets`, { method: "POST", body: JSON.stringify({ dataset_id }) }),
+  setProjectLinks: (id: number, links: ProjectLink[]) =>
+    call<Project>(`/projects/${id}/links`, { method: "PUT", body: JSON.stringify({ links }) }),
   removeProjectDataset: (id: number, dataset_id: string) =>
     call<Project>(`/projects/${id}/datasets/${enc(dataset_id)}`, { method: "DELETE" }),
   createPage: (projectId: number, page: { title: string; columns?: number; components?: PageComponent[] }) =>
