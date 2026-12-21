@@ -737,13 +737,20 @@ def set_pin(body: PinIn, store: MetaStore = Depends(_own_store),
     return list_pins(store, user)
 
 
+def _shape(store: MetaStore, dataset_id: str) -> list[int]:
+    """Counts from the histogram of a data set's most informative column, to draw it small."""
+    charted = [p for p in store.get_profiles(dataset_id) if p.get("histogram")]
+    best = max(charted, key=lambda p: p.get("information_potential") or 0, default=None)
+    return [b["count"] for b in best["histogram"]] if best else []
+
+
 @app.get("/api/recent")
 def list_recent(limit: int = Query(6, ge=1, le=50), store: MetaStore = Depends(_own_store),
-                user: User = Depends(current_user)) -> list[dict[str, str]]:
+                user: User = Depends(current_user)) -> list[dict[str, Any]]:
     work = store.list_work()
     names = _item_names(store, user, work, "module")
-    return [{**w, "name": names[(w["module"], w["ref"])]} for w in work
-            if (w["module"], w["ref"]) in names][:limit]
+    found = [{**w, "name": names[(w["module"], w["ref"])]} for w in work if (w["module"], w["ref"]) in names][:limit]
+    return [{**w, "shape": _shape(store, w["ref"]) if w["module"] in ("analyze", "wrangle") else []} for w in found]
 
 
 @app.post("/api/recent")

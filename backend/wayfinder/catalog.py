@@ -478,9 +478,11 @@ class Catalog:
         }
         key, reverse = sorters.get(sort, sorters["name"])
         items.sort(key=key, reverse=reverse)
-        facets: dict[str, dict[str, int]] = {"source_type": {}, "tag": {}, "contains": {}}
+        facets: dict[str, dict[str, int]] = {"source_type": {}, "origin": {}, "tag": {}, "contains": {}}
         for d in items:
             facets["source_type"][d["source_type"]] = facets["source_type"].get(d["source_type"], 0) + 1
+            stored_in = original_source(d)
+            facets["origin"][stored_in] = facets["origin"].get(stored_in, 0) + 1
             for t in d["tags"]:
                 facets["tag"][t] = facets["tag"].get(t, 0) + 1
             if d["has_dates"]:

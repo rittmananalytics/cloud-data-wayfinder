@@ -25,7 +25,7 @@ export interface Attribute {
   semantic_type: string | null;
   anomalies?: number | null;
   information_potential: number;
-  // Added by Explore
+  // Added by Analyze
   terms?: TopValue[];
   values?: TopValue[];
   points?: { x: number; y: number; count: number }[];
@@ -143,10 +143,41 @@ export interface Project {
   datasets: ProjectDataset[];
   pages?: Page[];
   page_count?: number;
+  /** The components on the first page, enough to draw a small preview. */
+  preview?: PreviewBlock[];
   /** Set when the project was shared with this user. */
   share?: ShareInfo;
   share_warnings?: string[];
   links?: ProjectLink[];
+}
+
+export interface PreviewBlock {
+  type: ComponentType;
+  chart: string | null;
+  span: number;
+  beside: boolean | null;
+}
+
+/** Rows in the data set, then the rows left after each filter in turn. */
+export interface Trail {
+  total: number;
+  counts: number[];
+}
+
+export type PinKind = "dataset" | "project" | "shared";
+export interface Pin { kind: PinKind; ref: string; name: string }
+
+export type WorkModule = "analyze" | "wrangle" | "project" | "shared";
+/** Something the user was last working on, with the address that reopens it. */
+export interface Work {
+  module: WorkModule;
+  ref: string;
+  detail: string;
+  path: string;
+  used_at: string;
+  name: string;
+  /** Counts from the histogram of the data set's most informative column. */
+  shape: number[];
 }
 
 export interface ShareInfo {
@@ -177,6 +208,7 @@ export interface SharedProject {
   page_count: number;
   dataset_count: number;
   updated_at: string;
+  preview?: PreviewBlock[];
 }
 
 export interface SavedChart {
@@ -207,6 +239,8 @@ export interface Dataset {
   updated_at: string;
   views: number;
   tags: string[];
+  /** Written by a Wrangle script. */
+  published?: boolean;
   /** Views across all users (Most popular only). */
   popularity?: number;
   viewers?: number;
@@ -576,6 +610,7 @@ function uploadForm(file: File, fields: Record<string, string>) {
 }
 
 export interface Suggestions {
+  columns: { name: string; datasets: { id: string; name: string }[] }[];
   dataset_refinements: { attribute: "origin" | "tag"; label: string; value: string; count: number }[];
   project_refinements: { label: string; value: string; dataset_id: string; count: number }[];
   projects: { id: number; name: string; created_at: string; author: string; datasets: string[]; dataset_count: number }[];
@@ -593,7 +628,23 @@ export const uploads = {
     callForm<Dataset>("/uploads", uploadForm(file, { options: JSON.stringify(o) })),
 };
 
+/** Pins and recent work belong to the signed-in user, so these calls never name a share. */
+const OWN = { headers: { "Content-Type": "application/json" } };
+
+export const workspace = {
+  pins: () => call<Pin[]>("/pins", OWN),
+  setPin: (kind: PinKind, ref: string, pinned: boolean) =>
+    call<Pin[]>("/pins", { ...OWN, method: "PUT", body: JSON.stringify({ kind, ref, pinned }) }),
+  recent: (limit = 6) => call<Work[]>(`/recent?limit=${limit}`, OWN),
+  record: (work: Pick<Work, "module" | "ref" | "detail" | "path">) =>
+    call<{ status: string }>("/recent", { ...OWN, method: "POST", body: JSON.stringify(work) }),
+};
+
 export const api = {
+  trail: (id: string, refinements: Refinement[]) =>
+    call<Trail>(`/datasets/${enc(id)}/trail`, { method: "POST", body: JSON.stringify({ refinements }) }),
+  scriptTrail: (id: string, steps: TransformStep[], refinements: Refinement[]) =>
+    call<Trail>(`/datasets/${enc(id)}/transform/trail`, { method: "POST", body: JSON.stringify({ steps, refinements }) }),
   search: (params: Record<string, string>) =>
     call<SearchResult>(`/datasets?${new URLSearchParams(params)}`),
   detail: (id: string) => call<DatasetDetail>(`/datasets/${enc(id)}`),
@@ -774,9 +825,13 @@ export const api = {
 export function formatCount(n: number | null | undefined): string {
   if (n === null || n === undefined) return "?";
   if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
-  if (n >= 1e4) return `${Math.round(n / 1e3)}K`;
+  if (n >= 1e7) return `${(n / 1e6).toFixed(1)}M`;
   return n.toLocaleString();
+}
+
+/** "1 row", "12,000 rows". */
+export function plural(n: number | null | undefined, one: string, many = `${one}s`): string {
+  return `${formatCount(n)} ${n === 1 ? one : many}`;
 }
 
 export interface Paged<T> { items: T[]; next_page_token: string }

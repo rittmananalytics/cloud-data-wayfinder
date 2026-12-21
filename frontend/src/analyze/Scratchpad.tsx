@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, Attribute, ChartResult, Refinement, SavedChart } from "../api";
 import Icon from "../components/Icon";
 import ChartView from "./ChartView";
-import AddToPageDialog from "../discover/AddToPageDialog";
+import AddToPageDialog from "../dashboards/AddToPageDialog";
 import { useMappableNames } from "./maps";
 import { AGG_LABELS, AGGREGATES, ChartType, chartOptions, chartTitle } from "./chartPick";
 

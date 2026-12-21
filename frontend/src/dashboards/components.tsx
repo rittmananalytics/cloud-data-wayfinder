@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, Attribute, ChartResult, ChartSpec, PageComponent, RecordsResult, Refinement } from "../api";
-import ChartView from "../explore/ChartView";
-import { AGG_LABELS, ChartType } from "../explore/chartPick";
-import { formatNumber, formatValue, percent } from "../explore/format";
-import { MapChart, PointBaseMap } from "../explore/maps";
+import ChartView from "../analyze/ChartView";
+import { AGG_LABELS, ChartType } from "../analyze/chartPick";
+import { formatNumber, formatValue, percent } from "../analyze/format";
+import { MapChart, PointBaseMap } from "../analyze/maps";
 import { applyPick, refinementForGroup, selectedValues, setRefinement, toggleContains, toggleValue } from "./refine";
 
 export interface Metric {

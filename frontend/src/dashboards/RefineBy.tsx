@@ -1,8 +1,8 @@
 import { FormEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Attribute, Bucket, ProjectDataset, Refinement, TopValue } from "../api";
 import Icon from "../components/Icon";
-import { boundToDate, formatNumber, formatValue, KIND_LABELS, refinementLabel } from "../explore/format";
-import { Histogram } from "../explore/MiniCharts";
+import { boundToDate, formatNumber, formatValue, KIND_LABELS, refinementLabel } from "../analyze/format";
+import { Histogram } from "../analyze/MiniCharts";
 import { setRefinement, toggleContains, toggleValue } from "./refine";
 
 const OPEN_FIRST = 4;

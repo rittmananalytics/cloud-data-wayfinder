@@ -28,7 +28,7 @@ export default function NewProjectDialog({ onClose, initialDataset = "" }: { onC
     setError("");
     try {
       const p = await api.createProject(name.trim(), description.trim(), datasetId ? [datasetId] : []);
-      navigate(`/projects/${p.id}`);
+      navigate(`/dashboards/${p.id}`);
     } catch (err) {
       setError(String((err as Error).message ?? err));
       setBusy(false);

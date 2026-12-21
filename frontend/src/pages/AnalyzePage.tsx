@@ -2,11 +2,11 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, Attribute, Bucket, DatasetDetail, ExploreResult, Refinement, TopValue } from "../api";
 import Icon from "../components/Icon";
-import AttributeDetail from "../explore/AttributeDetail";
-import AttributeTile from "../explore/AttributeTile";
-import { formatNumber, formatValue, KIND_LABELS, percent, refinementLabel } from "../explore/format";
-import AnalyzePanel from "../explore/AnalyzePanel";
-import Scratchpad, { SCRATCHPAD_MAX, ScratchpadState } from "../explore/Scratchpad";
+import AttributeDetail from "../analyze/AttributeDetail";
+import AttributeTile from "../analyze/AttributeTile";
+import { formatNumber, formatValue, KIND_LABELS, percent, refinementLabel } from "../analyze/format";
+import AnalyzePanel from "../analyze/AnalyzePanel";
+import Scratchpad, { SCRATCHPAD_MAX, ScratchpadState } from "../analyze/Scratchpad";
 
 const TILE_MIN_WIDTH = 264;
 const RELATIONSHIP_MAX_DISTINCT = 200;

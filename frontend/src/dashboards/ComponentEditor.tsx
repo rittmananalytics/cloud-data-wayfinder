@@ -1,8 +1,8 @@
 import { FormEvent, useMemo, useState } from "react";
 import { Attribute, ComponentType, ContainerConfig, PageComponent, ProjectDataset } from "../api";
 import Icon from "../components/Icon";
-import { AGG_LABELS, AGGREGATES, ChartType, chartOptions, chartTitle } from "../explore/chartPick";
-import { useMappableNames } from "../explore/maps";
+import { AGG_LABELS, AGGREGATES, ChartType, chartOptions, chartTitle } from "../analyze/chartPick";
+import { useMappableNames } from "../analyze/maps";
 import { COMPONENT_LABELS, Metric, metricLabel } from "./components";
 import { containerConfig, newId } from "./refine";
 

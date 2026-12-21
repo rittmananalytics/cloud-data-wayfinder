@@ -3,14 +3,14 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { toPng } from "html-to-image";
 import { api, Attribute, Bookmark, ShareInfo, ExploreResult, Gallery, Page, PageComponent, Project, Refinement, Snapshot } from "../api";
 import Icon from "../components/Icon";
-import { formatNumber, refinementLabel } from "../explore/format";
-import ComponentEditor from "../discover/ComponentEditor";
-import { ComponentBody } from "../discover/components";
-import ProjectDatasetsDialog from "../discover/ProjectDatasetsDialog";
-import { containerConfig, DropTarget, flatComponents, linkedRefinements, moveComponentTo, PageRefinements, takeComponent, updateTab } from "../discover/refine";
-import { hasRoom, normalise, placeInRows, RowTarget, Side, toRows } from "../discover/rows";
-import RefineBy from "../discover/RefineBy";
-import { BookmarkDialog, bookmarkUrl, BookmarksPanel, ExportDialog, GalleryViewer, ShareDialog, SnapshotDialog, SnapshotsPanel } from "../discover/share";
+import { formatNumber, refinementLabel } from "../analyze/format";
+import ComponentEditor from "../dashboards/ComponentEditor";
+import { ComponentBody } from "../dashboards/components";
+import ProjectDatasetsDialog from "../dashboards/ProjectDatasetsDialog";
+import { containerConfig, DropTarget, flatComponents, linkedRefinements, moveComponentTo, PageRefinements, takeComponent, updateTab } from "../dashboards/refine";
+import { hasRoom, normalise, placeInRows, RowTarget, Side, toRows } from "../dashboards/rows";
+import RefineBy from "../dashboards/RefineBy";
+import { BookmarkDialog, bookmarkUrl, BookmarksPanel, ExportDialog, GalleryViewer, ShareDialog, SnapshotDialog, SnapshotsPanel } from "../dashboards/share";
 import { useSession } from "../auth/session";
 
 type LeftTab = "refine" | "bookmarks" | "snapshots";

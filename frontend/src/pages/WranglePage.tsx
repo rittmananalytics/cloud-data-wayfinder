@@ -5,13 +5,13 @@ import {
   TransformSuggestion,
 } from "../api";
 import Icon from "../components/Icon";
-import { formatNumber, formatValue, KIND_LABELS, percent, refinementLabel } from "../explore/format";
+import { formatNumber, formatValue, KIND_LABELS, percent, refinementLabel } from "../analyze/format";
 import { useSession } from "../auth/session";
-import AssistPanel from "../transform/AssistPanel";
-import ColumnMenu from "../transform/ColumnMenu";
-import ScheduleBox from "../transform/ScheduleBox";
-import ShapeEditor, { enrichOutputs, SHAPE_KINDS, ShapeKind } from "../transform/ShapeEditor";
-import StepEditor, { EditorKind } from "../transform/StepEditor";
+import AssistPanel from "../wrangle/AssistPanel";
+import ColumnMenu from "../wrangle/ColumnMenu";
+import ScheduleBox from "../wrangle/ScheduleBox";
+import ShapeEditor, { enrichOutputs, SHAPE_KINDS, ShapeKind } from "../wrangle/ShapeEditor";
+import StepEditor, { EditorKind } from "../wrangle/StepEditor";
 
 const TYPE_BADGE: Record<string, string> = { string: "abc", number: "#", date: "date", boolean: "t/f", geo: "geo", list: "[ ]", other: "?" };
 const RUN_POLL_MS = 4000;

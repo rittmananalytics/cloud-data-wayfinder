@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { api, ShareInfo } from "../api";
-import DiscoverPage from "./DiscoverPage";
+import DiscoverPage from "./DashboardPage";
 
 /** A project another user shared with this one. Requests from /shared/<id> name the share (see api.ts). */
 export default function SharedProjectPage() {

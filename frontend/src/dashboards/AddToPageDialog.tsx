@@ -70,7 +70,7 @@ export default function AddToPageDialog({ datasetId, datasetName, title: initial
             <p>The chart is on the page.</p>
             <div className="modal-actions">
               <button type="button" className="btn" onClick={onClose}>Stay in Explore</button>
-              <Link className="btn primary" to={`/projects/${done.projectId}/pages/${done.pageId}`}>Open the page</Link>
+              <Link className="btn primary" to={`/dashboards/${done.projectId}/pages/${done.pageId}`}>Open the page</Link>
             </div>
           </>
         ) : (
