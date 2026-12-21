@@ -12,6 +12,8 @@ import threading
 from typing import Any
 
 _NAMED = re.compile(r"(?<![:\w]):([A-Za-z_]\w*)")
+# Held while tables are created: two servers that create the same table at once would fail.
+SETUP_LOCK = 0x57465342
 SCHEMA_NAME = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 
 
@@ -52,7 +54,7 @@ class Database:
 
             self._conn = psycopg.connect(self.url, autocommit=True, row_factory=dict_row)
             if self.schema:
-                self._conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{self.schema}"')
+                self._set_up([f'CREATE SCHEMA IF NOT EXISTS "{self.schema}"'])
                 self._conn.execute(f'SET search_path TO "{self.schema}"')
         else:
             path = self.url
@@ -61,6 +63,14 @@ class Database:
                 path = f"{stem}_{self.schema}.{ext}" if dot and "/" not in ext else f"{path}_{self.schema}"
             self._conn = sqlite3.connect(path, check_same_thread=False)
             self._conn.row_factory = sqlite3.Row
+
+    def _set_up(self, statements: list[str]) -> None:
+        self._conn.execute("SELECT pg_advisory_lock(%s)", (SETUP_LOCK,))
+        try:
+            for s in statements:
+                self._conn.execute(s)
+        finally:
+            self._conn.execute("SELECT pg_advisory_unlock(%s)", (SETUP_LOCK,))
 
     def _run(self, fn: Any) -> Any:
         with self._lock:
@@ -75,7 +85,7 @@ class Database:
     def script(self, sql: str) -> None:
         if self.postgres:
             statements = [s.strip() for s in _pg_schema(sql).split(";") if s.strip()]
-            self._run(lambda: [self._conn.execute(s) for s in statements])
+            self._run(lambda: self._set_up(statements))
         else:
             def run() -> None:
                 self._conn.executescript(sql)

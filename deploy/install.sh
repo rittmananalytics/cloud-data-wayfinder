@@ -3,7 +3,7 @@
 #
 # Creates, in the project:
 #   - service account wayfinder-app: the identity Cloud Run runs Wayfinder as
-#   - service account wayfinder-dataform: the identity Dataform runs "Create data set" as
+#   - service account wayfinder-dataform: the identity Dataform publishes data sets as
 #   - Cloud SQL for PostgreSQL instance "wayfinder" with database and user "wayfinder"
 #   - secrets in Secret Manager: OAuth client secret, encryption key, database URL
 #   - Cloud Run service "wayfinder", built from this folder by Cloud Build
@@ -141,11 +141,11 @@ gcloud iam service-accounts add-iam-policy-binding "$APP_SA" --member "serviceAc
   --role roles/iam.serviceAccountUser "${G[@]}" >/dev/null
 gcloud iam service-accounts add-iam-policy-binding "$DATAFORM_SA" --member "serviceAccount:$APP_SA" \
   --role roles/iam.serviceAccountUser "${G[@]}" >/dev/null
-# Dataform's identity: reads the source tables and writes Transform output.
-# Narrow this to specific datasets if users should not reach every table through Transform.
+# Dataform's identity: reads the source tables and writes published data sets.
+# Narrow this to specific datasets if users should not publish from every table.
 bind "serviceAccount:$DATAFORM_SA" roles/bigquery.jobUser
 bind "serviceAccount:$DATAFORM_SA" roles/bigquery.dataEditor
-# Extract from text calls a Gemini model through BigQuery AI.GENERATE when the data set is created.
+# Extract from text calls a Gemini model through BigQuery AI.GENERATE when a data set is published.
 bind "serviceAccount:$DATAFORM_SA" roles/aiplatform.user
 gcloud beta services identity create --service=dataform.googleapis.com "${G[@]}" >/dev/null 2>&1 || true
 gcloud iam service-accounts add-iam-policy-binding "$DATAFORM_SA" \
@@ -221,7 +221,7 @@ gcloud run deploy "$SERVICE" --source "$ROOT" --region "$REGION" \
   --set-env-vars "$ENV_VARS" \
   --set-secrets "$SECRETS" \
   --memory 1Gi --cpu 1 --no-cpu-throttling --min-instances 0 --max-instances 3 \
-  --timeout 3600 --allow-unauthenticated "${G[@]}"
+  --cpu-boost --timeout 3600 --allow-unauthenticated "${G[@]}"
 # Cloud Scheduler calls the service as the app service account, also when an organization
 # policy blocks public access.
 gcloud run services add-iam-policy-binding "$SERVICE" --region "$REGION" \
@@ -284,6 +284,11 @@ Your own domain name: https://$HOSTNAME_
 EOT
 fi
 
+# People sign in to Wayfinder itself, so the service must answer requests from the internet.
+# AI assistants (MCP) on the web call it from there too.
+PUBLIC=yes
+if [ "$(curl -s -o /dev/null -m 60 -w '%{http_code}' "$RUN_URL/api/health" || true)" = "403" ]; then PUBLIC=no; fi
+
 cat <<EOT
 
 Cloud Data Wayfinder is deployed: $URL
@@ -291,8 +296,19 @@ Cloud Data Wayfinder is deployed: $URL
  - Sign in as $ADMIN to open Administration (gear icon) and check the settings.
  - Other people need: an account ${DOMAIN:+in $DOMAIN }that can sign in, BigQuery Job User on
    $PROJECT, and read access to the datasets and buckets they want to use.
- - If "allow unauthenticated" was refused by an organization policy, Wayfinder still
-   signs people in itself; ask your administrator to allow public access to this service,
-   or put it behind Identity-Aware Proxy.
+ - AI assistants (MCP) and embedding are off. To let people connect Claude, ChatGPT or another
+   assistant to this installation, turn on "MCP server" under Administration. Its address is
+   $URL/mcp and people sign in with the same Google account as here.
  - To update Wayfinder, pull the latest code and run this script again.
 EOT
+
+if [ "$PUBLIC" = "no" ]; then
+  cat <<EOT
+
+ACTION NEEDED: Cloud Run refuses requests to this service, usually because an organization
+policy (domain restricted sharing) does not allow public access. Until this is changed nobody
+can sign in and no AI assistant can connect. Wayfinder checks who each person is itself.
+If your organization agrees, turn off Cloud Run's own check for this service:
+  gcloud run services update $SERVICE --no-invoker-iam-check --region $REGION --project $PROJECT
+EOT
+fi

@@ -3,11 +3,33 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 
 
 def _list(value: str | None) -> list[str]:
     return [v.strip() for v in (value or "").split(",") if v.strip()]
+
+
+def _switch(value: str | None) -> str:
+    """An on/off setting as "on" or "off"."""
+    return "on" if (value or "").strip().lower() in ("on", "1", "true", "yes") else "off"
+
+
+# A site address: scheme and host, with an optional port. "*." covers every subdomain.
+ORIGIN = re.compile(r"^https?://(\*\.)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$")
+
+
+def clean_origins(value: str) -> list[str]:
+    """Site addresses from a comma-separated list. Raises ValueError for one that is not valid."""
+    out = []
+    for item in _list(value):
+        origin = item.lower().rstrip("/")
+        if not ORIGIN.match(origin):
+            raise ValueError(f"{item} is not a site address. Use the form https://app.example.com")
+        if origin not in out:
+            out.append(origin)
+    return out
 
 
 @dataclass(frozen=True)
@@ -103,6 +125,13 @@ class Settings:
     llm_provider: str = field(default_factory=lambda: os.getenv("WAYFINDER_LLM_PROVIDER", "").strip().lower())
     llm_model: str = field(default_factory=lambda: os.getenv("WAYFINDER_LLM_MODEL", "claude-opus-5-5"))
     llm_vertex_region: str = field(default_factory=lambda: os.getenv("WAYFINDER_LLM_VERTEX_REGION", "global"))
+    # Optional: let dashboards be shown inside other applications. Off by default.
+    embedding: str = field(default_factory=lambda: _switch(os.getenv("WAYFINDER_EMBEDDING")))
+    # Sites that may show an embedded dashboard, e.g. https://intranet.example.com.
+    embed_origins: list[str] = field(default_factory=lambda: _list(os.getenv("WAYFINDER_EMBED_ORIGINS")))
+    # Optional MCP server at /mcp, so AI assistants can use Wayfinder for a signed-in
+    # user. Off by default.
+    mcp: str = field(default_factory=lambda: _switch(os.getenv("WAYFINDER_MCP")))
     # Added to working and output dataset names so each user has their own, e.g. "_u3".
     user_suffix: str = ""
 
@@ -133,7 +162,7 @@ ADMIN_SETTINGS: dict[str, str] = {
     "gcp_project": "GCP project that runs and pays for queries",
     "source_projects": "Projects listed first in Add data (comma-separated). Empty lists every project the user can see",
     "work_dataset_prefix": "Prefix for working datasets (samples and file tables)",
-    "output_dataset_prefix": "Prefix for Transform output datasets",
+    "output_dataset_prefix": "Prefix for the datasets that hold published data sets",
     "sample_rows": "Rows sampled from each source table",
     "biglake_connection": "BigLake connection for Iceberg files (project.location.connection)",
     "dataform_region": "Dataform region",
@@ -141,9 +170,15 @@ ADMIN_SETTINGS: dict[str, str] = {
     "dataform_service_account": "Service account Dataform runs as",
     "llm_provider": "Language model for Ask and suggested steps: empty (off), anthropic or vertex",
     "llm_model": "Language model id",
+    "embedding": "Embedding of dashboards in other applications: on or off",
+    "embed_origins": "Sites that may show an embedded dashboard (comma-separated)",
+    "mcp": "MCP server for AI assistants: on or off",
     "allowed_domains": "Email domains allowed to sign in (comma-separated). Empty allows any Google account",
 }
-LIST_SETTINGS = {"source_projects", "allowed_domains"}
+LIST_SETTINGS = {"source_projects", "allowed_domains", "embed_origins"}
+SWITCHES = {"embedding", "mcp"}
+# Settings where an empty value means something, so it is kept and not treated as "use the default".
+EMPTY_ALLOWED = {"source_projects", "allowed_domains", "biglake_connection", "llm_provider", "embed_origins"}
 
 
 def apply_overrides(settings: Settings, values: dict[str, str]) -> Settings:
@@ -162,6 +197,8 @@ def apply_overrides(settings: Settings, values: dict[str, str]) -> Settings:
                 changes[key] = max(1, int(value))
             except ValueError:
                 continue
+        elif key in SWITCHES:
+            changes[key] = _switch(value)
         elif key == "llm_provider":
             changes[key] = value.strip().lower()
         else:

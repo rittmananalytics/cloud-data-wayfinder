@@ -140,7 +140,7 @@ class GoogleDataformRunner:
         ))
         if result.compilation_errors:
             errors = "; ".join(f"{e.path}: {e.message}" for e in result.compilation_errors)
-            raise DataformError(f"Dataform could not compile the script: {errors}")
+            raise DataformError(f"Dataform could not compile the steps: {errors}")
         invocation = _step("start run", lambda: self.client.create_workflow_invocation(
             parent=self.repo,
             workflow_invocation=self.df.WorkflowInvocation(

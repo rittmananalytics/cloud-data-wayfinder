@@ -1,9 +1,10 @@
-/** The guide page for the screen at this address, for the header's help button. */
+/** The guide page for the screen at this address, for the menu's user guide link. */
 export function helpPageFor(pathname: string): string {
   if (pathname.startsWith("/help")) return pathname;
-  if (/^\/datasets\/[^/]+\/explore/.test(pathname)) return "/help/explore";
-  if (/^\/datasets\/[^/]+\/transform/.test(pathname)) return "/help/transform";
-  if (pathname.startsWith("/projects/") || pathname.startsWith("/shared/")) return "/help/discover";
+  if (/^\/(datasets\/[^/]+\/)?analyze/.test(pathname)) return "/help/analyze";
+  if (/^\/(datasets\/[^/]+\/)?wrangle/.test(pathname)) return "/help/wrangle";
+  if (/^\/(dashboards|shared)/.test(pathname)) return "/help/dashboards";
+  if (pathname.startsWith("/assistants")) return "/help/ai-assistants";
   if (pathname.startsWith("/admin")) return "/help/administration";
-  return "/help/catalog";
+  return "/help/library";
 }

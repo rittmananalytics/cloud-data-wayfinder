@@ -1,0 +1,437 @@
+"""AI assistants: connecting one (OAuth) and what its tools do."""
+
+import base64
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from fastapi.testclient import TestClient
+
+from wayfinder import api, mcp_auth, mcp_server
+from wayfinder.config import Settings
+from wayfinder.mcp_items import ItemError, ItemSpec, build_item, lay_out
+from wayfinder.users import SESSION_COOKIE
+
+SEED = Path(__file__).parents[2] / "e2e" / "seed"
+RIDES = "p.wayfinder_e2e.rides"
+CITIES = "p.wayfinder_e2e.cities"
+BASE = "https://wayfinder.example.com"
+CLAUDE = "https://claude.ai/api/mcp/auth_callback"
+HEADERS = {"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25"}
+
+
+def start(monkeypatch, tmp_path, **kw):
+    settings = Settings(warehouse="local", gcp_project="p", source_projects=["p"],
+                        meta_db=os.getenv("WAYFINDER_TEST_PG_URL") or str(tmp_path / "m.db"), **kw)
+    monkeypatch.setattr(api, "get_settings", lambda: settings)
+    api.get_system.cache_clear()
+    api.reset_workspaces()
+    return settings
+
+
+@pytest.fixture
+def local(tmp_path, monkeypatch):
+    """No sign-in, with the sample data in the Library."""
+    monkeypatch.delenv("WAYFINDER_TEST_PG_URL", raising=False)
+    start(monkeypatch, tmp_path, mcp="on")
+    ws = api.workspace_for(api.LOCAL_USER)
+    ws.catalog.wh.run_script((SEED / "seed.sql").read_text())
+    ws.catalog.scan_dataset("p.wayfinder_e2e", profile=True)
+    with TestClient(api.app, base_url="http://localhost:8000") as client:
+        yield client
+    api.get_system.cache_clear()
+    api.reset_workspaces()
+
+
+@pytest.fixture
+def signed(tmp_path, monkeypatch):
+    """Google sign-in, with two users."""
+    start(monkeypatch, tmp_path, mcp="on", auth="google", secret_key="x" * 40, public_url=BASE,
+          google_client_id="id", google_client_secret="secret")
+    system = api.get_system()
+    for t in ("wf_mcp_clients", "wf_mcp_requests", "wf_mcp_grants", "wf_mcp_tokens"):
+        mcp_auth.get_store().db.execute(f"DELETE FROM {t}")
+    ann = system.sign_in("ann@example.com", "Ann", "", "", [])
+    bob = system.sign_in("bob@example.com", "Bob", "", "", [])
+    monkeypatch.setattr(mcp_auth, "registrations", mcp_auth.RateLimit(30))
+    monkeypatch.setattr(api, "_warehouse", lambda settings, user: api._local_warehouse(settings))
+    with TestClient(api.app, base_url=BASE, follow_redirects=False) as client:
+        yield client, system, ann, bob
+    api.get_system.cache_clear()
+    api.reset_workspaces()
+
+
+def rpc(client, method, params=None, **headers):
+    return client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}},
+                       headers={**HEADERS, **headers})
+
+
+def call(client, tool, /, ok=True, headers=None, **arguments):
+    r = rpc(client, "tools/call", {"name": tool, "arguments": arguments}, **(headers or {}))
+    assert r.status_code == 200, r.text
+    result = r.json()["result"]
+    text = result["content"][0]["text"]
+    assert bool(result.get("isError")) != ok, text
+    return json.loads(text) if ok else text
+
+
+# Tools
+
+def test_tools_are_listed_with_what_they_do(local):
+    tools = {t["name"]: t for t in rpc(local, "tools/list").json()["result"]["tools"]}
+    assert len(tools) == len(mcp_server._tools)
+    assert tools["search_library"]["annotations"]["readOnlyHint"] is True
+    assert tools["remove_steps"]["annotations"]["destructiveHint"] is True
+    assert tools["add_steps"]["annotations"]["destructiveHint"] is False
+    assert "date_trunc" in tools["add_steps"]["description"]
+    assert not [n for n in tools if "delete" in n]
+
+
+def test_find_and_read_data(local):
+    found = call(local, "search_library", query="rides")
+    assert RIDES in [d["id"] for d in found["data_sets"]]
+    d = call(local, "describe_data_set", data_set=RIDES)
+    assert "city" in [c["name"] for c in d["columns"]] and d["status"] == "ready"
+    r = call(local, "read_rows", data_set=RIDES, columns=["city", "price"], sort_by="price", descending=True, limit=3,
+             filters=[{"column": "city", "test": "is", "values": ["London"]}])
+    assert len(r["rows"]) == 3 and "London" in json.dumps(r["rows"])
+    s = call(local, "summarise_data", data_set=RIDES, group_by=[{"column": "city"}],
+             measures=[{"function": "avg", "column": "price"}])
+    assert s["groups"] == len(s["rows"]) > 1
+    everything = call(local, "summarise_data", data_set=RIDES)["rows"][0][0]
+    late = call(local, "summarise_data", data_set=RIDES,
+                filters=[{"column": "price", "test": "between", "start": 10}])["rows"][0][0]
+    assert 0 < late < everything
+
+
+def test_mistakes_say_what_is_wrong(local):
+    assert "search_library" in call(local, "describe_data_set", ok=False, data_set="p.x.y")
+    assert "The columns are" in call(local, "read_rows", ok=False, data_set=RIDES, filters=[{"column": "nope", "values": ["a"]}])
+    assert "is not a number" in call(local, "read_rows", ok=False, data_set=RIDES,
+                                     filters=[{"column": "price", "test": "between", "start": "soon"}])
+    assert "Step 1" in call(local, "add_steps", ok=False, data_set=RIDES, steps=[{"kind": "trim", "attribute": "nope"}])
+    assert call(local, "list_steps", data_set=RIDES)["steps"] == []
+
+
+def test_add_a_table_from_a_source(local):
+    api.workspace_for(api.LOCAL_USER).catalog.remove(CITIES)
+    assert call(local, "browse_sources")["projects"]
+    assert call(local, "browse_sources", project="p")["datasets"]
+    tables = call(local, "browse_sources", dataset="p.wayfinder_e2e")["tables"]
+    assert {t["id"]: t["in_library"] for t in tables}[CITIES] is False
+    added = call(local, "add_tables", tables=[CITIES])
+    assert added["data_sets"][0]["status"] == "ready" and added["note"] == ""
+    changed = call(local, "update_data_set", data_set=CITIES, description="Places", tags=["geo"])
+    assert (changed["description"], changed["tags"]) == ("Places", ["geo"])
+
+
+def test_wrangle_publish_and_build_a_dashboard(local):
+    steps = [{"kind": "case", "attribute": "city", "params": {"mode": "upper"}, "new_attribute": "city_upper"},
+             {"kind": "filter", "params": {"mode": "keep", "expression": "price > 10"}}]
+    tried = call(local, "try_steps", data_set=RIDES, steps=steps)
+    assert "city_upper" in [c["name"] for c in tried["columns"]]
+    assert call(local, "list_steps", data_set=RIDES)["steps"] == []  # trying does not save
+    saved = call(local, "add_steps", data_set=RIDES, steps=steps)
+    assert [s["number"] for s in saved["steps"]] == [1, 2] and saved["result"]["rows_after"] == tried["rows_after"]
+    call(local, "replace_step", data_set=RIDES, number=2,
+         step={"kind": "filter", "params": {"mode": "keep", "expression": "price > 20"}})
+    first = call(local, "add_steps", data_set=RIDES, position=1, steps=[{"kind": "trim", "attribute": "city"}])
+    assert [s["kind"] for s in first["steps"]] == ["trim", "case", "filter"]
+    assert [s["kind"] for s in call(local, "remove_steps", data_set=RIDES, numbers=[1])["steps"]] == ["case", "filter"]
+    assert call(local, "column_values", data_set=RIDES, column="city_upper")["values"][0]["value"].isupper()
+
+    run = call(local, "publish_data_set", data_set=RIDES, name="dear_rides", description="Rides over 20")
+    assert run["state"] == "succeeded", run
+    new = run["data_sets"][0]
+    assert new["status"] == "ready"
+    assert call(local, "publish_status", run=run["run"])["state"] == "succeeded"
+
+    d = call(local, "create_dashboard", name="Dear rides", data_sets=[new["id"]], items=[
+        {"type": "numbers", "data_set": new["id"], "measures": [{}, {"function": "avg", "column": "price"}]},
+        {"type": "chart", "data_set": new["id"], "group_by": [{"column": "city_upper"}]},
+        {"type": "chart", "data_set": new["id"], "chart": "pie", "group_by": [{"column": "car"}], "beside_previous": True},
+        {"type": "table", "data_set": new["id"], "columns": ["city_upper", "price"]}])
+    page = d["pages"][0]
+    assert [len(r) for r in page["rows"]] == [1, 2, 1] and page["title"] == "Overview"
+    assert page["rows"][1][0]["title"] == "Number of rows by city_upper"
+    assert d["url"].endswith(f"/dashboards/{d['id']}")
+
+    d = call(local, "add_items", page=page["page_id"], items=[
+        {"type": "pivot", "data_set": new["id"], "down": "city_upper", "across": "car", "beside_previous": True}])
+    rows = d["pages"][0]["rows"]
+    assert [len(r) for r in rows] == [1, 2, 2]
+    old = rows[1][1]["item_id"]
+    d = call(local, "replace_item", page=page["page_id"], item_id=old, item={
+        "type": "chart", "data_set": new["id"], "chart": "bar", "title": "Cars", "group_by": [{"column": "car"}]})
+    assert d["pages"][0]["rows"][1][1]["title"] == "Cars" and d["pages"][0]["rows"][1][1]["item_id"] == old
+    d = call(local, "remove_items", page=page["page_id"], item_ids=[old])
+    assert [len(r) for r in d["pages"][0]["rows"]] == [1, 1, 2]
+
+    d = call(local, "add_data_to_dashboard", dashboard=d["id"], data_set=CITIES,
+             join={"column": "city", "other_data_set": new["id"], "other_column": "city"})
+    assert len(d["joins"]) == 1
+    d = call(local, "add_page", dashboard=d["id"], title="Cities", items=[{"type": "table", "data_set": CITIES}])
+    assert [p["title"] for p in d["pages"]] == ["Overview", "Cities"]
+    assert call(local, "update_dashboard", dashboard=d["id"], name="Rides over 20")["name"] == "Rides over 20"
+    assert [x["name"] for x in call(local, "list_dashboards")["dashboards"]] == ["Rides over 20"]
+
+
+def test_a_dashboard_with_a_mistake_is_not_left_behind(local):
+    text = call(local, "create_dashboard", ok=False, name="Bad", data_sets=[RIDES], items=[
+        {"type": "chart", "data_set": RIDES, "chart": "line", "group_by": [{"column": "city"}]}])
+    assert "Item 1" in text and "date or number" in text
+    assert call(local, "list_dashboards")["dashboards"] == []
+
+
+def test_item_rules():
+    kinds = {"city": "string", "price": "number", "tip": "number", "day": "date", "tags": "list"}
+
+    def config(**kw):
+        return build_item(ItemSpec(data_set="d", type="chart", **kw), kinds)["config"]
+
+    price = {"function": "avg", "column": "price"}
+    assert config(group_by=[{"column": "day", "period": "month"}])["chart_type"] == "line"
+    assert config(measures=[price, {"function": "avg", "column": "tip"}])["chart_type"] == "scatter"
+    box = config(measures=[price], group_by=[{"column": "city"}], chart="box")
+    assert [m["agg"] for m in box["spec"]["measures"]] == ["min", "q1", "median", "q3", "max"]
+    for bad in ({"group_by": [{"column": "tags"}]}, {"measures": [{"function": "sum", "column": "city"}]},
+                {"chart": "pie", "measures": [price], "group_by": [{"column": "city"}]}, {"chart": "timeline"}):
+        with pytest.raises(ItemError):
+            config(**bad)
+    a, b, c, d = [{"id": i, "beside": i != "a"} for i in "abcd"]
+    placed, wide = lay_out([], [a, b, c, d], 1)
+    assert wide == 3 and [x["beside"] for x in placed] == [False, True, True, False]
+
+
+# Off, and on without sign-in
+
+def test_off_until_an_administrator_turns_it_on(local):
+    local.put("/api/admin/settings", json={"values": {"mcp": "off"}})
+    assert rpc(local, "tools/list").status_code == 404
+    assert local.get("/api/me").json()["mcp_url"] is None
+    local.put("/api/admin/settings", json={"values": {"mcp": "on"}})
+    assert rpc(local, "tools/list").status_code == 200
+    assert local.get("/api/me").json()["mcp_url"].endswith("/mcp")
+
+
+def test_without_sign_in_only_this_computer_can_call(local):
+    assert rpc(local, "tools/list", Origin="https://evil.example").status_code == 403
+    assert rpc(local, "tools/list", Host="evil.example").status_code == 403
+    assert rpc(local, "tools/list", Origin="http://localhost:6274").status_code == 200
+    assert local.get("/.well-known/oauth-protected-resource/mcp").status_code == 404
+
+
+# Connecting an assistant
+
+VERIFIER = "v" * 60
+CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).decode().rstrip("=")
+
+
+def sign_in(client, system, user):
+    client.cookies.set(SESSION_COOKIE, system.create_session(user.id))
+
+
+def register(client, uri=CLAUDE, **kw):
+    r = client.post("/oauth/register", json={"client_name": "Claude", "redirect_uris": [uri],
+                                             "token_endpoint_auth_method": "none", **kw})
+    return r
+
+
+def ask(client, client_id, uri=CLAUDE, **kw):
+    return client.get("/oauth/authorize", params={
+        "client_id": client_id, "redirect_uri": uri, "response_type": "code", "code_challenge": CHALLENGE,
+        "code_challenge_method": "S256", "state": "s1", "resource": f"{BASE}/mcp", **kw})
+
+
+def query(url):
+    return {k: v[0] for k, v in parse_qs(urlparse(url).query).items()}
+
+
+def agree(client, where, answer="allow"):
+    page = client.get(where)
+    assert page.status_code == 200, page.text
+    fields = dict(re.findall(r'name="(request|form)" value="([^"]+)"', page.text))
+    return client.post("/oauth/consent", data={**fields, "answer": answer})
+
+
+def connect(client, client_id=None):
+    client_id = client_id or register(client).json()["client_id"]
+    back = agree(client, ask(client, client_id).headers["location"]).headers["location"]
+    r = client.post("/oauth/token", data={"grant_type": "authorization_code", "code": query(back)["code"],
+                                          "redirect_uri": CLAUDE, "client_id": client_id, "code_verifier": VERIFIER,
+                                          "resource": f"{BASE}/mcp"})
+    return client_id, query(back)["code"], r
+
+
+def bearer(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_connect_an_assistant(signed):
+    client, system, ann, bob = signed
+    refused = rpc(client, "tools/list")
+    assert refused.status_code == 401
+    where = re.search(r'resource_metadata="([^"]+)"', refused.headers["www-authenticate"])[1]
+    resource = client.get(where).json()
+    assert resource["resource"] == f"{BASE}/mcp"
+    meta = client.get(f"{resource['authorization_servers'][0]}/.well-known/oauth-authorization-server").json()
+    assert meta["issuer"] == BASE and meta["code_challenge_methods_supported"] == ["S256"]
+
+    client_id = register(client).json()["client_id"]
+    page = ask(client, client_id).headers["location"]
+    to_sign_in = client.get(page).headers["location"]
+    assert to_sign_in.startswith("/?next=%2Foauth%2Fconsent")
+    sign_in(client, system, ann)
+    assert "claude.ai" in client.get(page).text and "ann@example.com" in client.get(page).text
+    back = agree(client, page).headers["location"]
+    assert back.startswith(CLAUDE) and query(back)["state"] == "s1" and query(back)["iss"] == BASE
+
+    _, code, r = connect(client, client_id)
+    tokens = r.json()
+    client.cookies.clear()
+    assert rpc(client, "tools/list", **bearer(tokens["access_token"])).status_code == 200
+    assert call(client, "list_dashboards", headers=bearer(tokens["access_token"])) == {"dashboards": []}
+    # Each person sees their own work.
+    api.create_project(api.ProjectIn(name="Bob's"), api.workspace_for(bob).catalog)
+    assert call(client, "list_dashboards", headers=bearer(tokens["access_token"])) == {"dashboards": []}
+
+    # A code works once.
+    again = client.post("/oauth/token", data={"grant_type": "authorization_code", "code": code, "redirect_uri": CLAUDE,
+                                              "client_id": client_id, "code_verifier": VERIFIER})
+    assert again.status_code == 400
+
+    # The person sees the assistant and disconnects it. Someone else cannot.
+    sign_in(client, system, bob)
+    assert client.get("/api/assistants").json() == []
+    sign_in(client, system, ann)
+    [grant] = client.get("/api/assistants").json()
+    assert grant["name"] == "Claude"
+    sign_in(client, system, bob)
+    assert client.delete(f"/api/assistants/{grant['id']}").status_code == 404
+    sign_in(client, system, ann)
+    assert client.delete(f"/api/assistants/{grant['id']}").status_code == 200
+    assert rpc(client, "tools/list", **bearer(tokens["access_token"])).status_code == 401
+
+
+def test_refresh_replaces_the_token_and_a_copied_one_ends_the_connection(signed, monkeypatch):
+    client, system, ann, _ = signed
+    sign_in(client, system, ann)
+    client_id, _, r = connect(client)
+    first = r.json()
+
+    def refresh(token):
+        return client.post("/oauth/token", data={"grant_type": "refresh_token", "refresh_token": token,
+                                                 "client_id": client_id})
+
+    second = refresh(first["refresh_token"]).json()
+    assert refresh(first["refresh_token"]).status_code == 200  # the reply may have been lost
+    assert rpc(client, "tools/list", **bearer(second["access_token"])).status_code == 200
+    real = mcp_auth.now
+    monkeypatch.setattr(mcp_auth, "now", lambda: real() + 120)
+    assert refresh(first["refresh_token"]).status_code == 400
+    assert rpc(client, "tools/list", **bearer(second["access_token"])).status_code == 401
+
+
+def test_tokens_end(signed, monkeypatch):
+    client, system, ann, bob = signed
+    sign_in(client, system, bob)
+    client_id, _, r = connect(client)
+    token = r.json()
+    system.update_user(bob.id, disabled=True)
+    assert rpc(client, "tools/list", **bearer(token["access_token"])).status_code == 401
+    system.update_user(bob.id, disabled=False)
+    assert rpc(client, "tools/list", **bearer(token["access_token"])).status_code == 200
+    assert rpc(client, "tools/list", **bearer(token["refresh_token"])).status_code == 401
+    real = mcp_auth.now
+    monkeypatch.setattr(mcp_auth, "now", lambda: real() + mcp_auth.ACCESS_SECONDS + 1)
+    assert rpc(client, "tools/list", **bearer(token["access_token"])).status_code == 401
+    monkeypatch.setattr(mcp_auth, "now", real)
+    client.post("/oauth/revoke", data={"token": token["refresh_token"], "client_id": client_id})
+    assert rpc(client, "tools/list", **bearer(token["access_token"])).status_code == 401
+
+
+def test_requests_that_are_refused(signed):
+    client, system, ann, bob = signed
+    for uri in ("http://evil.example/cb", "javascript:alert(1)", "data:text/html,x", "https://a.example/cb#x"):
+        assert register(client, uri).status_code == 400, uri
+    client_id = register(client, client_name="<b>Claude</b>").json()["client_id"]
+    # A reply address that was not registered gets no redirect.
+    r = ask(client, client_id, uri="https://evil.example/cb")
+    assert r.status_code == 400 and "location" not in r.headers
+    other = query(ask(client, client_id, resource="https://other.example/mcp").headers["location"])
+    assert (other["error"], other["iss"]) == ("invalid_target", BASE)
+    sign_in(client, system, ann)
+    page = ask(client, client_id).headers["location"]
+    assert "<b>Claude" not in client.get(page).text
+    no = query(agree(client, page, "deny").headers["location"])
+    assert no["error"] == "access_denied" and "code" not in no
+    assert client.get(page).status_code == 400  # answered
+    # The answer must come from the page that was shown, and from the same person.
+    page = ask(client, client_id).headers["location"]
+    client.get(page)
+    key = query(page)["request"]
+    assert client.post("/oauth/consent", data={"request": key, "form": "guess", "answer": "allow"}).status_code == 403
+    form = re.search(r'name="form" value="([^"]+)"', client.get(page).text)[1]
+    sign_in(client, system, bob)
+    assert client.post("/oauth/consent", data={"request": key, "form": form, "answer": "allow"}).status_code == 403
+    # The wrong verifier gets nothing.
+    sign_in(client, system, ann)
+    back = agree(client, ask(client, client_id).headers["location"]).headers["location"]
+    r = client.post("/oauth/token", data={"grant_type": "authorization_code", "code": query(back)["code"],
+                                          "redirect_uri": CLAUDE, "client_id": client_id, "code_verifier": "w" * 60})
+    assert r.status_code == 400
+
+
+def test_a_desktop_app_can_reply_on_any_port(signed):
+    client, *_ = signed
+    client_id = register(client, "http://127.0.0.1/callback").json()["client_id"]
+    assert "/oauth/consent" in ask(client, client_id, uri="http://127.0.0.1:53124/callback").headers["location"]
+    assert ask(client, client_id, uri="http://127.0.0.1:53124/other").status_code == 400
+
+
+def test_sign_in_returns_to_the_page_that_asked(signed, monkeypatch):
+    client, system, ann, _ = signed
+    monkeypatch.setattr(api, "exchange_code", lambda *a: {"id_token": "t", "refresh_token": "r"})
+    monkeypatch.setattr(api, "verify_id_token", lambda *a: {"email": "ann@example.com", "email_verified": True})
+
+    def go(page):
+        state = query(client.get("/api/auth/login", params={"next": page}).headers["location"])["state"]
+        return client.get("/api/auth/callback", params={"code": "c", "state": state}).headers["location"]
+
+    assert go("/oauth/consent?request=abc") == "/oauth/consent?request=abc"
+    for bad in ("//evil.example", "https://evil.example", "/\\evil.example", ""):
+        assert go(bad) == "/", bad
+
+
+def test_off_closes_the_sign_in_pages_too(signed):
+    client, system, ann, _ = signed
+    sign_in(client, system, ann)
+    _, _, r = connect(client)
+    client.put("/api/admin/settings", json={"values": {"mcp": "off"}})
+    assert rpc(client, "tools/list", **bearer(r.json()["access_token"])).status_code == 404
+    assert register(client).status_code == 404
+    client.put("/api/admin/settings", json={"values": {"mcp": "on"}})
+
+
+# Several copies of the server, as on Cloud Run
+
+def test_a_setting_changed_on_another_copy_of_the_server_applies_here(signed, monkeypatch):
+    client, system, _, _ = signed
+    assert client.get("/.well-known/oauth-protected-resource/mcp").status_code == 200
+    system.save_settings({"mcp": "off"}, "ann@example.com")  # what another copy does
+    monkeypatch.setattr(api, "SETTINGS_SECONDS", 0)
+    assert client.get("/.well-known/oauth-protected-resource/mcp").status_code == 404
+    system.save_settings({"mcp": None}, "ann@example.com")
+    assert client.get("/.well-known/oauth-protected-resource/mcp").status_code == 200
+
+
+def test_signing_in_again_on_another_copy_gives_new_google_access_here(signed):
+    _, system, ann, _ = signed
+    first = api.workspace_for(system.get_user(ann.id))
+    assert api.workspace_for(system.get_user(ann.id)) is first
+    system.sign_in("ann@example.com", "Ann", "", "new access", [])
+    assert api.workspace_for(system.get_user(ann.id)) is not first

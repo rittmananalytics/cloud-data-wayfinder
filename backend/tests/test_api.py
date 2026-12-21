@@ -68,7 +68,7 @@ def test_transform_routes(client):
     assert script["labels"] == ["Upper case country"] and script["runs"] == []
     bad = client.post("/api/datasets/p.sales.orders/transform/preview",
                       json={"steps": steps + [{"kind": "trim", "attribute": "nope"}]})
-    assert bad.status_code == 400 and bad.json()["detail"] == {"message": "Unknown attribute: nope",
+    assert bad.status_code == 400 and bad.json()["detail"] == {"message": "Unknown column: nope",
                                                                "step": 1}
     run = client.post("/api/datasets/p.sales.orders/transform/create",
                       json={"steps": steps, "name": "orders_upper"}).json()
@@ -207,8 +207,34 @@ def test_search_suggest(client):
     assert s["projects"][0]["name"] == "Order review" and s["projects"][0]["datasets"] == ["orders"]
     assert s["project_refinements"] == [{"label": "Data sets", "value": "orders",
                                          "dataset_id": "p.sales.orders", "count": 1}]
+    cols = client.get("/api/search/suggest", params={"q": "count"}).json()["columns"]
+    assert cols[0]["name"] == "country" and {d["name"] for d in cols[0]["datasets"]} == {"orders", "customers"}
     s = client.get("/api/search/suggest", params={"q": "sales"}).json()
-    assert s["dataset_refinements"][0] == {"attribute": "origin", "label": "Original source",
+    assert s["dataset_refinements"][0] == {"attribute": "origin", "label": "Stored in",
                                            "value": "p.sales", "count": 2}
     assert client.get("/api/datasets", params={"origin": "p.sales"}).json()["total"] == 2
     assert client.get("/api/search/suggest", params={"q": " "}).json()["datasets"] == []
+
+
+def test_pins_recent_work_and_dashboard_preview(client):
+    client.post("/api/sources/scan", json={"dataset": "p.sales"})
+    orders = "p.sales.orders"
+    pid = client.post("/api/projects", json={"name": "Sales", "dataset_ids": [orders]}).json()["id"]
+    assert [c["type"] for c in client.get("/api/projects").json()[0]["preview"]] == ["summary", "table"]
+
+    client.put("/api/pins", json={"kind": "dataset", "ref": orders})
+    pins = client.put("/api/pins", json={"kind": "project", "ref": str(pid)}).json()
+    assert {(p["kind"], p["name"]) for p in pins} == {("dataset", "orders"), ("project", "Sales")}
+    assert [p["kind"] for p in client.put("/api/pins", json={"kind": "dataset", "ref": orders,
+                                                             "pinned": False}).json()] == ["project"]
+
+    for module, ref in (("analyze", orders), ("project", str(pid)), ("wrangle", "p.sales.gone")):
+        assert client.post("/api/recent", json={"module": module, "ref": ref, "detail": "x",
+                                                "path": "/x"}).status_code == 200
+    assert [r["module"] for r in client.get("/api/recent").json()] == ["project", "analyze"]
+    assert client.post("/api/recent", json={"module": "analyze", "ref": orders,
+                                            "path": "//evil.example"}).status_code == 400
+
+    client.delete(f"/api/projects/{pid}")
+    assert client.get("/api/pins").json() == []
+    assert [r["module"] for r in client.get("/api/recent").json()] == ["analyze"]

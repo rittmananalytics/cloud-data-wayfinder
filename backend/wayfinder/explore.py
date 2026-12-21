@@ -1,4 +1,4 @@
-"""Explore service: refinements, refined profiles, attribute relationships and chart data.
+"""Analyze service: refinements, refined profiles, attribute relationships and chart data.
 
 All queries run against a dataset's sample table, made during profiling.
 Refinements are filters the user adds by clicking values or ranges. Every
@@ -92,7 +92,7 @@ def where_sql(refinements: list[Refinement], columns: dict[str, prof.Column]) ->
     for r in refinements:
         col = columns.get(r.attribute)
         if col is None:
-            raise ExploreError(f"Unknown attribute: {r.attribute}")
+            raise ExploreError(f"Unknown column: {r.attribute}")
         c = prof.quote(col.name)
         if r.op == "null":
             parts.append(f"{c} IS NULL")
@@ -102,7 +102,7 @@ def where_sql(refinements: list[Refinement], columns: dict[str, prof.Column]) ->
             if not r.values:
                 continue
             if col.repeated:
-                raise ExploreError(f"Cannot refine on list attribute {col.name}")
+                raise ExploreError(f"Cannot filter on list column {col.name}")
             if col.is_numeric:
                 vals = ", ".join(literal(float(v)) for v in r.values)
                 parts.append(f"CAST({c} AS FLOAT64) IN ({vals})")
@@ -118,26 +118,37 @@ def where_sql(refinements: list[Refinement], columns: dict[str, prof.Column]) ->
             if not words:
                 continue
             if col.repeated:
-                raise ExploreError(f"Cannot refine on list attribute {col.name}")
+                raise ExploreError(f"Cannot filter on list column {col.name}")
             text = f"LOWER(CAST({c} AS STRING))"
             parts.append(" OR ".join(f"STRPOS({text}, {literal(w)}) > 0" for w in words))
         elif r.op == "linked":
             if r.subquery is None:
-                raise ExploreError("Linked refinements must be resolved first")
+                raise ExploreError("Linked filters must be resolved first")
             if col.repeated:
-                raise ExploreError(f"Cannot link on list attribute {col.name}")
+                raise ExploreError(f"Cannot link on list column {col.name}")
             parts.append(f"CAST({c} AS {r.cast}) IN ({r.subquery})")
         elif r.op == "range":
             if not (col.is_numeric or col.is_date):
-                raise ExploreError(f"Range refinements need a number or date: {col.name}")
+                raise ExploreError(f"Range filters need a number or date: {col.name}")
             expr = prof.to_number_sql(col)
             if r.lo is not None:
                 parts.append(f"{expr} >= {literal(float(r.lo))}")
             if r.hi is not None:
                 parts.append(f"{expr} {'<=' if r.inclusive else '<'} {literal(float(r.hi))}")
         else:
-            raise ExploreError(f"Unknown refinement: {r.op}")
+            raise ExploreError(f"Unknown filter: {r.op}")
     return " AND ".join(f"({p})" for p in parts)
+
+
+def trail_sql(source: str, parts: list[str]) -> str | None:
+    """Counts of the records that pass the first condition, the first two, and so on."""
+    if not any(parts):
+        return None
+    counts = ["COUNT(*) AS _rows"]
+    for i in range(len(parts)):
+        used = [f"({p})" for p in parts[:i + 1] if p]
+        counts.append(f"COUNTIF({' AND '.join(used)}) AS n{i}" if used else f"COUNT(*) AS n{i}")
+    return f"SELECT {', '.join(counts)} FROM {source}"
 
 
 # Relationships between attributes
@@ -267,7 +278,7 @@ def dimension_info(columns: dict[str, prof.Column], profiles: dict[str, dict[str
     for d in dims:
         c = columns.get(d.attribute)
         if c is None:
-            raise ExploreError(f"Unknown attribute: {d.attribute}")
+            raise ExploreError(f"Unknown column: {d.attribute}")
         if c.is_date:
             out.append({"attribute": d.attribute, "kind": "date", "bq_type": c.bq_type,
                         "grain": dimension_grain(c, d, profiles)})
@@ -285,9 +296,9 @@ def records_sql(table: str, columns: dict[str, prof.Column], names: list[str], w
     """Records for a results table, with the total count of matching records on every row."""
     for n in [*names, *([sort] if sort else [])]:
         if n not in columns:
-            raise ExploreError(f"Unknown attribute: {n}")
+            raise ExploreError(f"Unknown column: {n}")
     if sort and columns[sort].repeated:
-        raise ExploreError(f"Cannot sort by list attribute {sort}")
+        raise ExploreError(f"Cannot sort by list column {sort}")
     cols = ", ".join(prof.quote(n) for n in names) if names else "*"
     sql = f"SELECT {cols}, COUNT(*) OVER () AS _total FROM {prof.quote(table)}"
     if where:
@@ -303,9 +314,9 @@ def chart_sql(table: str, columns: dict[str, prof.Column], profiles: dict[str, d
     """SQL for a scratchpad chart, and the output column names in order."""
     def col(name: str) -> prof.Column:
         if name not in columns:
-            raise ExploreError(f"Unknown attribute: {name}")
+            raise ExploreError(f"Unknown column: {name}")
         if columns[name].repeated:
-            raise ExploreError(f"Cannot chart list attribute {name}")
+            raise ExploreError(f"Cannot chart list column {name}")
         return columns[name]
 
     names: list[str] = []
@@ -345,7 +356,7 @@ def chart_sql(table: str, columns: dict[str, prof.Column], profiles: dict[str, d
             raise ExploreError(f"Unknown aggregate: {m.agg}")
         if m.attribute is None:
             if m.agg != "count":
-                raise ExploreError(f"{m.agg} needs an attribute")
+                raise ExploreError(f"{m.agg} needs a column")
             select.append(f"COUNT(*) AS m{i}")
             names.append("count")
             continue
@@ -476,21 +487,21 @@ class Explorer:
                 out.append(r)
                 continue
             if r.attribute not in columns:
-                raise ExploreError(f"Unknown attribute: {r.attribute}")
+                raise ExploreError(f"Unknown column: {r.attribute}")
             inner = [x for x in r.link_refinements if x.op != "linked"]
             if not inner:
                 continue
             if not r.link_dataset or not r.link_attribute:
-                raise ExploreError("A linked refinement needs a data set and an attribute")
+                raise ExploreError("A linked filter needs a data set and a column")
             try:
                 other, _, ocols = self._context(r.link_dataset)
             except KeyError as exc:
                 raise ExploreError(f"Unknown linked data set: {r.link_dataset}") from exc
             ocol = ocols.get(r.link_attribute)
             if ocol is None:
-                raise ExploreError(f"Unknown attribute in {other['name']}: {r.link_attribute}")
+                raise ExploreError(f"Unknown column in {other['name']}: {r.link_attribute}")
             if ocol.repeated:
-                raise ExploreError(f"Cannot link on list attribute {ocol.name}")
+                raise ExploreError(f"Cannot link on list column {ocol.name}")
             if (other.get("location") or "").upper() != (ds.get("location") or "").upper():
                 raise ExploreError("Linked data sets must be in the same location")
             cast = "FLOAT64" if columns[r.attribute].is_numeric and ocol.is_numeric else "STRING"
@@ -578,12 +589,25 @@ class Explorer:
         return {"total": int(ds.get("sample_rows") or 0), "count": count,
                 "num_rows": ds.get("num_rows"), "attributes": refined}
 
+    def trail(self, dataset_id: str, refinements: list[Refinement]) -> dict[str, Any]:
+        """Rows left after each refinement, applied in order, for the filter trail."""
+        ds, _, columns = self._context(dataset_id)
+        total = int(ds.get("sample_rows") or 0)
+        key = ["trail", dataset_id, ds.get("profiled_at"), [asdict(r) for r in refinements]]
+        # A linked refinement with nothing on the other side is dropped, so resolve one at a time.
+        parts = [where_sql(self.resolve(ds, columns, [r]), columns) for r in refinements]
+        sql = trail_sql(prof.quote(ds["sample_table"]), parts)
+        if sql is None:
+            return {"total": total, "counts": [total] * len(parts)}
+        row = self._cached(key, lambda: self._q(ds, sql))[0]
+        return {"total": int(row["_rows"] or 0), "counts": [int(row[f"n{i}"] or 0) for i in range(len(parts))]}
+
     def relationships(self, dataset_id: str, target: str,
                       refinements: list[Refinement]) -> dict[str, float]:
         """Information gain of every other attribute about ``target``."""
         ds, profiles, columns = self._context(dataset_id)
         if target not in columns:
-            raise ExploreError(f"Unknown attribute: {target}")
+            raise ExploreError(f"Unknown column: {target}")
         key = ["rel", dataset_id, ds.get("profiled_at"), target, [asdict(r) for r in refinements]]
         refinements = self.resolve(ds, columns, refinements)
 
@@ -616,7 +640,7 @@ class Explorer:
         refinements = self.resolve(ds, columns, refinements)
         used = {d.attribute for d in dims} | {m.attribute for m in measures if m.attribute}
         if len(used) > 4 or len(measures) > 8:
-            raise ExploreError("A chart can use up to 4 attributes")
+            raise ExploreError("A chart can use up to 4 columns")
         sql, names = chart_sql(ds["sample_table"], columns, {p["name"]: p for p in profiles},
                                dims, measures, chart_type, where_sql(refinements, columns))
         key = ["chart", dataset_id, ds.get("profiled_at"), sql]
@@ -654,7 +678,7 @@ class Explorer:
         names = names or list(columns)
         for n in names:
             if n not in columns:
-                raise ExploreError(f"Unknown attribute: {n}")
+                raise ExploreError(f"Unknown column: {n}")
         where = where_sql(refinements, columns)
         sql = f"SELECT {', '.join(prof.quote(n) for n in names)} FROM {prof.quote(ds['sample_table'])}"
         return ds, sql + (f" WHERE {where}" if where else "")

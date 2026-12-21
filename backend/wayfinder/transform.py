@@ -133,7 +133,7 @@ def _check_expression(expr: str, step: int) -> str:
 
 
 def describe(step: Step) -> str:
-    """Short label for the script panel and for SQLX comments."""
+    """Short label for the list of steps and for SQLX comments."""
     p = step.params
     a = step.attribute
     target = f" as {step.new_attribute}" if step.new_attribute else ""
@@ -153,49 +153,49 @@ def describe(step: Step) -> str:
         return f"Group {a}: {', '.join(names[:3])}{'…' if len(names) > 3 else ''}{target}"
     if k == "bin":
         if p.get("method", "width") == "width":
-            return f"Bin {a} by {p.get('width')}{target}"
+            return f"Group {a} into bands of {p.get('width')}{target}"
         edges = ", ".join(str(e) for e in p.get("edges") or [])
-        return f"Bin {a} at {edges}{target}"
+        return f"Group {a} into bands at {edges}{target}"
     if k == "date_trunc":
-        return f"Truncate {a} to {str(p.get('grain', '')).lower()}{target}"
+        return f"Move {a} to the start of the {str(p.get('grain', '')).lower()}{target}"
     if k == "date_part":
         return f"Extract {str(p.get('part', '')).lower().replace('_', ' ')} from {a}{target}"
     if k == "fill_null":
-        return f"Fill missing {a} with {p.get('value')}{target}"
+        return f"Fill empty {a} with {p.get('value')}{target}"
     if k == "round":
         return f"Round {a} to {p.get('digits', 0)} places{target}"
     if k == "custom":
-        return f"Derive {step.new_attribute or a}" if step.new_attribute else f"Transform {a}"
+        return f"Add {step.new_attribute}" if step.new_attribute else f"Change {a}"
     if k == "rename":
         return f"Rename {a} to {step.new_attribute}"
     if k == "delete_attribute":
-        return f"Delete attribute {a}"
+        return f"Delete column {a}"
     if k == "flatten":
         n = len(p.get("fields") or [])
-        return f"Flatten {a} into {n} attribute{'' if n == 1 else 's'}"
+        return f"Flatten {a} into {n} column{'' if n == 1 else 's'}"
     if k == "unnest":
         if p.get("delimiter"):
-            return f"Split {a} on '{p.get('delimiter')}' into records"
-        return f"Unnest {a} into records"
+            return f"Split {a} on '{p.get('delimiter')}' into rows"
+        return f"Make a row for each item in {a}"
     if k == "dedupe":
         keys = p.get("keys") or []
-        on = ", ".join(keys[:3]) + ("…" if len(keys) > 3 else "") if keys else "all attributes"
+        on = ", ".join(keys[:3]) + ("…" if len(keys) > 3 else "") if keys else "all columns"
         keep = {"first": f", keep first by {p.get('order_by')}", "last": f", keep last by {p.get('order_by')}"}
         return f"Remove duplicates on {on}{keep.get(str(p.get('keep')), '')}"
     if k == "aggregate":
-        by = ", ".join(p.get("group_by") or []) or "all records"
+        by = ", ".join(p.get("group_by") or [])
         names = ", ".join(m.get("name", "") for m in p.get("measures") or [])
-        return f"Aggregate {names} by {by}"
+        return f"Group by {by}: {names}" if by else f"Summarise all rows: {names}"
     if k == "validate":
-        return f"Validate: {str(p.get('rule') or 'rule').strip()[:80]}"
+        return f"Check: {str(p.get('rule') or 'rule').strip()[:80]}"
     if k == "predict":
         target = step.new_attribute or f"predicted_{p.get('label')}"
         if p.get("mode") == "fill":
-            return f"Predict missing {p.get('label')}"
+            return f"Predict empty {p.get('label')}"
         return f"Predict {p.get('label')} as {target}"
     if k == "join":
         keys = ", ".join(str(x.get("left")) for x in p.get("keys") or [])
-        how = {"inner": "matching records only", "full": "all records from both"}.get(str(p.get("how")), "")
+        how = {"inner": "matching rows only", "full": "all rows from both"}.get(str(p.get("how")), "")
         return f"Join {p.get('name') or str(p.get('dataset', '')).split('.')[-1]} on {keys}" + (f" ({how})" if how else "")
     if k == "enrich":
         label = {"keywords": "key terms", "language": "language", "sentiment": "sentiment",
@@ -204,14 +204,14 @@ def describe(step: Step) -> str:
     if k == "extract":
         what = str(p.get("what") or "").strip()[:80]
         if p.get("mode") == "fill":
-            return f"Extract {what} from {p.get('source')} into missing {p.get('target')}"
+            return f"Extract {what} from {p.get('source')} into empty {p.get('target')}"
         return f"Extract {what} from {p.get('source')} as {step.new_attribute}"
     if k == "filter":
-        verb = "Keep" if p.get("mode") == "keep" else "Delete"
+        verb = "Keep" if p.get("mode") == "keep" else "Remove"
         if not step.condition:
-            return f"{verb} records where {str(p.get('expression') or '').strip()[:80]}"
+            return f"{verb} rows where {str(p.get('expression') or '').strip()[:80]}"
         names = ", ".join(sorted({r.attribute for r in step.condition}))
-        return f"{verb} records matching refinements on {names}"
+        return f"{verb} rows matching filters on {names}"
     return k
 
 
@@ -220,7 +220,7 @@ def step_expression(step: Step, columns: dict[str, prof.Column], index: int) -> 
     p = step.params
     col = columns.get(step.attribute)
     if col is None and step.kind != "custom":
-        raise TransformError(f"Unknown attribute: {step.attribute}", index)
+        raise TransformError(f"Unknown column: {step.attribute}", index)
     if col is not None and col.repeated and step.kind != "custom":
         raise TransformError(f"{col.name} is a list; use a custom transform", index)
     c = _q(step.attribute) if col else ""
@@ -228,11 +228,11 @@ def step_expression(step: Step, columns: dict[str, prof.Column], index: int) -> 
 
     def need_string() -> None:
         if not col or col.bq_type != "STRING":
-            raise TransformError(f"{step.attribute} must be a string for this transform", index)
+            raise TransformError(f"{step.attribute} must be text for this step", index)
 
     def need(kind_ok: bool, what: str) -> None:
         if not kind_ok:
-            raise TransformError(f"{step.attribute} must be {what} for this transform", index)
+            raise TransformError(f"{step.attribute} must be {what} for this step", index)
 
     if k == "convert":
         to = str(p.get("to", "")).upper()
@@ -442,7 +442,7 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
 
     if k == "flatten":
         if col is None:
-            raise TransformError(f"Unknown attribute: {step.attribute}", i)
+            raise TransformError(f"Unknown column: {step.attribute}", i)
         record = col.bq_type in ("RECORD", "STRUCT") and not col.repeated
         if not record and col.bq_type not in ("JSON", "STRING"):
             raise TransformError(f"{col.name} must be a record, JSON or text to flatten", i)
@@ -458,9 +458,9 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
             if not PATH_RE.match(path):
                 raise TransformError(f"Field paths use names separated by dots: {path or '(empty)'}", i)
             if not NAME_RE.match(name):
-                raise TransformError(f"{name or '(empty)'} is not a valid attribute name", i)
+                raise TransformError(f"{name or '(empty)'} is not a valid column name", i)
             if name.lower() in taken:
-                raise TransformError(f"There is already an attribute called {name}", i)
+                raise TransformError(f"There is already a column called {name}", i)
             taken.add(name.lower())
             mode = "REPEATED" if f.get("repeated") else "NULLABLE"
             if record:
@@ -490,7 +490,7 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
 
     if k == "unnest":
         if col is None:
-            raise TransformError(f"Unknown attribute: {step.attribute}", i)
+            raise TransformError(f"Unknown column: {step.attribute}", i)
         delimiter = str(p.get("delimiter") or "")
         if col.repeated:
             items, out_type = f"t.{_q(col.name)}", col.bq_type
@@ -503,7 +503,7 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
         if p.get("position"):
             pos_name = f"{col.name}_position"
             if pos_name.lower() in {c.lower() for c in by_name}:
-                raise TransformError(f"There is already an attribute called {pos_name}", i)
+                raise TransformError(f"There is already a column called {pos_name}", i)
             sel.append(f"pos + 1 AS {_q(pos_name)}")
             new_cols.append(prof.Column(pos_name, "INT64"))
         body = (f"SELECT {', '.join(sel)} FROM {prev} AS t "
@@ -514,7 +514,7 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
         keys = p.get("keys") or []
         for key in keys:
             if key not in by_name:
-                raise TransformError(f"Unknown attribute: {key}", i)
+                raise TransformError(f"Unknown column: {key}", i)
         key_cols = [by_name[key] for key in keys] if keys else cols
         partition = ", ".join(_key_sql(c) for c in key_cols)
         keep = str(p.get("keep") or "any")
@@ -522,7 +522,7 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
         if keep in ("first", "last"):
             ob = str(p.get("order_by") or "")
             if ob not in by_name:
-                raise TransformError("Choose the attribute that orders the records", i)
+                raise TransformError("Choose the column that orders the rows", i)
             if by_name[ob].repeated or by_name[ob].bq_type not in KEY_TYPES | {"FLOAT64", "FLOAT"}:
                 raise TransformError(f"Records cannot be ordered by {ob}", i)
             order = f" ORDER BY {_q(ob)} {'ASC' if keep == 'first' else 'DESC'}"
@@ -541,7 +541,7 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
         for g in group_by:
             c = by_name.get(g)
             if c is None:
-                raise TransformError(f"Unknown attribute: {g}", i)
+                raise TransformError(f"Unknown column: {g}", i)
             if not c.is_groupable:
                 raise TransformError(f"Cannot group by {g}", i)
             sel.append(_q(g))
@@ -552,9 +552,9 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
             if fn not in AGG_FUNCTIONS:
                 raise TransformError(f"Unknown measure: {fn}", i)
             if not NAME_RE.match(name):
-                raise TransformError(f"{name or '(empty)'} is not a valid attribute name", i)
+                raise TransformError(f"{name or '(empty)'} is not a valid column name", i)
             if name.lower() in names:
-                raise TransformError(f"There is already an attribute called {name}", i)
+                raise TransformError(f"There is already a column called {name}", i)
             names.add(name.lower())
             if fn == "count" and not attr:
                 sel.append(f"COUNT(*) AS {_q(name)}")
@@ -562,7 +562,7 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
                 continue
             c = by_name.get(attr)
             if c is None:
-                raise TransformError(f"Unknown attribute: {attr}", i)
+                raise TransformError(f"Unknown column: {attr}", i)
             if fn in ("sum", "avg") and not c.is_numeric:
                 raise TransformError(f"{attr} must be a number to {fn}", i)
             if fn in ("min", "max", "count_distinct") and not c.is_groupable:
@@ -593,25 +593,25 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
         label = str(p.get("label") or "")
         lc = by_name.get(label)
         if lc is None:
-            raise TransformError("Choose the attribute to predict", i)
+            raise TransformError("Choose the column to predict", i)
         if lc.repeated or lc.bq_type not in PREDICT_TYPES:
             raise TransformError(f"{label} must be text, a number or true/false to predict it", i)
         features = [f for f in (p.get("features") or []) if f != label]
         if not features:
-            raise TransformError("Choose at least one attribute to predict from", i)
+            raise TransformError("Choose at least one column to predict from", i)
         if len(features) > 50:
-            raise TransformError("Choose at most 50 attributes to predict from", i)
+            raise TransformError("Choose at most 50 columns to predict from", i)
         for f in features:
             fc = by_name.get(f)
             if fc is None:
-                raise TransformError(f"Unknown attribute: {f}", i)
+                raise TransformError(f"Unknown column: {f}", i)
             if fc.repeated or fc.bq_type not in PREDICT_TYPES:
                 raise TransformError(f"{f} cannot be used to predict (use text, numbers or true/false)", i)
         classify = lc.bq_type in ("STRING", "BOOL", "BOOLEAN")
         out = f"predicted_{label}"
         drop = [out] + ([f"{out}_probs"] if classify else [])
         if out.lower() in {c.lower() for c in by_name} or (classify and f"{out}_probs".lower() in {c.lower() for c in by_name}):
-            raise TransformError(f"There is already an attribute called {out}", i)
+            raise TransformError(f"There is already a column called {out}", i)
         train = (f"SELECT {', '.join(_q(f) for f in features)}, {_q(label)} FROM {prev} "
                  f"WHERE {_q(label)} IS NOT NULL")
         source = f"AI.PREDICT(\n    ({train}),\n    (SELECT * FROM {prev}),\n    label_col => {_string_literal(label)})"
@@ -624,7 +624,7 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
             return body, cols
         target = step.new_attribute or out
         if target.lower() in {c.lower() for c in by_name}:
-            raise TransformError(f"There is already an attribute called {target}", i)
+            raise TransformError(f"There is already a column called {target}", i)
         _check_new_name(target, by_name, i)
         body = f"SELECT * EXCEPT ({except_}), {_q(out)} AS {_q(target)} FROM {source}"
         return body, cols + [prof.Column(target, out_type)]
@@ -633,7 +633,7 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
         source, what = str(p.get("source") or ""), str(p.get("what") or "").strip()
         sc = by_name.get(source)
         if sc is None:
-            raise TransformError("Choose the attribute to extract from", i)
+            raise TransformError("Choose the column to extract from", i)
         if sc.repeated or sc.bq_type != "STRING":
             raise TransformError(f"{source} must be text to extract from it", i)
         if not what:
@@ -645,11 +645,11 @@ def shape_step(step: Step, cols: list[prof.Column], prev: str,
             target = str(p.get("target") or "")
             tc = by_name.get(target)
             if tc is None:
-                raise TransformError("Choose the attribute to fill", i)
+                raise TransformError("Choose the column to fill", i)
             if tc.repeated or tc.bq_type != "STRING":
                 raise TransformError(f"{target} must be text to fill it with extracted values", i)
             if target == source:
-                raise TransformError("Fill a different attribute from the one you extract from", i)
+                raise TransformError("Fill a different column from the one you extract from", i)
             body = (f"SELECT * REPLACE (IF({_q(target)} IS NULL, {value}, {_q(target)}) AS {_q(target)}) "
                     f"FROM {prev}")
             return body, cols
@@ -682,23 +682,23 @@ def _join_step(step: Step, cols: list[prof.Column], by_name: dict[str, prof.Colu
     if not right:
         raise TransformError("Choose the data set to join", i)
     if not schema:
-        raise TransformError(f"Cannot read the attributes of {right}", i)
+        raise TransformError(f"Cannot read the columns of {right}", i)
     how = str(p.get("how") or "left")
     if how not in JOIN_TYPES:
         raise TransformError("Choose how to join: left, inner or full", i)
     keys = [k for k in p.get("keys") or [] if k.get("left") or k.get("right")]
     if not keys:
-        raise TransformError("Choose the attributes to join on", i)
+        raise TransformError("Choose the columns to join on", i)
     if len(keys) > MAX_JOIN_KEYS:
-        raise TransformError(f"Join on at most {MAX_JOIN_KEYS} attributes", i)
+        raise TransformError(f"Join on at most {MAX_JOIN_KEYS} columns", i)
     on = []
     for key in keys:
         left, rname = str(key.get("left") or ""), str(key.get("right") or "")
         lc, rc = by_name.get(left), schema.get(rname)
         if lc is None:
-            raise TransformError(f"Unknown attribute: {left}", i)
+            raise TransformError(f"Unknown column: {left}", i)
         if rc is None:
-            raise TransformError(f"{rname or 'The key'} is not an attribute of {right}", i)
+            raise TransformError(f"{rname or 'The key'} is not a column of {right}", i)
         if not lc.is_groupable or rc.get("mode") == "REPEATED":
             raise TransformError(f"Cannot join on {left}", i)
         a, b = f"l.{_q(left)}", f"r.{_q(rname)}"
@@ -711,7 +711,7 @@ def _join_step(step: Step, cols: list[prof.Column], by_name: dict[str, prof.Colu
         wanted = [c for c in schema if c not in right_keys]
     wanted = [str(c) for c in dict.fromkeys(wanted)]
     if not wanted:
-        raise TransformError("Choose at least one attribute to add", i)
+        raise TransformError("Choose at least one column to add", i)
     prefix = str(p.get("prefix") or "")
     taken = {c.lower() for c in by_name}
     added: list[prof.Column] = []
@@ -719,12 +719,12 @@ def _join_step(step: Step, cols: list[prof.Column], by_name: dict[str, prof.Colu
     for c in wanted:
         info = schema.get(c)
         if info is None:
-            raise TransformError(f"{c} is not an attribute of {right}", i)
+            raise TransformError(f"{c} is not a column of {right}", i)
         name = prefix + c
         if not NAME_RE.match(name):
-            raise TransformError(f"{name} is not a valid attribute name", i)
+            raise TransformError(f"{name} is not a valid column name", i)
         if name.lower() in taken:
-            raise TransformError(f"There is already an attribute called {name}. Add a prefix for the new attributes", i)
+            raise TransformError(f"There is already a column called {name}. Add a prefix for the new columns", i)
         taken.add(name.lower())
         sel.append(f"r.{_q(c)} AS {_q(name)}")
         added.append(prof.Column(name, str(info.get("type") or "STRING"), str(info.get("mode") or "NULLABLE")))
@@ -783,7 +783,7 @@ def _enrich_step(step: Step, cols: list[prof.Column], by_name: dict[str, prof.Co
         raise TransformError("Choose what to find: key terms, language, sentiment or places", i)
     sc = by_name.get(source)
     if sc is None:
-        raise TransformError("Choose the text attribute to enrich", i)
+        raise TransformError("Choose the text column to enrich", i)
     if sc.repeated or sc.bq_type != "STRING":
         raise TransformError(f"{source} must be text to enrich it", i)
     name = str(p.get("name") or source)
@@ -799,7 +799,7 @@ def _enrich_step(step: Step, cols: list[prof.Column], by_name: dict[str, prof.Co
         except (TypeError, ValueError):
             top = 0
         if not 1 <= top <= MAX_KEYWORDS:
-            raise TransformError(f"Choose between 1 and {MAX_KEYWORDS} key terms per record", i)
+            raise TransformError(f"Choose between 1 and {MAX_KEYWORDS} key terms per row", i)
         return _keywords_sql(prev, src, top, _q(out[0].name)), cols + out
     prompt = {
         "language": ("Detect the language of the text below. Reply with its name in English, for example "
@@ -885,8 +885,8 @@ def check_extract(rows: int, index: int) -> None:
     """Refuse to call the model for more sample records than the limit."""
     if rows > MAX_EXTRACT_ROWS:
         raise TransformError(
-            f"This step calls the model once for each record, and {rows:,} records in the sample need it. "
-            f"The limit is {MAX_EXTRACT_ROWS:,}: filter the records first, or lower the sample size", index)
+            f"This step calls the model once for each row, and {rows:,} rows in the sample need it. "
+            f"The limit is {MAX_EXTRACT_ROWS:,}: filter the rows first, or lower the sample size", index)
 
 
 MIN_TRAINING_ROWS = 20
@@ -901,19 +901,19 @@ def check_training(label: str, classify: bool, total: int, labelled: int, distin
     text label can only be predicted as a value that is already in the data.
     """
     if labelled == 0:
-        raise TransformError(f"No records have a value for {label}, so there is nothing to learn from", index)
-    have = f"Only {labelled:,} of {total:,} records have a value for {label}"
+        raise TransformError(f"No rows have a value for {label}, so there is nothing to learn from", index)
+    have = f"Only {labelled:,} of {total:,} rows have a value for {label}"
     if labelled < MIN_TRAINING_ROWS:
         raise TransformError(
-            f"{have}. Predict learns from records that have a value, and needs at least {MIN_TRAINING_ROWS}", index)
+            f"{have}. Predict learns from rows that have a value, and needs at least {MIN_TRAINING_ROWS}", index)
     if classify and distinct < 2:
-        raise TransformError(f"Every record with a value for {label} has the same value, so there is nothing to predict",
+        raise TransformError(f"Every row with a value for {label} has the same value, so there is nothing to predict",
                              index)
     if classify and labelled < MIN_ROWS_PER_VALUE * distinct:
         raise TransformError(
-            f"{labelled:,} records have a value for {label}, with {distinct:,} different values. "
+            f"{labelled:,} rows have a value for {label}, with {distinct:,} different values. "
             f"Predict can only choose one of the values it has seen, and needs at least "
-            f"{MIN_ROWS_PER_VALUE} records for each value on average", index)
+            f"{MIN_ROWS_PER_VALUE} rows for each value on average", index)
 
 
 def errors_sql(compiled: "Compiled", steps: list[Step]) -> str | None:
@@ -940,7 +940,7 @@ def _check_new_name(name: str, columns: dict[str, prof.Column], index: int,
                              index)
     clash = {n.lower() for n in columns} - {replacing.lower()}
     if name.lower() in clash:
-        raise TransformError(f"There is already an attribute called {name}", index)
+        raise TransformError(f"There is already a column called {name}", index)
 
 
 def compile_script(source_table: str, source_columns: list[prof.Column],
@@ -973,14 +973,14 @@ def compile_script(source_table: str, source_columns: list[prof.Column],
                 body = f"SELECT * FROM {_q(materialized[i])}"
         elif k == "delete_attribute":
             if step.attribute not in by_name:
-                raise TransformError(f"Unknown attribute: {step.attribute}", i)
+                raise TransformError(f"Unknown column: {step.attribute}", i)
             if len(cols) == 1:
-                raise TransformError("Cannot delete the last attribute", i)
+                raise TransformError("Cannot delete the last column", i)
             body = f"SELECT * EXCEPT ({_q(step.attribute)}) FROM {prev}"
             cols = [c for c in cols if c.name != step.attribute]
         elif k == "rename":
             if step.attribute not in by_name:
-                raise TransformError(f"Unknown attribute: {step.attribute}", i)
+                raise TransformError(f"Unknown column: {step.attribute}", i)
             _check_new_name(step.new_attribute, by_name, i, replacing=step.attribute)
             select = ", ".join(
                 f"{_q(c.name)} AS {_q(step.new_attribute)}" if c.name == step.attribute else _q(c.name)
@@ -994,20 +994,20 @@ def compile_script(source_table: str, source_columns: list[prof.Column],
             else:
                 cond = _check_expression(str(step.params.get("expression") or ""), i)
             if not cond:
-                raise TransformError("Add a condition: refine the data first", i)
+                raise TransformError("Add a condition: filter the data first", i)
             if step.params.get("mode") == "keep":
                 body = f"SELECT * FROM {prev} WHERE COALESCE({cond}, FALSE)"
             else:
                 body = f"SELECT * FROM {prev} WHERE NOT COALESCE({cond}, FALSE)"
         else:
             if k != "custom" and step.attribute not in by_name:
-                raise TransformError(f"Unknown attribute: {step.attribute}", i)
+                raise TransformError(f"Unknown column: {step.attribute}", i)
             if k == "custom" and not step.new_attribute and step.attribute not in by_name:
-                raise TransformError("Name the new attribute", i)
+                raise TransformError("Name the new column", i)
             expr, out_type = step_expression(step, by_name, i)
             target = step.new_attribute
             if target and target in by_name and target != step.attribute and k != "custom":
-                raise TransformError(f"There is already an attribute called {target}", i)
+                raise TransformError(f"There is already a column called {target}", i)
             if target and target not in by_name:
                 _check_new_name(target, by_name, i)
                 body = f"SELECT *, {expr} AS {_q(target)} FROM {prev}"
@@ -1079,7 +1079,7 @@ def sqlx(compiled: Compiled, schema: str, name: str, description: str, source_ta
     to ``errors_table`` after the main table.
     """
     if "${" in compiled.sql:
-        raise TransformError("The script contains '${', which Dataform reads as code")
+        raise TransformError("A step contains '${', which Dataform reads as code")
     desc = (description or f"Created by Wayfinder from {source_table}").replace("\\", "\\\\").replace('"', '\\"')
     header = (
         "config {\n"
@@ -1096,7 +1096,7 @@ def sqlx(compiled: Compiled, schema: str, name: str, description: str, source_ta
     out = header + compiled.sql + "\n"
     if errors and errors_table:
         if "${" in errors:
-            raise TransformError("The script contains '${', which Dataform reads as code")
+            raise TransformError("A step contains '${', which Dataform reads as code")
         out += ("\npost_operations {\n"
                 f"  CREATE OR REPLACE TABLE {_q(errors_table)} AS\n{errors}\n"
                 "}\n")

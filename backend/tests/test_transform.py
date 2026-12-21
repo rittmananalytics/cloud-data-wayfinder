@@ -108,11 +108,11 @@ def test_filter_rename_delete():
 
 
 def test_name_checks():
-    with pytest.raises(TransformError, match="already an attribute"):
+    with pytest.raises(TransformError, match="already a column"):
         compiled({"kind": "trim", "attribute": "weather_raw", "new_attribute": "price"})
     with pytest.raises(TransformError, match="letters, numbers"):
         compiled({"kind": "trim", "attribute": "weather_raw", "new_attribute": "bad name"})
-    with pytest.raises(TransformError, match="Unknown attribute") as err:
+    with pytest.raises(TransformError, match="Unknown column") as err:
         compiled({"kind": "trim", "attribute": "weather_raw"}, {"kind": "trim", "attribute": "nope"})
     assert err.value.step == 1
 
@@ -147,7 +147,7 @@ def test_stats_and_sqlx():
 
 def test_describe_filter():
     s = Step("filter", condition=[Refinement("ride_type", values=["x"])])
-    assert describe(s) == "Delete records matching refinements on ride_type"
+    assert describe(s) == "Remove rows matching filters on ride_type"
 
 
 # Service
@@ -292,7 +292,7 @@ def test_flatten_json_text_and_record():
     with pytest.raises(TransformError, match="Field paths"):
         compile_script("p.d.t", cols, [Step.from_dict({
             "kind": "flatten", "attribute": "info", "params": {"fields": [{"path": "a') OR (1", "name": "x"}]}})])
-    with pytest.raises(TransformError, match="already an attribute"):
+    with pytest.raises(TransformError, match="already a column"):
         compile_script("p.d.t", cols, [Step.from_dict({
             "kind": "flatten", "attribute": "info", "params": {"fields": [{"path": "a", "name": "price"}]}})])
 
@@ -315,7 +315,7 @@ def test_dedupe_keys_and_order():
     assert "QUALIFY ROW_NUMBER() OVER (PARTITION BY `ride_type` ORDER BY `start_time` DESC) = 1" in c.sql
     a = compiled({"kind": "dedupe", "params": {"keys": []}})
     assert "PARTITION BY `ride_id`, `weather_raw`, TO_JSON_STRING(`price`), `start_time`, `ride_type`)" in a.sql
-    with pytest.raises(TransformError, match="orders the records"):
+    with pytest.raises(TransformError, match="orders the rows"):
         compiled({"kind": "dedupe", "params": {"keep": "first"}})
 
 
@@ -338,7 +338,7 @@ def test_validate_and_errors_table():
              Step.from_dict({"kind": "validate", "params": {"rule": "Has a price", "expression": "price > 0"}})]
     c = compile_script("p.d.t", COLS, steps)
     assert "SELECT * FROM s1 WHERE COALESCE(price > 0, FALSE)" in c.sql
-    assert c.labels[-1] == "Validate: Has a price"
+    assert c.labels[-1] == "Check: Has a price"
     err = errors_sql(c, steps)
     assert err.endswith("SELECT 'Has a price' AS rule, 2 AS step, TO_JSON_STRING(t) AS record "
                         "FROM s1 AS t WHERE NOT COALESCE(price > 0, FALSE)")
@@ -379,7 +379,7 @@ def test_predict_fill_and_new_attribute():
 def test_predict_needs_enough_training_records():
     from wayfinder.transform import check_training
     # 3 of 75 records labelled, each with its own value: refused.
-    with pytest.raises(TransformError, match="Only 3 of 75 records have a value for Customer_name"):
+    with pytest.raises(TransformError, match="Only 3 of 75 rows have a value for Customer_name"):
         check_training("Customer_name", True, 75, 3, 3, 0)
     with pytest.raises(TransformError, match="nothing to learn from"):
         check_training("x", True, 75, 0, 0, 0)
@@ -397,7 +397,7 @@ def test_extract_from_text():
             Column("amount", "INT64")]
     fill = compile_script("p.d.t", cols, [Step.from_dict({"kind": "extract", "params": {
         "source": "Opportunity_name", "what": "customer name", "mode": "fill", "target": "Customer_name"}})])
-    assert fill.labels == ["Extract customer name from Opportunity_name into missing Customer_name"]
+    assert fill.labels == ["Extract customer name from Opportunity_name into empty Customer_name"]
     # Only empty values are filled; the model is not called when the text is empty.
     assert "REPLACE (IF(`Customer_name` IS NULL, IF(`Opportunity_name` IS NULL, NULL, NULLIF(TRIM(AI.GENERATE(" in fill.sql
     assert "output_schema => 'value STRING').value), '')), `Customer_name`) AS `Customer_name`)" in fill.sql
@@ -416,7 +416,7 @@ def test_extract_from_text():
         compile_script("p.d.t", cols, [Step.from_dict({"kind": "extract", "params": {
             "source": "Opportunity_name", "what": "x", "mode": "fill", "target": "amount"}})])
     check_extract(10_000, 0)
-    with pytest.raises(TransformError, match="10,001 records"):
+    with pytest.raises(TransformError, match="10,001 rows"):
         check_extract(10_001, 0)
 
 
@@ -443,7 +443,7 @@ def test_enrich_text():
     assert uses_model(step(method="places", source="note"))
 
     # The language attribute already exists: name the new ones after something else.
-    with pytest.raises(TransformError, match="already an attribute called note_language"):
+    with pytest.raises(TransformError, match="already a column called note_language"):
         compile_script("p.d.t", cols, [step(method="language", source="note")])
     lang = compile_script("p.d.t", cols, [step(method="language", source="note", name="text")])
     assert lang.columns[-1].name == "text_language"

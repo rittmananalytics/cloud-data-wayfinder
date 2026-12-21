@@ -25,7 +25,7 @@ export interface Attribute {
   semantic_type: string | null;
   anomalies?: number | null;
   information_potential: number;
-  // Added by Explore
+  // Added by Analyze
   terms?: TopValue[];
   values?: TopValue[];
   points?: { x: number; y: number; count: number }[];
@@ -143,10 +143,41 @@ export interface Project {
   datasets: ProjectDataset[];
   pages?: Page[];
   page_count?: number;
+  /** The components on the first page, enough to draw a small preview. */
+  preview?: PreviewBlock[];
   /** Set when the project was shared with this user. */
   share?: ShareInfo;
   share_warnings?: string[];
   links?: ProjectLink[];
+}
+
+export interface PreviewBlock {
+  type: ComponentType;
+  chart: string | null;
+  span: number;
+  beside: boolean | null;
+}
+
+/** Rows in the data set, then the rows left after each filter in turn. */
+export interface Trail {
+  total: number;
+  counts: number[];
+}
+
+export type PinKind = "dataset" | "project" | "shared";
+export interface Pin { kind: PinKind; ref: string; name: string }
+
+export type WorkModule = "analyze" | "wrangle" | "project" | "shared";
+/** Something the user was last working on, with the address that reopens it. */
+export interface Work {
+  module: WorkModule;
+  ref: string;
+  detail: string;
+  path: string;
+  used_at: string;
+  name: string;
+  /** Counts from the histogram of the data set's most informative column. */
+  shape: number[];
 }
 
 export interface ShareInfo {
@@ -177,6 +208,7 @@ export interface SharedProject {
   page_count: number;
   dataset_count: number;
   updated_at: string;
+  preview?: PreviewBlock[];
 }
 
 export interface SavedChart {
@@ -207,6 +239,8 @@ export interface Dataset {
   updated_at: string;
   views: number;
   tags: string[];
+  /** Written by a Wrangle script. */
+  published?: boolean;
   /** Views across all users (Most popular only). */
   popularity?: number;
   viewers?: number;
@@ -350,7 +384,39 @@ export interface Me {
   user: User | null;
   /** Language-model features (Ask, suggested steps and descriptions) are on. */
   llm?: boolean;
+  /** Sites that can show an embedded dashboard. Null when embedding is off. */
+  embed_sites?: string[] | null;
+  /** Address people add to an AI assistant. Null when the MCP server is off. */
+  mcp_url?: string | null;
 }
+
+/** An AI assistant this person has connected. */
+export interface Assistant {
+  id: string;
+  name: string;
+  /** Seconds since 1970. */
+  created_at: number;
+  last_used: number;
+}
+
+/** A dashboard, or one item from it, that another application can show. */
+export interface Embed {
+  id: string;
+  /** Empty for the whole dashboard. */
+  component_id: string;
+  name: string;
+  access: "link" | "signed";
+  interactive: boolean;
+  filters: RefinementMap;
+  created_at: string;
+  last_used: string;
+  /** The key in the address, for "link". */
+  token?: string;
+  /** Signs viewers' tokens, for "signed". Sent once, when the embed is made. */
+  secret?: string;
+}
+
+export interface NewEmbed { component_id: string; access: Embed["access"]; interactive: boolean; filters: RefinementMap }
 
 export interface AskAnswer {
   dataset: { id: string; name: string } | null;
@@ -444,7 +510,7 @@ export interface AdminSetting {
 export interface AdminSettings {
   settings: AdminSetting[];
   llm: LLMStatus;
-  info: { auth: string; warehouse: string; database: string; public_url: string; admin_emails: string[] };
+  info: { auth: string; warehouse: string; database: string; public_url: string; admin_emails: string[]; mcp_url: string };
 }
 
 export interface AdminUser extends User {
@@ -576,6 +642,7 @@ function uploadForm(file: File, fields: Record<string, string>) {
 }
 
 export interface Suggestions {
+  columns: { name: string; datasets: { id: string; name: string }[] }[];
   dataset_refinements: { attribute: "origin" | "tag"; label: string; value: string; count: number }[];
   project_refinements: { label: string; value: string; dataset_id: string; count: number }[];
   projects: { id: number; name: string; created_at: string; author: string; datasets: string[]; dataset_count: number }[];
@@ -593,12 +660,28 @@ export const uploads = {
     callForm<Dataset>("/uploads", uploadForm(file, { options: JSON.stringify(o) })),
 };
 
+/** Pins and recent work belong to the signed-in user, so these calls never name a share. */
+const OWN = { headers: { "Content-Type": "application/json" } };
+
+export const workspace = {
+  pins: () => call<Pin[]>("/pins", OWN),
+  setPin: (kind: PinKind, ref: string, pinned: boolean) =>
+    call<Pin[]>("/pins", { ...OWN, method: "PUT", body: JSON.stringify({ kind, ref, pinned }) }),
+  recent: (limit = 6) => call<Work[]>(`/recent?limit=${limit}`, OWN),
+  record: (work: Pick<Work, "module" | "ref" | "detail" | "path">) =>
+    call<{ status: string }>("/recent", { ...OWN, method: "POST", body: JSON.stringify(work) }),
+};
+
 export const api = {
+  trail: (id: string, refinements: Refinement[]) =>
+    call<Trail>(`/datasets/${enc(id)}/trail`, { method: "POST", body: JSON.stringify({ refinements }) }),
+  scriptTrail: (id: string, steps: TransformStep[], refinements: Refinement[]) =>
+    call<Trail>(`/datasets/${enc(id)}/transform/trail`, { method: "POST", body: JSON.stringify({ steps, refinements }) }),
   search: (params: Record<string, string>) =>
     call<SearchResult>(`/datasets?${new URLSearchParams(params)}`),
   detail: (id: string) => call<DatasetDetail>(`/datasets/${enc(id)}`),
   catalogHome: () => call<{ recent: Dataset[]; popular: Dataset[] }>(`/catalog/home`),
-  preview: (id: string) => call<Preview>(`/datasets/${enc(id)}/preview`),
+  preview: (id: string, limit = 10) => call<Preview>(`/datasets/${enc(id)}/preview?limit=${limit}`),
   setTags: (id: string, tags: string[]) =>
     call<string[]>(`/datasets/${enc(id)}/tags`, { method: "PUT", body: JSON.stringify({ tags }) }),
   remove: (id: string) => call(`/datasets/${enc(id)}`, { method: "DELETE" }),
@@ -685,6 +768,11 @@ export const api = {
     }),
   health: () => call<{ status: string; version: string; warehouse: string }>("/health"),
   me: () => call<Me>("/me"),
+  assistants: () => call<Assistant[]>("/assistants"),
+  disconnectAssistant: (id: string) => call<{ status: string }>(`/assistants/${enc(id)}`, { method: "DELETE" }),
+  embeds: (pid: number) => call<Embed[]>(`/projects/${pid}/embeds`),
+  addEmbed: (pid: number, e: NewEmbed) => call<Embed>(`/projects/${pid}/embeds`, { method: "POST", body: JSON.stringify(e) }),
+  deleteEmbed: (id: string) => call<{ status: string }>(`/embeds/${enc(id)}`, { method: "DELETE" }),
   bookmarks: (pid: number) => call<Bookmark[]>(`/projects/${pid}/bookmarks`),
   addBookmark: (pid: number, b: { name: string; description: string; page_id: number | null; refinements: RefinementMap }) =>
     call<Bookmark>(`/projects/${pid}/bookmarks`, { method: "POST", body: JSON.stringify(b) }),
@@ -774,9 +862,13 @@ export const api = {
 export function formatCount(n: number | null | undefined): string {
   if (n === null || n === undefined) return "?";
   if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
-  if (n >= 1e4) return `${Math.round(n / 1e3)}K`;
+  if (n >= 1e7) return `${(n / 1e6).toFixed(1)}M`;
   return n.toLocaleString();
+}
+
+/** "1 row", "12,000 rows". */
+export function plural(n: number | null | undefined, one: string, many = `${one}s`): string {
+  return `${formatCount(n)} ${n === 1 ? one : many}`;
 }
 
 export interface Paged<T> { items: T[]; next_page_token: string }

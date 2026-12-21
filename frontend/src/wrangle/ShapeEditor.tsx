@@ -1,0 +1,589 @@
+import { useEffect, useMemo, useState } from "react";
+import { api, Attribute, Dataset, Refinement, TransformColumn, TransformField, TransformStep } from "../api";
+import Icon from "../components/Icon";
+import { FormFoot, typeName } from "./StepEditor";
+
+/** Editors for steps that change the shape of the data, not one value. */
+export type ShapeKind = "flatten" | "unnest" | "dedupe" | "aggregate" | "validate" | "predict" | "extract" | "join" | "enrich";
+
+export const SHAPE_TITLES: Record<ShapeKind, string> = {
+  flatten: "Flatten",
+  unnest: "Split into rows",
+  dedupe: "Remove duplicates",
+  aggregate: "Group and summarise",
+  validate: "Check rows",
+  predict: "Predict empty cells",
+  extract: "Extract from text",
+  join: "Join data sets",
+  enrich: "Enrich text",
+};
+
+export const SHAPE_KINDS: ShapeKind[] = ["flatten", "unnest", "dedupe", "aggregate", "validate", "predict", "extract", "join", "enrich"];
+const MAX_JOIN_KEYS = 4;
+interface JoinKey { left: string; right: string }
+
+type EnrichMethod = "keywords" | "language" | "sentiment" | "places";
+const ENRICH_METHODS: { value: EnrichMethod; label: string; detail: string; model: boolean }[] = [
+  { value: "keywords", label: "Key terms", detail: "The words that best describe each text, scored with TF-IDF across all rows. Plain SQL, no model.", model: false },
+  { value: "language", label: "Language", detail: "The language each text is written in, such as English or French.", model: true },
+  { value: "sentiment", label: "Sentiment", detail: "Positive, negative, neutral or mixed, with a score from -1 to 1.", model: true },
+  { value: "places", label: "Places", detail: "The main place each text names, its country and a map location.", model: true },
+];
+
+/** The columns an Enrich step adds. Matches enrich_outputs in the backend. */
+export function enrichOutputs(method: string, name: string): string[] {
+  if (method === "keywords") return [`${name}_key_terms`];
+  if (method === "language") return [`${name}_language`];
+  if (method === "sentiment") return [`${name}_sentiment`, `${name}_sentiment_score`];
+  return [`${name}_place`, `${name}_country`, `${name}_location`];
+}
+
+const JSON_TYPES = ["STRING", "INT64", "FLOAT64", "NUMERIC", "BOOL", "DATE", "DATETIME", "TIMESTAMP"];
+const MEASURES: [string, string][] = [
+  ["count", "Number of rows"], ["count_distinct", "Different values"], ["sum", "Total"], ["avg", "Average"], ["min", "Lowest"], ["max", "Highest"],
+];
+const ORDERABLE = new Set(["number", "date", "string", "boolean"]);
+const PREDICTABLE = new Set(["STRING", "BOOL", "BOOLEAN", "INT64", "INTEGER", "FLOAT64", "FLOAT", "NUMERIC", "BIGNUMERIC"]);
+const MAX_FEATURES = 50;
+
+interface Measure {
+  fn: string;
+  attribute: string;
+  name: string;
+}
+
+interface FieldChoice extends TransformField {
+  on: boolean;
+}
+
+interface Props {
+  datasetId: string;
+  kind: ShapeKind;
+  attribute: string;
+  columns: TransformColumn[];
+  steps: TransformStep[];
+  refinements: Refinement[];
+  initial?: TransformStep;
+  busy: boolean;
+  error: string;
+  effect: string;
+  onPreview: (step: TransformStep) => void;
+  onAdd: (step: TransformStep) => void;
+  onCancel: () => void;
+  bigquery?: boolean;
+}
+
+function measureName(m: Measure): string {
+  if (m.fn === "count" && !m.attribute) return "records";
+  return `${m.fn === "count_distinct" ? "distinct" : m.fn}_${m.attribute || "records"}`;
+}
+
+export default function ShapeEditor(props: Props) {
+  const { kind, attribute, columns, initial } = props;
+  const p = (initial?.params ?? {}) as Record<string, unknown>;
+  const col = columns.find((c) => c.name === attribute);
+  const isList = col?.bq_type.endsWith("[]") ?? false;
+
+  // Flatten
+  const [fields, setFields] = useState<FieldChoice[] | null>(null);
+  const [fieldError, setFieldError] = useState("");
+  const [keep, setKeep] = useState(!!p.keep);
+
+  // Unnest
+  const [delimiter, setDelimiter] = useState(String(p.delimiter ?? ","));
+  const [position, setPosition] = useState(!!p.position);
+
+  // Remove duplicates
+  const [keys, setKeys] = useState<Set<string>>(new Set((p.keys as string[]) ?? []));
+  const [keepRecord, setKeepRecord] = useState(String(p.keep ?? "any"));
+  const [orderBy, setOrderBy] = useState(String(p.order_by ?? ""));
+
+  // Aggregate
+  const [groupBy, setGroupBy] = useState<Set<string>>(new Set((p.group_by as string[]) ?? []));
+  const [measures, setMeasures] = useState<Measure[]>((p.measures as Measure[]) ?? [{ fn: "count", attribute: "", name: "records" }]);
+
+  // Check rows
+  const [rule, setRule] = useState(String(p.rule ?? ""));
+  const [expression, setExpression] = useState(String(p.expression ?? ""));
+  const [useFilters, setUseFilters] = useState(!!initial?.condition?.length);
+
+  // Predict
+  const predictable = columns.filter((c) => PREDICTABLE.has(c.bq_type));
+  const [label, setLabel] = useState(String(p.label ?? attribute ?? ""));
+  const [features, setFeatures] = useState<Set<string>>(new Set((p.features as string[]) ?? []));
+  const [fill, setFill] = useState(p.mode === "fill" || !initial);
+  const [target, setTarget] = useState(initial?.new_attribute ?? "");
+
+  // Extract from text
+  const texts = columns.filter((c) => c.bq_type === "STRING");
+  const [source, setSource] = useState(String(p.source ?? (col?.bq_type === "STRING" ? attribute : "")));
+  const [what, setWhat] = useState(String(p.what ?? ""));
+  const [fillTarget, setFillTarget] = useState(String(p.target ?? ""));
+
+  // Enrich
+  const [method, setMethod] = useState<EnrichMethod>((p.method as EnrichMethod) ?? "keywords");
+  const [enrichName, setEnrichName] = useState(String(p.name ?? ""));
+  const [top, setTop] = useState(Number(p.top ?? 5));
+
+  // Join
+  const [others, setOthers] = useState<Dataset[] | null>(null);
+  const [other, setOther] = useState(String(p.dataset ?? ""));
+  const [otherAttrs, setOtherAttrs] = useState<Attribute[] | null>(null);
+  const [how, setHow] = useState(String(p.how ?? "left"));
+  const [joinKeys, setJoinKeys] = useState<JoinKey[]>((p.keys as JoinKey[]) ?? [{ left: "", right: "" }]);
+  const [addCols, setAddCols] = useState<Set<string> | null>(p.columns ? new Set(p.columns as string[]) : null);
+  const [prefix, setPrefix] = useState(String(p.prefix ?? ""));
+  const [oneMatch, setOneMatch] = useState(p.one_match !== false);
+  const joinable = columns.filter((c) => ["string", "number", "date", "boolean"].includes(c.kind) && !c.bq_type.endsWith("[]"));
+
+  const stepsKey = JSON.stringify(props.steps);
+  useEffect(() => {
+    if (kind !== "flatten") return;
+    let live = true;
+    const chosen = new Map(((p.fields as TransformField[]) ?? []).map((f) => [f.path, f]));
+    api.scriptFields(props.datasetId, props.steps, attribute)
+      .then((found) => {
+        if (!live) return;
+        setFields(found.map((f) => {
+          const saved = chosen.get(f.path);
+          return { ...f, ...(saved ?? {}), on: chosen.size ? !!saved : true };
+        }));
+        if (!found.length) setFieldError(`No fields were found in the sampled values of ${attribute}.`);
+      })
+      .catch((e) => live && setFieldError(e instanceof Error ? e.message : String(e)));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, attribute, props.datasetId, stepsKey]);
+
+  useEffect(() => {
+    if (kind !== "join") return;
+    api.search({ sort: "name" }).then((r) => setOthers(r.items.filter((d) => d.id !== props.datasetId && d.status === "ready")))
+      .catch(() => setOthers([]));
+  }, [kind, props.datasetId]);
+
+  // The other data set's columns. Keys default to columns with the same name.
+  useEffect(() => {
+    if (kind !== "join" || !other) { setOtherAttrs(null); return; }
+    let live = true;
+    api.detail(other).then((d) => {
+      if (!live) return;
+      setOtherAttrs(d.attributes);
+      const names = new Set(d.attributes.map((a) => a.name));
+      if (!initial || p.dataset !== other) {
+        const shared = joinable.filter((c) => names.has(c.name)).slice(0, 1).map((c) => ({ left: c.name, right: c.name }));
+        const keys = shared.length ? shared : [{ left: "", right: "" }];
+        setJoinKeys(keys);
+        setAddCols(new Set(d.attributes.map((a) => a.name).filter((n) => !keys.some((k) => k.right === n))));
+      }
+    }).catch(() => live && setOtherAttrs([]));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, other]);
+
+  // Default features: every column a prediction can use, except the label.
+  useEffect(() => {
+    if (kind !== "predict" || initial) return;
+    setFeatures(new Set(predictable.filter((c) => c.name !== label).slice(0, MAX_FEATURES).map((c) => c.name)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, label]);
+
+  function build(): TransformStep | null {
+    switch (kind) {
+      case "flatten": {
+        const on = (fields ?? []).filter((f) => f.on).map(({ on: _on, ...f }) => f);
+        return { kind, attribute, params: { fields: on, keep } };
+      }
+      case "unnest":
+        return { kind, attribute, params: isList ? { position } : { delimiter, position } };
+      case "dedupe":
+        return { kind, params: { keys: [...keys], keep: keepRecord, ...(keepRecord !== "any" ? { order_by: orderBy } : {}) } };
+      case "aggregate":
+        return { kind, params: { group_by: [...groupBy], measures } };
+      case "validate":
+        return useFilters
+          ? { kind, params: { rule: rule.trim() }, condition: props.refinements }
+          : { kind, params: { rule: rule.trim(), expression } };
+      case "predict":
+        return {
+          kind,
+          params: { label, features: [...features].filter((f) => f !== label), mode: fill ? "fill" : "new" },
+          new_attribute: fill ? "" : target.trim(),
+        };
+      case "join": {
+        const otherName = others?.find((d) => d.id === other)?.name ?? String(p.name ?? "");
+        return {
+          kind,
+          params: {
+            dataset: other, name: otherName, how, keys: joinKeys.filter((k) => k.left && k.right),
+            columns: [...(addCols ?? [])], prefix: prefix.trim(), one_match: oneMatch,
+          },
+        };
+      }
+      case "enrich":
+        return {
+          kind,
+          params: { method, source, name: enrichName.trim() || source, ...(method === "keywords" ? { top } : {}) },
+        };
+      case "extract":
+        return {
+          kind,
+          params: { source, what: what.trim(), mode: fill ? "fill" : "new", ...(fill ? { target: fillTarget } : {}) },
+          new_attribute: fill ? "" : target.trim(),
+        };
+    }
+    return null;
+  }
+
+  const step = build();
+  const canRun = useMemo(() => {
+    switch (kind) {
+      case "flatten": return !!fields?.some((f) => f.on && f.name.trim());
+      case "unnest": return isList || !!delimiter;
+      case "dedupe": return keepRecord === "any" || !!orderBy;
+      case "aggregate": return measures.length > 0 && measures.every((m) => m.name.trim() && (m.fn === "count" || m.attribute));
+      case "validate": return !!rule.trim() && (useFilters ? props.refinements.length > 0 : !!expression.trim());
+      case "predict": return !!label && features.size > 0 && features.size <= MAX_FEATURES;
+      case "join": return !!other && joinKeys.some((k) => k.left && k.right) && (addCols?.size ?? 0) > 0;
+      case "enrich": return !!source && (method !== "keywords" || (top >= 1 && top <= 20)) && (props.bigquery || method === "keywords");
+      case "extract": return !!source && !!what.trim() && (fill ? !!fillTarget && fillTarget !== source : !!target.trim());
+    }
+    return false;
+  }, [kind, fields, isList, delimiter, keepRecord, orderBy, measures, rule, useFilters, expression, label, features, props.refinements.length, source, what, fill, fillTarget, target, other, joinKeys, addCols, method, top, props.bigquery]);
+
+  function toggle(set: Set<string>, name: string, update: (s: Set<string>) => void) {
+    const next = new Set(set);
+    if (next.has(name)) next.delete(name); else next.add(name);
+    update(next);
+  }
+
+  function setMeasure(i: number, change: Partial<Measure>) {
+    setMeasures(measures.map((m, j) => {
+      if (j !== i) return m;
+      const next = { ...m, ...change };
+      // Keep the name in step with the measure until the user types their own.
+      if (m.name === measureName(m)) next.name = measureName(next);
+      return next;
+    }));
+  }
+
+  const groupable = columns.filter((c) => ["string", "number", "date", "boolean"].includes(c.kind));
+  return (
+    <section className="step-editor shape-editor" aria-label={SHAPE_TITLES[kind]}>
+      <div className="editor-head"><h2>{SHAPE_TITLES[kind]}{["flatten", "unnest"].includes(kind) ? ` ${attribute}` : ""}</h2>
+        <button type="button" className="icon-btn" onClick={props.onCancel} aria-label="Close"><Icon name="close" size={17} /></button></div>
+      <div className="shape-body">
+        {kind === "flatten" && (
+          <div className="form-rows">
+            {fields === null && !fieldError && <span className="muted small">Reading the fields in {attribute}…</span>}
+            {fieldError && <span className="muted small">{fieldError}</span>}
+            {fields && fields.length > 0 && (
+              <table className="field-table">
+                <thead><tr><th /><th>Field</th><th>New column</th><th>Type</th></tr></thead>
+                <tbody>
+                  {fields.map((f, i) => (
+                    <tr key={f.path}>
+                      <td>
+                        <input type="checkbox" checked={f.on} aria-label={`Use ${f.path}`}
+                          onChange={(e) => setFields(fields.map((x, j) => (j === i ? { ...x, on: e.target.checked } : x)))} />
+                      </td>
+                      <td><code>{f.path}</code>{f.nested && <span className="muted small"> (JSON text)</span>}{f.repeated && <span className="muted small"> (list)</span>}</td>
+                      <td>
+                        <input value={f.name} aria-label={`Name for ${f.path}`}
+                          onChange={(e) => setFields(fields.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+                      </td>
+                      <td>
+                        {col?.bq_type === "STRING" || col?.bq_type === "JSON" ? (
+                          f.nested ? <span className="muted small">STRING</span> : (
+                            <select value={f.type} aria-label={`Type for ${f.path}`}
+                              onChange={(e) => setFields(fields.map((x, j) => (j === i ? { ...x, type: e.target.value } : x)))}>
+                              {JSON_TYPES.map((t) => <option key={t} value={t}>{typeName(t)}</option>)}
+                            </select>
+                          )
+                        ) : <span className="muted small">{f.type}{f.repeated ? "[]" : ""}</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <label className="check small"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Keep {attribute} as well</label>
+          </div>
+        )}
+
+        {kind === "unnest" && (
+          <div className="form-rows">
+            <p className="muted small">
+              {isList
+                ? `Each item in ${attribute} becomes its own row. The other columns are copied to each row. Rows with an empty list are kept once.`
+                : `${attribute} is split, and each part becomes its own row.`}
+            </p>
+            <div className="field-row">
+              {!isList && <label className="field">Split at<input value={delimiter} onChange={(e) => setDelimiter(e.target.value)} /></label>}
+              <label className="check"><input type="checkbox" checked={position} onChange={(e) => setPosition(e.target.checked)} /> Add {attribute}_position (1, 2, 3…)</label>
+            </div>
+          </div>
+        )}
+
+        {kind === "dedupe" && (
+          <div className="form-rows">
+            <p className="muted small">Rows are duplicates when the ticked columns match. Tick none to compare every column.</p>
+            <div className="check-grid" role="group" aria-label="Compare columns">
+              {columns.map((c) => (
+                <label key={c.name} className="check small">
+                  <input type="checkbox" checked={keys.has(c.name)} onChange={() => toggle(keys, c.name, setKeys)} /> {c.name}
+                </label>
+              ))}
+            </div>
+            <div className="field-row">
+              <label className="field">Keep
+                <select value={keepRecord} onChange={(e) => setKeepRecord(e.target.value)}>
+                  <option value="any">Any one row</option>
+                  <option value="first">The first row</option>
+                  <option value="last">The last row</option>
+                </select>
+              </label>
+              {keepRecord !== "any" && (
+                <label className="field">Ordered by
+                  <select value={orderBy} onChange={(e) => setOrderBy(e.target.value)}>
+                    <option value="">Choose…</option>
+                    {columns.filter((c) => ORDERABLE.has(c.kind)).map((c) => <option key={c.name}>{c.name}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+          </div>
+        )}
+
+        {kind === "aggregate" && (
+          <div className="form-rows">
+            <p className="muted small">Makes one row for each combination of the ticked columns. Only those columns and the measures are kept.</p>
+            <div className="check-grid" role="group" aria-label="Group by">
+              {groupable.map((c) => (
+                <label key={c.name} className="check small">
+                  <input type="checkbox" checked={groupBy.has(c.name)} onChange={() => toggle(groupBy, c.name, setGroupBy)} /> {c.name}
+                </label>
+              ))}
+            </div>
+            <table className="field-table">
+              <thead><tr><th>Measure</th><th>Of</th><th>Name</th><th /></tr></thead>
+              <tbody>
+                {measures.map((m, i) => (
+                  <tr key={i}>
+                    <td>
+                      <select value={m.fn} aria-label={`Measure ${i + 1}`} onChange={(e) => setMeasure(i, { fn: e.target.value })}>
+                        {MEASURES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
+                    </td>
+                    <td>
+                      <select value={m.attribute} aria-label={`Measure ${i + 1} column`} onChange={(e) => setMeasure(i, { attribute: e.target.value })}>
+                        {m.fn === "count" ? <option value="">All rows</option> : <option value="">Choose…</option>}
+                        {columns.filter((c) => (m.fn === "sum" || m.fn === "avg" ? c.kind === "number" : groupable.includes(c)))
+                          .map((c) => <option key={c.name}>{c.name}</option>)}
+                      </select>
+                    </td>
+                    <td><input value={m.name} aria-label={`Measure ${i + 1} name`} onChange={(e) => setMeasures(measures.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} /></td>
+                    <td><button className="link small" onClick={() => setMeasures(measures.filter((_, j) => j !== i))} disabled={measures.length === 1}>Remove</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <button className="link small" onClick={() => setMeasures([...measures, { fn: "sum", attribute: "", name: "sum_records" }])}>Add measure</button>
+          </div>
+        )}
+
+        {kind === "validate" && (
+          <div className="form-rows">
+            <p className="muted small">Rows that pass are kept. When you publish, rows that fail go to a second table ending in _errors, with the name of the check.</p>
+            <div className="field-row">
+              <label className="field">Name of the check<input value={rule} onChange={(e) => setRule(e.target.value)} placeholder="Price is positive" /></label>
+            </div>
+            {props.refinements.length > 0 && (
+              <label className="check small">
+                <input type="checkbox" checked={useFilters} onChange={(e) => setUseFilters(e.target.checked)} />
+                Rows that match the filters pass
+              </label>
+            )}
+            {!useFilters && (
+              <label className="field">Rows pass when (BigQuery SQL)
+                <textarea value={expression} onChange={(e) => setExpression(e.target.value)} rows={3} spellCheck={false}
+                  aria-label="Condition" placeholder="price > 0 AND city IS NOT NULL" />
+              </label>
+            )}
+          </div>
+        )}
+
+        {kind === "predict" && (
+          <div className="form-rows">
+            <p className="muted small">
+              BigQuery learns from the rows that have a value, and predicts it from the ticked columns.
+              The first preview can take up to 2 minutes, and BigQuery charges for the query. This function is in Preview at Google.
+            </p>
+            <div className="field-row">
+              <label className="field">Predict
+                <select value={label} onChange={(e) => setLabel(e.target.value)} aria-label="Column to predict">
+                  <option value="">Choose…</option>
+                  {predictable.map((c) => <option key={c.name}>{c.name}</option>)}
+                </select>
+              </label>
+            </div>
+            <span className="small">From these columns ({features.size} of at most {MAX_FEATURES}):</span>
+            <div className="check-grid" role="group" aria-label="Predict from">
+              {predictable.filter((c) => c.name !== label).map((c) => (
+                <label key={c.name} className="check small">
+                  <input type="checkbox" checked={features.has(c.name)} onChange={() => toggle(features, c.name, setFeatures)} /> {c.name}
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {kind === "join" && (
+          <div className="form-rows">
+            <div className="field-row">
+              <label className="field">Join with
+                <select value={other} onChange={(e) => setOther(e.target.value)} aria-label="Data set to join">
+                  <option value="">{others === null ? "Loading…" : "Choose a data set…"}</option>
+                  {(others ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              </label>
+            </div>
+            {other && otherAttrs && <>
+              <span className="small">Match rows where:</span>
+              {joinKeys.map((k, i) => (
+                <div className="field-row join-key" key={i}>
+                  <select value={k.left} aria-label={`Key ${i + 1} in this data set`}
+                    onChange={(e) => setJoinKeys(joinKeys.map((x, j) => j === i ? { ...x, left: e.target.value } : x))}>
+                    <option value="">This data set…</option>
+                    {joinable.map((c) => <option key={c.name}>{c.name}</option>)}
+                  </select>
+                  <span>=</span>
+                  <select value={k.right} aria-label={`Key ${i + 1} in the other data set`}
+                    onChange={(e) => {
+                      const right = e.target.value;
+                      setJoinKeys(joinKeys.map((x, j) => j === i ? { ...x, right } : x));
+                      if (addCols?.has(right)) { const next = new Set(addCols); next.delete(right); setAddCols(next); }
+                    }}>
+                    <option value="">Other data set…</option>
+                    {otherAttrs.filter((a) => !a.bq_type.endsWith("[]")).map((a) => <option key={a.name}>{a.name}</option>)}
+                  </select>
+                  {joinKeys.length > 1 && (
+                    <button type="button" className="link small" onClick={() => setJoinKeys(joinKeys.filter((_, j) => j !== i))}>Remove</button>
+                  )}
+                </div>
+              ))}
+              {joinKeys.length < MAX_JOIN_KEYS && (
+                <button type="button" className="link small" onClick={() => setJoinKeys([...joinKeys, { left: "", right: "" }])}>Match on another column</button>
+              )}
+              <span className="small">Columns to add ({addCols?.size ?? 0}):</span>
+              <div className="check-grid" role="group" aria-label="Columns to add">
+                {otherAttrs.map((a) => (
+                  <label key={a.name} className="check small">
+                    <input type="checkbox" checked={addCols?.has(a.name) ?? false}
+                      onChange={() => toggle(addCols ?? new Set(), a.name, setAddCols)} /> {a.name}
+                  </label>
+                ))}
+              </div>
+            </>}
+          </div>
+        )}
+
+        {kind === "extract" && (
+          <div className="form-rows">
+            <p className="muted small">
+              A language model in BigQuery reads each value and returns the part you describe, such as
+              "customer name" or "city". Rows where it finds nothing are left empty. It runs once for each row:
+              the first preview can take a minute or two, and Google charges for each call.
+            </p>
+            <div className="field-row">
+              <label className="field">Extract
+                <input value={what} onChange={(e) => setWhat(e.target.value)} aria-label="What to extract"
+                  placeholder="customer name" maxLength={300} />
+              </label>
+              <label className="field">from
+                <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Text to extract from">
+                  <option value="">Choose…</option>
+                  {texts.map((c) => <option key={c.name}>{c.name}</option>)}
+                </select>
+              </label>
+            </div>
+          </div>
+        )}
+
+        {kind === "enrich" && (
+          <div className="form-rows">
+            <div className="field-row">
+              <label className="field">Text to enrich
+                <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Text to enrich">
+                  <option value="">Choose…</option>
+                  {texts.map((c) => <option key={c.name}>{c.name}</option>)}
+                </select>
+              </label>
+              <label className="field">Name the new columns after
+                <input value={enrichName} onChange={(e) => setEnrichName(e.target.value)} placeholder={source || "text"}
+                  aria-label="Name the new columns after" />
+              </label>
+              {method === "keywords" && (
+                <label className="field">Terms per row
+                  <input type="number" min={1} max={20} value={top} onChange={(e) => setTop(Number(e.target.value) || 0)} aria-label="Terms per row" />
+                </label>
+              )}
+            </div>
+            <div className="enrich-methods" role="radiogroup" aria-label="Find">
+              {ENRICH_METHODS.map((m) => (
+                <label key={m.value} className={`enrich-method${!props.bigquery && m.model ? " disabled" : ""}`}>
+                  <input type="radio" name="enrich-method" checked={method === m.value} disabled={!props.bigquery && m.model}
+                    onChange={() => setMethod(m.value)} />
+                  <span><strong>{m.label}</strong> <span className="muted small">{m.detail}</span></span>
+                </label>
+              ))}
+            </div>
+            {source && (
+              <p className="muted small">Adds {enrichOutputs(method, enrichName.trim() || source).join(", ")}.</p>
+            )}
+            {method !== "keywords" && (
+              <p className="muted small">
+                {props.bigquery
+                  ? "A Gemini model in BigQuery (AI.GENERATE) reads each text once. The first preview can take a minute or two, and Google charges for each call. Check a sample of the results."
+                  : "Language, sentiment and places need BigQuery. They are not available in local mode."}
+              </p>
+            )}
+          </div>
+        )}
+
+        {kind === "predict" && (
+          <div className="radios">
+            <label className="check"><input type="radio" checked={fill} onChange={() => setFill(true)} /> Fill the empty cells of {label || "the column"}</label>
+            <label className="check"><input type="radio" checked={!fill} onChange={() => setFill(false)} /> Add a new column</label>
+            {!fill && <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder={`predicted_${label}`} aria-label="New column name" />}
+          </div>
+        )}
+        {kind === "join" && (
+          <div className="radios">
+            <label className="check"><input type="radio" checked={how === "left"} onChange={() => setHow("left")} /> Keep all rows here</label>
+            <label className="check"><input type="radio" checked={how === "inner"} onChange={() => setHow("inner")} /> Keep only rows that match</label>
+            <label className="check"><input type="radio" checked={how === "full"} onChange={() => setHow("full")} /> Keep all rows from both</label>
+            <label className="check small" title="If several rows in the other data set match, use one of them, so rows here are not repeated">
+              <input type="checkbox" checked={oneMatch} onChange={(e) => setOneMatch(e.target.checked)} /> One match per row
+            </label>
+            <input value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="Prefix, optional" aria-label="Prefix for new names" title="Goes before the name of each added column" />
+          </div>
+        )}
+        {kind === "extract" && (
+          <div className="radios">
+            <label className="check"><input type="radio" checked={fill} onChange={() => setFill(true)} /> Fill the empty cells of</label>
+            {fill && (
+              <select value={fillTarget} onChange={(e) => setFillTarget(e.target.value)} aria-label="Column to fill">
+                <option value="">Choose…</option>
+                {texts.filter((c) => c.name !== source).map((c) => <option key={c.name}>{c.name}</option>)}
+              </select>
+            )}
+            <label className="check"><input type="radio" checked={!fill} onChange={() => setFill(false)} /> Add a new column</label>
+            {!fill && <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="customer_name" aria-label="New column name" />}
+          </div>
+        )}
+      </div>
+      <FormFoot step={step} canRun={canRun} busy={props.busy} editing={!!initial} error={props.error} effect={props.effect}
+        onPreview={props.onPreview} onAdd={props.onAdd} onCancel={props.onCancel} />
+    </section>
+  );
+}

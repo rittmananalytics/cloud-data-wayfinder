@@ -69,8 +69,8 @@ Wayfinder signs people in with Google and then uses each person's own Google acc
 | Resource | Purpose |
 |---|---|
 | Service account `wayfinder-app` | Cloud Run identity. BigQuery User (creates each user's datasets), Cloud SQL Client, Dataform Editor, Service Account User on `wayfinder-dataform`, Cloud Scheduler Admin and Service Account User on itself (one Cloud Scheduler job per scheduled refresh, which calls Wayfinder with an OIDC token for this account) |
-| Service account `wayfinder-dataform` | Runs "Create data set". BigQuery Job User and Data Editor on the project. Narrow these if Transform should reach fewer tables |
-| Cloud SQL instance `wayfinder` | PostgreSQL 16 holding users, settings, catalogs and projects. Daily backups |
+| Service account `wayfinder-dataform` | Publishes data sets from Wrangle. BigQuery Job User and Data Editor on the project. Narrow these if publishing should reach fewer tables |
+| Cloud SQL instance `wayfinder` | PostgreSQL 16 holding users, settings, libraries and dashboards. Daily backups |
 | Secrets `wayfinder-*` | OAuth client, encryption key for refresh tokens, database URL |
 | Cloud Run service | Built from the `Dockerfile` by Cloud Build. Scales to zero; CPU stays allocated while an instance runs so background profiling finishes |
 
@@ -93,8 +93,8 @@ Administrators manage users and settings on the **Administration** page.
 Wayfinder runs and bills queries in the install project, but the data can stay where it is. For each project that holds data:
 
 1. Give users read access there as usual: **BigQuery Data Viewer** on the data sets, **Storage Object Viewer** on the buckets. Wayfinder never has more access than the person using it.
-2. Give `wayfinder-dataform@<install project>.iam.gserviceaccount.com` **BigQuery Data Viewer** on the data sets that Transform's **Create data set** should read. Without it, Create data set fails with Access Denied.
-3. Optional: on the Administration page, list the projects under **Projects listed under Sources** so they show in **Add data**. Users can still add any table by its full ID.
+2. Give `wayfinder-dataform@<install project>.iam.gserviceaccount.com` **BigQuery Data Viewer** on the data sets that people publish from. Without it, publishing fails with Access Denied.
+3. Optional: on the Administration page, list the projects under **Projects listed first in Add data**. Users can still choose any other project they can see, or type its ID.
 
 BigQuery cannot query across locations, so Wayfinder keeps a working data set for each location it meets (for example `wayfinder_work_u1_eu` and `wayfinder_work_u1_us`), all in the install project.
 
@@ -102,6 +102,24 @@ BigQuery cannot query across locations, so Wayfinder keeps a working data set fo
 
 - **Iceberg files on Cloud Storage** need a BigLake connection. Create one with `bq mk --connection --location=EU --connection_type=CLOUD_RESOURCE wayfinder-biglake`, give the connection's service account Storage Object Viewer on the bucket, and enter `project.eu.wayfinder-biglake` under **BigLake connection** on the Administration page.
 - **Language model**: re-run the script with `--llm anthropic` (Claude API key) or `--llm vertex` (Claude on Vertex AI, billed to the project). See the [user guide](user-guide/language-model.md).
+- **AI assistants (MCP)**: see [AI assistants](#ai-assistants) below.
+- **Embedding**: on the Administration page, turn on **Embedding** and list the sites that may show dashboards, such as `https://intranet.example.com`. See the [user guide](user-guide/embedding.md).
+
+## AI assistants
+
+Your installation has its own MCP server, so Claude, ChatGPT and other assistants can work in it for the people who use it. It runs in the same Cloud Run service. There is nothing more to install, and nothing passes through anyone else's server.
+
+1. Sign in as an administrator, open **Administration**, turn on **MCP server** and save. It is off until you do.
+2. Give people its address: `https://<your address>/mcp`. That is your `run.app` address, or your own domain name. Each person also sees it in their account menu, under **AI assistants**.
+3. Each person adds the address to their assistant, signs in with the Google account they use for Wayfinder, and chooses **Allow**. On Claude Team and Enterprise plans, an owner adds the address for the organization first. See the [user guide](user-guide/ai-assistants.md#connecting).
+
+You do not need to register the assistant anywhere or change the Google sign-in client. The assistant registers itself with your installation, and Google returns to the same address as for normal sign-in.
+
+What to check:
+
+- **Assistants on the web must reach the address.** Wayfinder must answer requests from the internet over HTTPS. It cannot be behind Identity-Aware Proxy, a VPN or a Cloud Run service that is not public. If a firewall such as Cloud Armor limits who can connect, allow the assistant's addresses. Claude publishes its own [IP addresses](https://platform.claude.com/docs/en/api/ip-addresses).
+- **Use the address that the installer printed.** A service has more than one `run.app` address, and an assistant is refused at any other.
+- **If the consent screen is External and in Testing**, Google ends each person's access after 7 days. The assistant then asks them to sign in to Wayfinder again. The connection itself stays.
 
 ## Your own domain name
 
@@ -120,11 +138,11 @@ At the end the script prints three steps:
 2. **Sign-in**: add `https://<hostname>/api/auth/callback` to the OAuth client's **Authorized redirect URIs**.
 3. **Certificate**: wait until it is `ACTIVE`, 15 to 60 minutes after the A record resolves. Until then the address gives a TLS error. The script prints the command to check.
 
-Sign-in then works only at the new address. The load balancer adds about US$18 a month. To change the hostname, run the script again with the new `--hostname`: it makes a new certificate and moves the load balancer to it.
+Sign-in then works only at the new address. Assistants that were connected at the old address must connect again at the new one. The load balancer adds about US$18 a month. To change the hostname, run the script again with the new `--hostname`: it makes a new certificate and moves the load balancer to it.
 
 ## Updating
 
-Pull the latest code and run the script again with the same options. Existing resources, secrets and data are kept.
+Pull the latest code and run the script again with the same options. Existing resources, secrets and data are kept. See the [release notes](release-notes.md) for anything to do after a new version.
 
 ## Removing Wayfinder
 
@@ -156,7 +174,6 @@ Then delete the `wayfinder_work_*` and `wayfinder_out_*` BigQuery data sets, the
 - **The build fails with a permission error on the build service account**: newer projects build with the Compute Engine default service account, which needs the Cloud Run Builder role. Run `gcloud projects add-iam-policy-binding my-project --member serviceAccount:PROJECT_NUMBER-compute@developer.gserviceaccount.com --role roles/run.builder` (the project number is in the script's output), then run the script again. See [Cloud Run build service account](https://docs.cloud.google.com/run/docs/configuring/services/build-service-account).
 - **"Access blocked: app is not verified" or "not a test user"**: the consent screen is External. Add the person under **Test users**, or use Internal. See [Who can sign in](#who-can-sign-in).
 - **An IAM binding is refused for `domain:` or `group:`**: an organization policy limits which domains can be granted roles. Use `--grant-group` with a group in your organization, or grant BigQuery Job User to people one at a time.
-
-- **"Allow unauthenticated" refused**: an organization policy blocks public Cloud Run services. Wayfinder signs people in itself, so ask for an exception for this service, or put it behind Identity-Aware Proxy.
+- **"Allow unauthenticated" refused**: an organization policy (domain restricted sharing) blocks public Cloud Run services. Nobody can sign in, and no assistant can connect, until this is changed. Wayfinder signs people in itself, so Cloud Run does not need to check them too. If your organization agrees, run `gcloud run services update wayfinder --no-invoker-iam-check --region europe-west2 --project my-project`. See [public access](https://docs.cloud.google.com/run/docs/authenticating/public). Identity-Aware Proxy also works for people, but not for assistants or embedded dashboards.
 - **Sign-in says redirect_uri_mismatch**: the client's redirect URI must match the address the script printed exactly.
-- **Create data set fails with a permission error**: check `wayfinder-dataform` can read the source table and that the Dataform service agent has Service Account Token Creator on it (the script grants this).
+- **Publishing fails with a permission error**: check `wayfinder-dataform` can read the source table and that the Dataform service agent has Service Account Token Creator on it (the script grants this).

@@ -34,7 +34,7 @@ def test_continuous_numbers_score_from_histogram_but_integer_keys_do_not():
     cols = [Column("price", "FLOAT64"), Column("id", "INT64")]
     stats = {"_rows": 100, "c0_nulls": 0, "c0_distinct": 100, "c0_min": 0.0, "c0_max": 10.0, "c0_top": [],
              "c1_nulls": 0, "c1_distinct": 100, "c1_min": 1, "c1_max": 100, "c1_top": []}
-    hist = {"price": [(b, 5) for b in range(1, 21)], "id": [(b, 5) for b in range(1, 21)]}
+    hist = {"price": [(b, 5) for b in range(20)], "id": [(b, 5) for b in range(1, 21)]}
     price, ident = p.summarise(cols, stats, hist)
     assert price.information_potential > 0.99
     assert ident.information_potential == 0.0
@@ -69,7 +69,7 @@ def test_summarise_with_histogram():
                                                    {"value": "York", "count": 4}],
         "c2_avglen": 5, "c2_as_number": 0, "c2_as_date": 0, "c2_as_bool": 0, "c2_as_geo": 0,
     }
-    hist = {"amount": [(1, 3), (20, 7)]}
+    hist = {"amount": [(0, 3), (19, 7)]}
     out = p.summarise(cols, stats, hist)
     assert [a.kind for a in out] == ["number", "date", "string"]
     assert len(out[0].histogram) == p.HISTOGRAM_BUCKETS

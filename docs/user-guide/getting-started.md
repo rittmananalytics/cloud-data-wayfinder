@@ -2,7 +2,7 @@
 
 ## Signing in
 
-If your installation uses Google sign-in, open Wayfinder and choose **Sign in with Google**. Wayfinder reads BigQuery and Cloud Storage with your own Google account, so you see only the projects, data sets and buckets you can already read in Google Cloud.
+If your installation uses Google sign-in, open Wayfinder and choose **Sign in with Google**. Wayfinder reads BigQuery and Cloud Storage with your own Google account, so you see only the data that you can already read in Google Cloud.
 
 ![The sign-in page](../images/sign-in.png)
 
@@ -10,50 +10,81 @@ An installation without sign-in has one local user, who is also the administrato
 
 ## The screen
 
-The dark bar at the top is on every page:
+The bar at the top is on every page.
 
 | Item | What it does |
 |---|---|
-| **cloud data wayfinder** logo | Goes back to the Catalog |
-| Search box | Searches data sets, attributes and tags as you type. See [Searching](catalog.md#searching) |
-| Gear | Administration (administrators only) |
+| **Library**, **Analyze**, **Wrangle**, **Dashboards** | The four areas. The tab for the area you are in is filled |
+| **Search or ask** | Finds data sets, columns and dashboards. See [Search](#search) |
+| Pin | Your pinned data sets and dashboards. Shows once you have pinned one |
 | **?** | Opens this guide at the page for the screen you are on |
-| Person | Your name, role and **Sign out** |
+| Gear | Administration, for administrators only |
+| Your initials or picture | Your name and role, **AI assistants** if they are turned on, and **Sign out** |
 
 ## The four areas
 
-1. **Catalog**: find data sets, see what they contain, and add new ones.
-2. **Explore**: look at one data set attribute by attribute, and refine it to the records you care about.
-3. **Transform**: clean and reshape a data set, then save the result as a new table.
-4. **Discover**: build pages of charts and tables in a project, and share them.
+1. **Library**: find a data set, see what it holds, and add new ones.
+2. **Analyze**: look at one data set column by column, draw charts, and find patterns.
+3. **Wrangle**: clean and reshape a data set, then publish the result as a new one.
+4. **Dashboards**: put charts, tables and maps on pages, and share them.
 
-You can move between Explore, Transform and Discover with the links at the top right of each page.
+**Analyze** and **Wrangle** open on a list of your data sets. Choose one to start. To change data set later, choose the name at the top of the page.
+
+## Search
+
+Choose **Search or ask**, or press Ctrl+K (Cmd+K on a Mac), from any page.
+
+![Search](../images/search.png)
+
+Type part of a name. Results are grouped: columns, data sets, dashboards, and filters for the Library and for dashboards. Use the arrow keys and Enter, or click. **Search the Library** lists every data set that matches.
+
+Before you type, it lists your recent work.
+
+If your administrator has turned on a language model, you can also type a question. See [Language model](language-model.md#ask).
+
+## A first session
+
+1. In the Library, choose **Add data** and add a BigQuery table or a file. See [Adding data](library.md#adding-data).
+2. Wait while Wayfinder reads it. Large tables take a minute or two.
+3. Choose the eye beside its name to see the first rows, or its name to see its details.
+4. Choose **Analyze**. Click a column to see its values, then click a value to filter by it.
+5. Choose **Wrangle** to fix values, or **Chart** to draw a chart and add it to a dashboard.
 
 ## Terms
 
 | Term | Meaning |
 |---|---|
-| Data set | A BigQuery table or view, a set of Cloud Storage files, or an uploaded file, registered in the Catalog |
-| Attribute | A column of a data set |
-| Record | A row of a data set |
-| Sample | A random sample of up to 1 million records (set by your administrator) that Wayfinder copies when it profiles a data set. Explore, Transform and Discover work on the sample |
-| Profile | Statistics for each attribute: type, distinct values, missing values, range and most common values |
-| Refinement | A filter, such as `city: London` or `price 10–20`. Refinements show as chips under **Refined by** |
-| Project | A group of data sets with pages of components, in Discover |
-| Working data set | A BigQuery data set Wayfinder creates for you (`wayfinder_work_…`) to hold samples, external tables and uploaded files |
+| Data set | A BigQuery table or view, a set of Cloud Storage files, or a file from your computer, listed in the Library |
+| BigQuery dataset (one word) | A folder of tables in BigQuery |
+| Sample | A copy of up to 1 million random rows that Wayfinder makes when you add a data set. Your administrator sets the size |
+| Filter | A condition that keeps some rows, such as "city is London" |
+| Step | One change to a data set in Wrangle, such as "Upper case city" |
+| Publish | Run the steps on the whole source table and save the result as a new data set |
+| Item | One chart, table, map or set of numbers on a dashboard |
+| Working dataset | A BigQuery dataset that Wayfinder creates for you (`wayfinder_work_…`) to hold samples, tables over files, and uploads |
 
 ## Samples
 
-When you add a data set, Wayfinder copies a random sample of up to 1 million records into your working data set and profiles it. Explore, Transform and Discover all work on this sample, so they stay fast and cheap on large tables. If the source has more records than the sample, Explore shows both counts.
+Analyze, Wrangle and Dashboards work on the sample, so they stay fast and cheap on large tables. If the source has more rows than the sample, the page shows both numbers.
 
-- Your administrator sets the sample size (**Rows sampled from each source table**).
-- **Re-profile** in Quick Look takes a new sample, for example after the source table changes.
-- To work on every record, use **Create data set…** in [Transform](transform.md#saving-the-result), which runs on the full source table.
+- To take a new sample after the source changes, choose **Profile again** in the data set's details.
+- To work on every row, [publish](wrangle.md#publishing) from Wrangle. It runs on the whole source table.
 
-## A first session
+## Moving from version 1
 
-1. In the Catalog, choose **+ Data set** and add a BigQuery table or a file. See [Adding data](catalog.md#adding-data).
-2. Wait for the card's status to change from **profiling** to ready (a minute or two for large tables).
-3. Click the card to open its Quick Look, then choose **Explore**.
-4. Click a value in any tile to refine. Every other tile updates.
-5. Choose **Transform** to fix values, or **New project with this data set** in the Quick Look to start a Discover page.
+| Version 1 | Version 2 |
+|---|---|
+| Catalog | Library |
+| Explore | Analyze |
+| Transform | Wrangle |
+| Projects and Discover pages | Dashboards |
+| Analyze (forecasts, anomalies and so on) | Insights, a tab in Analyze |
+| Attributes and records | Columns and rows |
+| Refinements | Filters |
+| Scratchpad | Chart, a tab in Analyze |
+| Create data set | Publish data set |
+| Commit to project | Use in Analyze only |
+| Container | Tabs |
+| Linked data sets | Joined data sets |
+
+Your data sets, steps, dashboards, bookmarks and schedules carry over. Links to version 1 pages open the pages that replaced them.

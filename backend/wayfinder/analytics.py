@@ -50,7 +50,7 @@ def robust_scores(values: list[float]) -> tuple[float, float, list[float | None]
 
 def _check_bigquery(explorer: Explorer) -> None:
     if type(explorer.wh).__name__ == "LocalWarehouse":
-        raise ExploreError("Analyze needs BigQuery. It is not available in local mode.")
+        raise ExploreError("This needs BigQuery. It is not available in local mode.")
 
 
 def measure_sql(fn: str, attribute: str, columns: dict[str, prof.Column]) -> str:
@@ -60,7 +60,7 @@ def measure_sql(fn: str, attribute: str, columns: dict[str, prof.Column]) -> str
         return "COUNT(*)"
     col = columns.get(attribute)
     if col is None:
-        raise ExploreError(f"Unknown attribute: {attribute}")
+        raise ExploreError(f"Unknown column: {attribute}")
     if not col.is_numeric or col.repeated:
         raise ExploreError(f"{attribute} must be a number to {fn} it")
     return f"{fn.upper()}(CAST({prof.quote(attribute)} AS FLOAT64))"
@@ -71,7 +71,7 @@ def series_sql(table: str, columns: dict[str, prof.Column], date_attr: str, grai
     """One row per period: t (TIMESTAMP) and v (the measure)."""
     col = columns.get(date_attr)
     if col is None:
-        raise ExploreError(f"Unknown attribute: {date_attr}")
+        raise ExploreError(f"Unknown column: {date_attr}")
     if not col.is_date or col.repeated or col.bq_type == "TIME":
         raise ExploreError(f"{date_attr} must be a date or time")
     grain = grain.upper()
@@ -108,7 +108,7 @@ class Analyst:
         points = [{"t": _ts(r["t"]), "v": _num(r["v"])} for r in rows if r["v"] is not None]
         if len(points) < MIN_POINTS:
             raise ExploreError(f"Need at least {MIN_POINTS} periods with data; there are {len(points)}. "
-                               "Try a finer grain or fewer refinements.")
+                               "Try a finer grain or fewer filters.")
         return ds, sql, points
 
     def forecast(self, dataset_id: str, date_attr: str, grain: str, fn: str, attribute: str,
@@ -162,7 +162,7 @@ class Analyst:
         refinements = self.ex.resolve(ds, columns, refinements)
         col = columns.get(group_attr)
         if col is None:
-            raise ExploreError(f"Unknown attribute: {group_attr}")
+            raise ExploreError(f"Unknown column: {group_attr}")
         if not col.is_groupable or col.repeated:
             raise ExploreError(f"Cannot group by {group_attr}")
         measure = measure_sql(fn, attribute, columns)
@@ -175,8 +175,8 @@ class Analyst:
         key = ["outliers", dataset_id, ds.get("profiled_at"), sql]
         rows = self.ex._cached(key, lambda: self.ex._q(ds, sql))
         if len(rows) > MAX_GROUPS:
-            raise ExploreError(f"{group_attr} has more than {MAX_GROUPS:,} values. Choose an attribute with fewer, "
-                               "or refine the data first.")
+            raise ExploreError(f"{group_attr} has more than {MAX_GROUPS:,} values. Choose a column with fewer, "
+                               "or filter the data first.")
         rows = [r for r in rows if r["v"] is not None]
         if len(rows) < MIN_GROUPS:
             raise ExploreError(f"Need at least {MIN_GROUPS} groups to compare; there are {len(rows)}.")
@@ -210,13 +210,13 @@ class Analyst:
         refinements = self.ex.resolve(ds, columns, refinements)
         dims = [d for d in dict.fromkeys(dimensions) if d]
         if not dims:
-            raise ExploreError("Choose at least one attribute to break the change down by")
+            raise ExploreError("Choose at least one column to break the change down by")
         if len(dims) > MAX_DIMENSIONS:
-            raise ExploreError(f"Choose at most {MAX_DIMENSIONS} attributes")
+            raise ExploreError(f"Choose at most {MAX_DIMENSIONS} columns")
         for d in dims:
             c = columns.get(d)
             if c is None:
-                raise ExploreError(f"Unknown attribute: {d}")
+                raise ExploreError(f"Unknown column: {d}")
             if not c.is_groupable or c.repeated:
                 raise ExploreError(f"Cannot break down by {d}")
         metric = "1" if fn == "count" else f"CAST({prof.quote(attribute)} AS FLOAT64)"
@@ -225,12 +225,12 @@ class Analyst:
         where = where_sql(refinements, columns)
         if compare == "refined":
             if not where:
-                raise ExploreError("Refine the data first: key drivers compares the refined records with the rest")
+                raise ExploreError("Filter the data first: key drivers compares the filtered rows with the rest")
             label, filt = f"COALESCE({where}, FALSE)", ""
         elif compare == "period":
             col = columns.get(date_attr)
             if col is None or not col.is_date or col.repeated:
-                raise ExploreError("Choose a date attribute to split on")
+                raise ExploreError("Choose a date column to split on")
             try:
                 day = dt.date.fromisoformat(split[:10])
             except ValueError as exc:

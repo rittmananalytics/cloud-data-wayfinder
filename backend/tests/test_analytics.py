@@ -82,7 +82,7 @@ def test_series_needs_enough_points_and_valid_attributes():
 
 def test_drivers_compare_refined_records_with_the_rest():
     a, wh = analyst()
-    with pytest.raises(ExploreError, match="Refine"):
+    with pytest.raises(ExploreError, match="Filter the data"):
         a.drivers("p.d.t", "count", "", ["city"], [])
     out = a.drivers("p.d.t", "count", "", ["city", "car"], [Refinement("price", "range", lo=20)])
     assert out["overall"]["difference"] == -1 and out["drivers"][0]["segment"] == ["city=London"]
