@@ -56,17 +56,21 @@ function ChartBody({ component, baseAttrs, refinements, linked = [], width, heig
   const type = (component.config.chart_type as ChartType) ?? "column";
   const q = [...refinements, ...linked];
   const key = JSON.stringify([component.dataset_id, spec, q]);
-  const { data, error, loading } = useQuery<ChartResult>(key, () => source.chart(component, spec!, q));
+  const { data: shown, error, loading } = useQuery(key, () => source.chart(component, spec!, q).then((result) => ({ result, spec: spec!, type })));
   if (!spec) return <div className="chart-empty">Choose what this chart shows.</div>;
-  const dims = type === "scatter" ? 0 : spec.dimensions.length;
-  const first = baseAttrs.find((a) => a.name === spec.dimensions[0]?.attribute);
+  // Until the next result arrives, the last one keeps its own type: a box plot cannot draw averages.
+  const data = shown?.result;
+  const drawnSpec = shown?.spec ?? spec;
+  const drawn = !shown || JSON.stringify(shown.spec) === JSON.stringify(spec) ? type : shown.type;
+  const dims = drawn === "scatter" ? 0 : drawnSpec.dimensions.length;
+  const first = baseAttrs.find((a) => a.name === drawnSpec.dimensions[0]?.attribute);
   return (
     <div className={loading && data ? "loading-fade" : ""}>
       <Status error={error} loading={loading} empty={!data} />
       {data && (
-        <ChartView result={data} type={type} dims={dims} width={width} height={height}
-          stacked={stacks(spec)} ordered={first?.kind === "date" || first?.kind === "number"}
-          onPick={type === "scatter" || !onRefine ? undefined : (values) => onRefine(applyPick(refinements, data.dimensions ?? [], values))}
+        <ChartView result={data} type={drawn} dims={dims} width={width} height={height}
+          stacked={stacks(drawnSpec)} ordered={first?.kind === "date" || first?.kind === "number"}
+          onPick={drawn === "scatter" || !onRefine ? undefined : (values) => onRefine(applyPick(refinements, data.dimensions ?? [], values))}
           onPickRange={!onRefine ? undefined : (firstValue, lastValue) => {
             const info = data.dimensions?.[0];
             const a = info && refinementForGroup(info, firstValue);

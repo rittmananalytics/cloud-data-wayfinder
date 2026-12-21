@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, Page, Project } from "../api";
+import { flatComponents } from "./containers";
 
 type PagePatch = Partial<Pick<Page, "title" | "columns" | "components">>;
 type SaveState = "" | "saving" | "saved";
 
 const SAVE_DELAY_MS = 350;
 const UNDO_LIMIT = 50;
-/** Changes closer together than this, such as typing, are undone together. */
+/** Settings changed closer together than this, such as while typing, are undone together. */
 const UNDO_TOGETHER_MS = 800;
+
+/** The items on a page and their order. Adding, moving or removing one is always its own step to undo. */
+const itemsOf = (page: Page) => flatComponents(page.components).map((c) => c.id).join();
 
 /**
  * A dashboard and its pages. Changes show at once and are saved a moment later, one request
@@ -21,7 +25,7 @@ export function useDashboard(projectId: number) {
   const waiting = useRef(new Map<number, PagePatch>());
   const timer = useRef<number | undefined>(undefined);
   const running = useRef(false);
-  const history = useRef<{ page: Page; at: number }[]>([]);
+  const history = useRef<{ page: Page; at: number; settings: boolean }[]>([]);
   const latest = useRef(project);
   latest.current = project;
 
@@ -69,9 +73,10 @@ export function useDashboard(projectId: number) {
   const savePage = useCallback((page: Page, patch: PagePatch) => {
     const last = history.current[history.current.length - 1];
     const now = Date.now();
-    if (last && last.page.id === page.id && now - last.at < UNDO_TOGETHER_MS) last.at = now;
+    const settings = itemsOf(page) === itemsOf({ ...page, ...patch });
+    if (last && last.page.id === page.id && settings && last.settings && now - last.at < UNDO_TOGETHER_MS) last.at = now;
     else {
-      history.current = [...history.current, { page, at: now }].slice(-UNDO_LIMIT);
+      history.current = [...history.current, { page, at: now, settings }].slice(-UNDO_LIMIT);
       setUndoable(history.current.length);
     }
     put(page, patch);

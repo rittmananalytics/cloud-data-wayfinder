@@ -183,8 +183,11 @@ export default function ItemEditor({ item, datasets, attrsFor, onChange, onClose
       )}
       {attrs.length > 0 && item.type === "pivot" && (
         <>
-          <Choose label="Down the side" value={(cfg.rows as string) ?? ""} columns={pivotColumns(attrs).filter((a) => a.name !== cfg.columns)} onChange={(rows) => patch({ rows })} />
-          <Choose label="Across the top" value={(cfg.columns as string) ?? ""} none="Nothing" columns={pivotColumns(attrs).filter((a) => a.name !== cfg.rows)} onChange={(c) => patch({ columns: c || null })} />
+          {/* Choosing the column that is on the other side swaps the two. */}
+          <Choose label="Down the side" value={(cfg.rows as string) ?? ""} columns={pivotColumns(attrs)}
+            onChange={(rows) => patch(rows === cfg.columns ? { rows, columns: cfg.rows || null } : { rows })} />
+          <Choose label="Across the top" value={(cfg.columns as string) ?? ""} none="Nothing" columns={pivotColumns(attrs)}
+            onChange={(c) => patch(c && c === cfg.rows ? { rows: cfg.columns ?? "", columns: c } : { columns: c || null })} />
           <MeasureRow label="Show" value={measure} attrs={attrs} onChange={(m) => patch({ measure: m })} />
         </>
       )}

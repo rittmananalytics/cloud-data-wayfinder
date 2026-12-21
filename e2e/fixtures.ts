@@ -59,3 +59,56 @@ export async function open(page: Page, path: string) {
   await page.goto(path);
   await page.waitForLoadState("networkidle");
 }
+
+/** Open a menu button and choose one of its lines. */
+export async function menu(page: Page, button: string | RegExp, item: string | RegExp) {
+  await page.getByRole("button", { name: button, exact: typeof button === "string" }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: item }).or(page.getByRole("menu").getByRole("menuitemradio", { name: item })).first().click();
+}
+
+/** The row of filters on Analyze, Wrangle, or a dashboard's first data set. */
+export const trail = (page: Page) => page.getByRole("group", { name: /^Filters on / }).first();
+
+/** The rows and columns that the steps on the Wrangle page give, such as "480 rows, 11 columns". */
+export const result = (page: Page) => page.getByRole("complementary", { name: "Steps" }).getByText(/^Result: /);
+
+export const steps = (page: Page) => page.getByRole("list", { name: "Steps in order" }).getByRole("listitem");
+
+/** Choose a tool above the grid on the Wrangle page. */
+export const tool = (page: Page, name: string) =>
+  page.getByRole("toolbar", { name: "Add a step" }).getByRole("button", { name, exact: true });
+
+/** Open the panel for one column on the Wrangle page. */
+export async function changeColumn(page: Page, name: string) {
+  await page.locator(".data-grid thead").getByRole("button", { name: `Change ${name}`, exact: true }).click();
+  return page.getByRole("complementary", { name: `Change ${name}`, exact: true });
+}
+
+/** One item on a dashboard, by its title. */
+export const frame = (page: Page, title: string) => page.getByRole("region", { name: title, exact: true });
+
+/** The first large number of a Numbers item. */
+export const number = (page: Page, title = "Key numbers") => frame(page, title).locator(".number-value").first();
+
+/** The panel beside a dashboard that is being edited. */
+export const editPanel = (page: Page) => page.getByRole("complementary", { name: "Edit dashboard" });
+
+/** The settings of the chosen item. */
+export const settings = (page: Page) => editPanel(page).getByRole("region", { name: "Item settings" });
+
+/** Add an item at the end of the page, and give it a title. The page must be in edit mode. */
+export async function addItem(page: Page, type: string, title: string) {
+  await editPanel(page).getByRole("region", { name: "Add to this page" }).getByRole("button", { name: type, exact: true }).click();
+  await settings(page).getByLabel("Title").fill(title);
+  await expect(frame(page, title)).toBeVisible();
+}
+
+/** Leave edit mode once every change is saved. */
+export async function done(page: Page) {
+  await expect(page.getByText("Changes saved")).toBeVisible();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(editPanel(page)).toHaveCount(0);
+}
+
+/** The address of a dashboard with filters on its data sets. */
+export const filtered = (url: string, filters: Record<string, unknown[]>) => `${url}?r=${enc(JSON.stringify(filters))}`;
