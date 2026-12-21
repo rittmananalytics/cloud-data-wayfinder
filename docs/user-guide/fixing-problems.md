@@ -1,87 +1,100 @@
-# Troubleshooting
+# Fixing problems
 
-Most messages come straight from BigQuery or Cloud Storage. This page lists the common ones and what to do.
+Most messages come straight from BigQuery or Cloud Storage. This page lists the common ones.
 
 ## Signing in
 
 | Message | What to do |
 |---|---|
-| Accounts from *domain* cannot sign in to this Wayfinder | Your administrator limits sign-in to some email domains. Sign in with an account from an allowed domain, or ask them to add yours |
-| Allow Wayfinder to use BigQuery and Cloud Storage when you sign in | Sign in again and tick every permission Google asks for |
-| Sign in again so Wayfinder can use your Google access | Your Google access has expired or was withdrawn. Sign out and sign in again |
-| Your Wayfinder account is disabled. Ask an administrator. | An administrator has disabled your account. See [Users](administration.md#users) |
-| Google sign-in is not set up | The installation is missing its OAuth client. See the [install guide](https://github.com/rittmananalytics/cloud-data-wayfinder/blob/main/docs/install.md) |
+| Accounts from *domain* cannot sign in to this Wayfinder | Use an account from an allowed domain, or ask an administrator to add yours |
+| Allow Wayfinder to use BigQuery and Cloud Storage when you sign in | Sign in again, and tick every permission that Google asks for |
+| Sign in again so Wayfinder can use your Google access | Your Google access has ended. Sign out and in again |
+| Your Wayfinder account is disabled. Ask an administrator. | See [People](administration.md#people) |
+| Google sign-in is not set up | The installation has no OAuth client. See the [install guide](https://github.com/rittmananalytics/cloud-data-wayfinder/blob/main/docs/install.md) |
 
 ## Access denied
 
-Wayfinder reads data with your own Google account. If BigQuery says **Access Denied** or **Permission denied**, your account cannot read that table, view or file. Ask the owner of the Google Cloud project for:
+Wayfinder reads data with your own Google account. **Access Denied** or **Permission denied** means that your account cannot read that table, view or file. Ask the owner of the Google Cloud project for:
 
-- **BigQuery Data Viewer** on the data set, to read tables.
+- **BigQuery Data Viewer** on the dataset, to read tables.
 - **Storage Object Viewer** on the bucket, to read files.
-- **BigQuery Job User** on the project that runs queries (shown on the Administration page), to run queries.
+- **BigQuery Job User** on the billing project, to run queries.
 
-A view also needs read access to the tables it reads, unless it is an authorised view.
+A view also needs read access to the tables behind it, unless it is an authorised view.
 
 ## Buckets and files
 
 | Message | What to do |
 |---|---|
-| Your account cannot list the buckets in *project*. Open a bucket you can read by name instead. | You can read some buckets but not list them all. Type the bucket name in **Bucket to open** and choose **Open** |
-| URI must start with gs:// | Enter a Cloud Storage address such as `gs://bucket/folder/file.csv` |
-| Iceberg tables need WAYFINDER_BIGLAKE_CONNECTION to be set | Ask your administrator to set the BigLake connection |
-| Error while reading data … CSV | The file does not parse as the format chosen. Check the delimiter, quoting and header. Text with line breaks inside quotes is supported |
+| Your account cannot list the buckets in *project* | Type the bucket's name under **Bucket to open** and choose **Open** |
+| URI must start with gs:// | Enter an address such as `gs://bucket/folder/file.csv` |
+| Iceberg tables need a BigLake connection | Ask an administrator to set it |
+| Error while reading data … CSV | The file does not match the format. Check the delimiter, quotes and header |
+| The file is larger than 30 MB | Put it in Cloud Storage and add it from there |
+| A table named *name* already exists | Enter another table name |
 
-## Location
+Formulas in an Excel file are read as their last saved values.
+
+## Locations
 
 BigQuery cannot join or copy data between locations, such as `EU` and `europe-west2`.
 
-- Wayfinder keeps a working data set for each location you use, so samples stay next to their source.
 - For Cloud Storage files, choose the **BigQuery location** that matches the bucket.
-- **Linked data sets must be in the same location**: a link in Discover can only join data sets in the same location.
-- Export to a BigQuery table in the same location as the data set.
+- Data sets that you join must be in the same location.
+- Export to a BigQuery dataset in the same location as the data.
 
 ## Google Sheets
 
-A BigQuery external table over a Google Sheet needs Google Drive access as well as BigQuery access. If you see "This table reads a Google Sheet or Drive file":
+A BigQuery table over a Google Sheet needs access to Google Drive too. If you see "This table reads a Google Sheet or Drive file":
 
-1. Sign out of Wayfinder and sign in again. Tick the Google Drive permission when Google asks.
+1. Sign out of Wayfinder and in again. Tick the Google Drive permission when Google asks.
 2. Check that the sheet is shared with your Google account.
-3. Without Google sign-in, share the sheet with the account Wayfinder runs as.
+3. To publish from such a table, share the sheet with the Dataform service account too.
 
-## Uploads
+Without Google sign-in, share the sheet with the account that Wayfinder runs as.
 
-| Message | What to do |
-|---|---|
-| The file is larger than 30 MB. Put it in Cloud Storage and add it from there. | Upload the file to a bucket, then use the Cloud Storage files tab |
-| A table named *name* already exists. Enter a different table name. | Enter a new table name on the Create step |
-| Choose at least one attribute to include. | Tick at least one attribute on the Preview step |
+## A histogram without its first bar
 
-An Excel file is read from its first sheet unless you choose another. Formulas are read as their last saved values.
+Before version 2.0, histograms of some number and date columns left out the first bar. Choose **Profile again** in the data set's details to correct data sets that you added before then.
 
-## Analyze
+## Insights
 
 | Message | What to do |
 |---|---|
-| Analyze needs BigQuery. It is not available in local mode. | Use a BigQuery installation |
-| Key drivers needs a count or a sum | Choose **Number of records** or a sum as the measure |
-| Enter the split date as YYYY-MM-DD | Type the date in that form |
-| Not enough data, or a BigQuery error about the time series | Forecast and anomaly detection need enough periods with data. Choose a coarser grain or remove refinements |
+| Needs BigQuery | This insight is not available in local mode |
+| Not enough data, or an error about the time series | Choose a longer period, such as month in place of week, or remove filters |
+| A function is not found or not enabled | Ask an administrator. The billing project must allow BigQuery AI functions |
 
-The BigQuery AI functions need the project that runs queries to allow them. If BigQuery says a function is not found or not enabled, ask your administrator.
+## Publishing
 
-## Dataform
-
-**Create data set…** in Transform runs in Dataform as the service account your administrator set.
+Publishing runs in Dataform, as the service account that your administrator set.
 
 | Message | What to do |
 |---|---|
-| Dataform is not configured | Ask your administrator to set the Dataform region, repository and service account |
-| Dataform could not compile the script | A step does not compile. Use **Show SQL** to find it, then edit or delete the step |
-| A run fails with Access Denied | The Dataform service account needs **BigQuery Data Viewer** on the source data set and **BigQuery Data Editor** on the output data set |
-| *table* already exists. Choose a new table name. | Enter a different table name |
+| Dataform is not configured | Ask an administrator to set the region, repository and service account |
+| Dataform could not compile the steps | Look for a step that is marked, then change or delete it |
+| Access Denied during a run | The service account needs **BigQuery Data Viewer** on the source and **BigQuery Data Editor** on the output dataset |
+
+## Embedding
+
+| What you see | What to do |
+|---|---|
+| **Get embed code** does not show | An administrator must turn on [embedding](administration.md#embedding) |
+| The browser refuses to show the frame | Add the site to **Sites that may show them**. Give `https://` and the port, if it has one |
+| This dashboard is no longer available here | The embed was turned off, or the dashboard was deleted |
+| The token for this dashboard is not valid | Check the signing secret, that the token is signed with HS256, and that it has `exp` |
+| The token for this dashboard must expire within 24 hours | Use a shorter time |
+
+## AI assistants
+
+| What you see | What to do |
+|---|---|
+| The assistant cannot reach the address | Check that Wayfinder is open to the internet over HTTPS, and that the address ends in `/mcp` |
+| **AI assistants** is not in your account menu | An administrator must turn on the [MCP server](administration.md#ai-assistants) |
+| The person's Google sign-in has expired | Sign in to Wayfinder again in your browser, then ask again |
 
 ## Something else
 
-- **Updating…** that does not clear: reload the page. Refinements are kept in the address.
-- A data set stuck on **profiling** or showing **error**: open its Quick Look and choose **Re-profile**.
+- A page that keeps updating: reload it. Filters are kept in the address.
+- A data set that stays unfinished or shows an error: open its details and choose **Profile again**.
 - Report a problem on [GitHub](https://github.com/rittmananalytics/cloud-data-wayfinder/issues).

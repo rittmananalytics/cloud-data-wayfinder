@@ -1,5 +1,54 @@
 # Cloud Data Wayfinder release notes
 
+## v2.0 (2026-12-21)
+
+A new design for every screen, clearer names, and two new optional features: embedding and an MCP server for AI assistants.
+
+### New names
+
+| Version 1 | Version 2 |
+|---|---|
+| Catalog, Data Sets | Library |
+| Explore | Analyze |
+| Analyze (the panel in Explore) | Insights |
+| Transform | Wrangle |
+| Projects, Discover | Dashboards |
+| Attribute, record, refinement | Column, row, filter |
+| Create data set | Publish data set |
+| Commit to project | Use in Analyze only |
+
+Old addresses and bookmarks open the new pages.
+
+### Changed
+
+- **Look.** White work area, indigo accent, square corners, and the four areas as tabs along the top.
+- **Library.** A list with filters above it, and the details of the chosen data set beside it. The eye button shows the first rows of a data set in a wide window.
+- **Filters.** One filter row on every page. It shows each filter in order, with the number of rows left after it.
+- **Analyze.** One row for each column, with its distribution, how full it is and a typical value. Charts and Insights are tabs on the same page.
+- **Wrangle.** The steps are listed on the left as a path. Choose a step to see the data at that point.
+- **Dashboards.** A project and its pages are now one thing, a dashboard. It opens for viewing; choose **Edit** to change it, with undo.
+- **User guide.** Rewritten for the new screens, with new pages on filters, Insights, embedding and AI assistants. All screenshots are new.
+
+### New
+
+- **AI assistants.** An MCP server at `/mcp` lets Claude, ChatGPT and other assistants add data sets, wrangle, publish, and build dashboards. Each person signs in with Google when they connect, and the assistant has only that person's access. It is part of every installation, at that installation's own address. Off by default; see [AI assistants](install.md#ai-assistants) in the install guide.
+- **Embedding.** Show a dashboard, or one item from it, in another web application. Use a key in the code, or a token signed by your server that can limit the rows. Off by default; the administrator lists the allowed sites.
+
+### Fixed
+
+- Histograms could lose their first bar. Data sets added before this version need **Profile again** in their Library menu.
+- On Cloud Run, the lists of bookmarks, snapshots and galleries returned "not found".
+- When Cloud Run ran several copies of the server, a setting changed on the Administration page reached only one of them until the others restarted. It now reaches all of them within 5 seconds. The same applies to a person's access after they sign in again.
+- Two copies that set up the same tables at once could show an error on the first visit.
+
+### After upgrading
+
+1. Run `deploy/install.sh` again with the same options. It keeps your data and settings. Database changes are made at the first start.
+2. Choose **Profile again** on data sets where a histogram looks wrong.
+3. To use AI assistants or embedding, turn them on under **Administration**.
+
+**Tests.** Playwright: 112 criteria.
+
 ## v1.5 (2026-12-20)
 
 - **Join** (Transform). Adds attributes from another data set in the Catalog, matched on up to four key pairs. Keep all records here, matching records only, or all records from both. One match per record (on by default) stops records repeating. A prefix avoids name clashes. Both data sets must be in the same location.

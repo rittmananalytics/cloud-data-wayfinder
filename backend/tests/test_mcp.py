@@ -415,3 +415,23 @@ def test_off_closes_the_sign_in_pages_too(signed):
     assert rpc(client, "tools/list", **bearer(r.json()["access_token"])).status_code == 404
     assert register(client).status_code == 404
     client.put("/api/admin/settings", json={"values": {"mcp": "on"}})
+
+
+# Several copies of the server, as on Cloud Run
+
+def test_a_setting_changed_on_another_copy_of_the_server_applies_here(signed, monkeypatch):
+    client, system, _, _ = signed
+    assert client.get("/.well-known/oauth-protected-resource/mcp").status_code == 200
+    system.save_settings({"mcp": "off"}, "ann@example.com")  # what another copy does
+    monkeypatch.setattr(api, "SETTINGS_SECONDS", 0)
+    assert client.get("/.well-known/oauth-protected-resource/mcp").status_code == 404
+    system.save_settings({"mcp": None}, "ann@example.com")
+    assert client.get("/.well-known/oauth-protected-resource/mcp").status_code == 200
+
+
+def test_signing_in_again_on_another_copy_gives_new_google_access_here(signed):
+    _, system, ann, _ = signed
+    first = api.workspace_for(system.get_user(ann.id))
+    assert api.workspace_for(system.get_user(ann.id)) is first
+    system.sign_in("ann@example.com", "Ann", "", "new access", [])
+    assert api.workspace_for(system.get_user(ann.id)) is not first

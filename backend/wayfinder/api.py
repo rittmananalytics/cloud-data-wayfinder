@@ -12,6 +12,7 @@ import logging
 import re
 import secrets
 import threading
+import time
 import uuid
 from dataclasses import dataclass
 from functools import lru_cache
@@ -105,17 +106,29 @@ def get_system() -> SystemStore:
     return SystemStore(Database(get_settings().meta_db))
 
 
-_settings_cache: list[Settings] = []
-_workspaces: dict[int, "Workspace"] = {}
+# Cloud Run can run several copies of the server. Each one reads the administrator's
+# settings again after this many seconds, so a change made on one copy reaches them all.
+SETTINGS_SECONDS = 5
+_settings_cache: list[tuple[float, dict[str, str], Settings]] = []  # when read, saved values, settings
+_workspaces: dict[int, tuple[str, "Workspace"]] = {}  # with the Google access it was made with
 _shared_workspaces: dict[str, "Workspace"] = {}
 _workspace_lock = threading.RLock()
 
 
 def effective_settings() -> Settings:
     """Environment settings with the administrator's saved values applied."""
-    if not _settings_cache:
-        _settings_cache.append(apply_overrides(get_settings(), get_system().get_settings()))
-    return _settings_cache[0]
+    cached = _settings_cache[0] if _settings_cache else None
+    if cached and time.monotonic() - cached[0] < SETTINGS_SECONDS:
+        return cached[2]
+    saved = get_system().get_settings()
+    if cached and saved == cached[1]:
+        settings = cached[2]
+    else:
+        if cached:
+            reset_workspaces()
+        settings = apply_overrides(get_settings(), saved)
+    _settings_cache[:] = [(time.monotonic(), saved, settings)]
+    return settings
 
 
 def reset_workspaces() -> None:
@@ -258,7 +271,7 @@ def get_workspace(request: Request, user: User = Depends(current_user)) -> Works
                 share["email"] != user.email.lower() and owner.id != user.id):
             raise HTTPException(404, "This shared dashboard is not available to you")
         if owner.id != user.id:
-            key = f"{user.id}:share:{share_id}:{share['role']}"
+            key = f"{user.id}:share:{share_id}:{share['role']}:{user.access}"
             with _workspace_lock:
                 ws = _shared_workspaces.get(key)
                 if ws is None:
@@ -270,9 +283,11 @@ def get_workspace(request: Request, user: User = Depends(current_user)) -> Works
 def workspace_for(user: User) -> Workspace:
     """A user's own workspace, with their Google access."""
     with _workspace_lock:
-        ws = _workspaces.get(user.id)
-        if ws is None:
-            ws = _workspaces[user.id] = _build_workspace(user)
+        access, ws = _workspaces.get(user.id, ("", None))
+        if ws is None or access != user.access:  # signed in again, perhaps on another copy of the server
+            _drop_workspaces(user.id)
+            ws = _build_workspace(user)
+            _workspaces[user.id] = (user.access, ws)
         return ws
 
 

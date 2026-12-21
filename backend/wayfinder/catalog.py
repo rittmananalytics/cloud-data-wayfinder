@@ -271,7 +271,7 @@ class Catalog:
         if not uri.startswith("gs://"):
             raise CatalogError("URI must start with gs://")
         if fmt == "ICEBERG" and not self.settings.biglake_connection:
-            raise CatalogError("Iceberg tables need WAYFINDER_BIGLAKE_CONNECTION to be set")
+            raise CatalogError("Iceberg tables need a BigLake connection")
         work = self._work_dataset(location)
         table_id = f"{work}.ext_{_safe_name(name).lower()}"
         options = [f"format = '{fmt}'", f"uris = ['{uri}']"]

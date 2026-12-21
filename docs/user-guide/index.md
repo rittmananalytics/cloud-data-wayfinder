@@ -1,17 +1,21 @@
 # Cloud Data Wayfinder user guide
 
-Cloud Data Wayfinder finds, profiles, explores, prepares and presents data held in BigQuery and Cloud Storage. It has four areas: **Catalog**, **Explore**, **Transform** and **Discover**.
+Cloud Data Wayfinder finds, analyzes, cleans and presents data held in BigQuery and Cloud Storage. It has four areas, one for each tab at the top: **Library**, **Analyze**, **Wrangle** and **Dashboards**.
 
 | Page | What it covers |
 |---|---|
-| [Getting started](getting-started.md) | Signing in, the screen layout, the four areas and the terms used in this guide |
-| [Catalog](catalog.md) | Finding data sets, Quick Look, adding data (BigQuery, Cloud Storage, file upload), removing data |
-| [Explore](explore.md) | Attribute tiles, refining, attribute detail, the scratchpad, Analyze |
-| [Transform](transform.md) | The data grid, transform steps, the transformation editor, Create data set |
-| [Discover](discover.md) | Projects, pages, components, Refine By, links between data sets |
-| [Share](share.md) | Bookmarks, snapshots, galleries, export, sharing projects with other users |
-| [Language-model features](language-model.md) | Ask, Describe a change, Suggest description |
-| [Administration](administration.md) | Settings and users, for administrators |
-| [Troubleshooting](troubleshooting.md) | Common messages and what to do about them |
+| [Getting started](getting-started.md) | Signing in, the screen, search, a first session and the terms used here |
+| [Filters](filters.md) | The trail of filters above your data, on every page |
+| [Library](library.md) | Finding, previewing, adding and removing data sets |
+| [Analyze](analyze.md) | Columns, their values, and charts |
+| [Insights](insights.md) | Forecasts, anomalies, outliers and key drivers |
+| [Wrangle](wrangle.md) | Cleaning and reshaping data with steps, then publishing the result |
+| [Dashboards](dashboards.md) | Pages of charts, tables and maps |
+| [Sharing](sharing.md) | People, bookmarks, snapshots, galleries, export and print |
+| [Embedding](embedding.md) | Showing a dashboard inside another application |
+| [AI assistants](ai-assistants.md) | Using Wayfinder from Claude, ChatGPT and other assistants |
+| [Language model](language-model.md) | Ask, Describe a change and Suggest a description |
+| [Administration](administration.md) | Settings and people, for administrators |
+| [Fixing problems](fixing-problems.md) | Common messages and what to do about them |
 
-![The Catalog](../images/catalog-overview.png)
+![The Library](../images/library.png)

@@ -82,3 +82,17 @@ def test_postgres_schema_ignores_comments():
     out = _pg_schema("CREATE TABLE t (a TEXT, -- note; with a semicolon\n b INTEGER PRIMARY KEY AUTOINCREMENT);")
     assert [s.strip() for s in out.split(";") if s.strip()] == [
         "CREATE TABLE t (a TEXT, \n b BIGSERIAL PRIMARY KEY)"]
+
+
+@pytest.mark.skipif(not PG_URL, reason="Set WAYFINDER_TEST_PG_URL to run against Postgres")
+def test_servers_that_start_together_can_all_create_the_tables():
+    from concurrent.futures import ThreadPoolExecutor
+
+    from wayfinder.db import Database
+
+    schema = "test_together"
+    Database(PG_URL).script(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+    with ThreadPoolExecutor(8) as pool:
+        stores = list(pool.map(lambda _: MetaStore(PG_URL, schema), range(8)))
+    assert all(s.list_datasets() == [] for s in stores)
+    Database(PG_URL).script(f'DROP SCHEMA "{schema}" CASCADE')

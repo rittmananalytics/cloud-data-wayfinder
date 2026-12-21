@@ -89,6 +89,7 @@ class User:
     picture: str = ""
     role: str = "user"
     disabled: bool = False
+    access: str = ""  # changes when the user signs in with Google again
 
     @property
     def is_admin(self) -> bool:
@@ -146,7 +147,8 @@ class Cipher:
 def _user(row: dict[str, Any]) -> User:
     return User(id=int(row["id"]), email=row["email"], name=row["name"] or "",
                 picture=row["picture"] or "", role=row["role"] or "user",
-                disabled=bool(row["disabled"]))
+                disabled=bool(row["disabled"]),
+                access=_hash(row["refresh_token"])[:16] if row["refresh_token"] else "")
 
 
 class SystemStore:

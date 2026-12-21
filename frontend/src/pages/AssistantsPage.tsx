@@ -10,7 +10,7 @@ import { shortDate } from "../dashboards/words";
 const day = (seconds: number) => shortDate(new Date(seconds * 1000).toISOString());
 
 const EXAMPLES = [
-  "Add the rides table from the london data set and tell me what is in it",
+  "Add the rides table from the london dataset and tell me what is in it",
   "Remove rows with no city, group the fares by month and publish the result as Monthly fares",
   "Make a dashboard from Monthly fares with a line chart by month and a table",
 ];
@@ -64,7 +64,7 @@ export default function AssistantsPage() {
                 <ol>
                   <li>Open Connectors, then choose Add and Add custom connector.</li>
                   <li>Paste the address and choose Add.</li>
-                  <li>Choose Connect and allow access.</li>
+                  <li>Choose Connect, sign in with Google and allow access.</li>
                 </ol>
                 <p className="muted small">On Team and Enterprise plans an owner adds it first, under Organization settings, Connectors.</p>
               </div>
@@ -73,7 +73,7 @@ export default function AssistantsPage() {
                 <ol>
                   <li>Open Plugins, choose the plus button, then Add custom MCP server.</li>
                   <li>Enter a name, paste the address as the server URL and choose OAuth.</li>
-                  <li>Choose Create as a plugin, install it and allow access.</li>
+                  <li>Choose Create as a plugin and install it, then sign in with Google and allow access.</li>
                 </ol>
                 <p className="muted small">Your workspace may need an administrator to allow this.</p>
               </div>
