@@ -12,13 +12,15 @@ export function DatasetStatus({ d }: { d: Pick<Dataset, "status" | "error"> }) {
   return <span className="status">Profiling…</span>;
 }
 
-export default function DatasetTable({ label, items, compact, selected, onSelect, sort, onSort, picked, onPick, onPickAll }: {
+export default function DatasetTable({ label, items, compact, selected, onSelect, onPreview, sort, onSort, picked, onPick, onPickAll }: {
   label: string;
   items: Dataset[];
   /** Fewer columns, while the details are open beside the list. */
   compact: boolean;
   selected: string | null;
   onSelect: (id: string) => void;
+  /** Opens the first rows of a data set. */
+  onPreview: (d: Dataset) => void;
   sort?: string;
   onSort?: (sort: string) => void;
   /** In select mode: the ticked ids. */
@@ -43,6 +45,7 @@ export default function DatasetTable({ label, items, compact, selected, onSelect
             <th>Source</th>
             {head("Rows", "rows", true)}
             {!compact && <><th className="num">Columns</th><th>Contains</th>{head("Updated", "updated")}{head("Views", "views", true)}</>}
+            <th className="act"><span className="sr-only">Preview</span></th>
           </tr>
         </thead>
         <tbody>
@@ -78,6 +81,10 @@ export default function DatasetTable({ label, items, compact, selected, onSelect
                     <td className="num" title={d.popularity ? `${d.popularity} views by ${d.viewers} ${d.viewers === 1 ? "person" : "people"}` : undefined}>{(d.popularity ?? d.views).toLocaleString()}</td>
                   </>
                 )}
+                <td className="act">
+                  <button type="button" className="icon-btn" title="Preview rows" aria-label={`Preview ${d.name}`} disabled={d.status !== "ready"}
+                    onClick={(e) => { e.stopPropagation(); onPreview(d); }}><Icon name="view" size={17} /></button>
+                </td>
               </tr>
             );
           })}

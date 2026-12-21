@@ -1,14 +1,15 @@
 import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, Attribute, DatasetDetail, formatCount, Preview, Project, SuggestedDescription } from "../api";
+import { api, Attribute, DatasetDetail, formatCount, Project, SuggestedDescription } from "../api";
 import { useSession } from "../auth/session";
-import { formatValue, kindIcon, KIND_LABELS, percent } from "../analyze/format";
+import { kindIcon, KIND_LABELS, percent } from "../analyze/format";
 import Spark, { spread } from "../analyze/Spark";
 import Icon from "../components/Icon";
 import { MenuItem, Popover, Seg } from "../components/ui";
 import NewDashboardDialog from "../dashboards/NewDashboardDialog";
 import { useWorkspace } from "../workspace";
 import { DatasetStatus } from "./DatasetTable";
+import RowsPreview, { RowsTable } from "./RowsPreview";
 import { sourceLabel } from "./source";
 
 type Tab = "overview" | "columns" | "rows" | "related";
@@ -24,22 +25,6 @@ function ColumnRow({ attr }: { attr: Attribute }) {
       <Spark attr={attr} width={168} height={26} />
       <span className="muted small end">{spread(attr)}</span>
     </li>
-  );
-}
-
-function FirstRows({ id }: { id: string }) {
-  const [data, setData] = useState<Preview | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => { api.preview(id).then(setData).catch((e) => setError(String(e.message ?? e))); }, [id]);
-  if (error) return <p className="error">{error}</p>;
-  if (!data) return <p className="muted">Loading…</p>;
-  return (
-    <div className="table-scroll">
-      <table className="list plain" aria-label="First rows">
-        <thead><tr>{data.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
-        <tbody>{data.rows.map((r, i) => <tr key={i}>{data.columns.map((c) => <td key={c}>{r[c] === null ? <span className="muted">missing</span> : typeof r[c] === "object" ? JSON.stringify(r[c]) : formatValue(r[c])}</td>)}</tr>)}</tbody>
-      </table>
-    </div>
   );
 }
 
@@ -74,6 +59,7 @@ export default function DatasetPanel({ id, onClose, onPrev, onNext, onChanged }:
   const [adding, setAdding] = useState(false);
   const [tagText, setTagText] = useState("");
   const [newDashboard, setNewDashboard] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const [editing, setEditing] = useState(false);
   const [descText, setDescText] = useState("");
   const [suggested, setSuggested] = useState<SuggestedDescription | null>(null);
@@ -224,7 +210,7 @@ export default function DatasetPanel({ id, onClose, onPrev, onNext, onChanged }:
           <Seg<Tab> label="Details" value={tab} onChange={setTab} items={[
             { id: "overview", label: "Overview" },
             { id: "columns", label: `${ds.attributes.length} columns` },
-            { id: "rows", label: "First rows" },
+            { id: "rows", label: "Preview" },
             { id: "related", label: "Related" },
           ]} />
           {tab === "overview" && (
@@ -267,7 +253,12 @@ export default function DatasetPanel({ id, onClose, onPrev, onNext, onChanged }:
               </table>
             </div>
           )}
-          {tab === "rows" && <FirstRows id={ds.id} />}
+          {tab === "rows" && (
+            <>
+              <RowsTable id={ds.id} />
+              <button type="button" className="btn small start" onClick={() => setPreviewing(true)}><Icon name="expand" size={15} />Show more rows</button>
+            </>
+          )}
           {tab === "related" && (
             <ul className="related">
               {ds.related.length === 0 && <li className="muted">No other data set has columns with the same name and matching values.</li>}
@@ -282,6 +273,7 @@ export default function DatasetPanel({ id, onClose, onPrev, onNext, onChanged }:
           )}
         </>
       )}
+      {previewing && ds && <RowsPreview ds={ds} onClose={() => setPreviewing(false)} />}
       {newDashboard && ds && <NewDashboardDialog initialDataset={ds.id} onClose={() => setNewDashboard(false)} />}
     </aside>
   );

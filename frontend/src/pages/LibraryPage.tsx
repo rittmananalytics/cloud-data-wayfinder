@@ -6,6 +6,7 @@ import { PageHead, Seg } from "../components/ui";
 import DatasetPanel from "../library/DatasetPanel";
 import DatasetTable from "../library/DatasetTable";
 import LibraryFilters, { FILTER_KEYS, Filters } from "../library/filters";
+import RowsPreview from "../library/RowsPreview";
 import RecentWork from "../library/RecentWork";
 
 type View = "all" | "recent" | "popular";
@@ -23,6 +24,7 @@ export default function LibraryPage() {
   const [error, setError] = useState("");
   const [text, setText] = useState(filters.q ?? "");
   const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [previewing, setPreviewing] = useState<Dataset | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
 
@@ -149,7 +151,7 @@ export default function LibraryPage() {
         )}
         {items.length > 0 && (
           <div className={`library${selected ? " with-panel" : ""}`}>
-            <DatasetTable label="Data sets" items={items} compact={!!selected} selected={selected}
+            <DatasetTable label="Data sets" items={items} compact={!!selected} selected={selected} onPreview={setPreviewing}
               onSelect={(id) => (id === selected ? update({ ds: "" }) : select(id))}
               sort={view === "all" ? filters.sort ?? "name" : undefined} onSort={view === "all" ? (s) => update({ sort: s === "name" ? "" : s }) : undefined}
               picked={picked ?? undefined} onPick={pick}
@@ -162,6 +164,7 @@ export default function LibraryPage() {
           </div>
         )}
       </div>
+      {previewing && <RowsPreview ds={previewing} onClose={() => setPreviewing(null)} />}
     </>
   );
 }

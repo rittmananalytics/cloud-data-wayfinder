@@ -649,7 +649,7 @@ export const api = {
     call<SearchResult>(`/datasets?${new URLSearchParams(params)}`),
   detail: (id: string) => call<DatasetDetail>(`/datasets/${enc(id)}`),
   catalogHome: () => call<{ recent: Dataset[]; popular: Dataset[] }>(`/catalog/home`),
-  preview: (id: string) => call<Preview>(`/datasets/${enc(id)}/preview`),
+  preview: (id: string, limit = 10) => call<Preview>(`/datasets/${enc(id)}/preview?limit=${limit}`),
   setTags: (id: string, tags: string[]) =>
     call<string[]>(`/datasets/${enc(id)}/tags`, { method: "PUT", body: JSON.stringify({ tags }) }),
   remove: (id: string) => call(`/datasets/${enc(id)}`, { method: "DELETE" }),

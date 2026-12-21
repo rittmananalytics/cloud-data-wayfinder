@@ -4,7 +4,6 @@ import { useSession } from "../auth/session";
 import { helpPageFor } from "../help";
 import { useWorkspace } from "../workspace";
 import Avatar from "./Avatar";
-import Contours from "./Contours";
 import Icon from "./Icon";
 import Logo from "./Logo";
 import { MenuItem, Popover } from "./ui";
@@ -33,50 +32,45 @@ export default function Nav({ onSearch }: { onSearch: () => void }) {
     window.location.href = "/";
   }
 
-  const item = (to: string, name: string, icon: string, active: boolean) => (
-    <Link key={name} to={to} title={name} className={`nav-item${active ? " active" : ""}`} aria-current={active ? "page" : undefined}>
-      <Icon name={icon} /><span>{name}</span>
-    </Link>
+  const link = (to: string, name: string, icon: string, active: boolean) => (
+    <Link key={name} to={to} title={name} aria-label={name} className={`nav-icon${active ? " active" : ""}`} aria-current={active ? "page" : undefined}><Icon name={icon} size={19} /></Link>
   );
 
   return (
-    <nav className="nav" aria-label="Main">
-      <svg className="contours" viewBox="0 0 230 260" aria-hidden="true"><Contours cx={72} cy={150} rings={8} /></svg>
+    <header className="nav">
       <Link to="/" className="brand" aria-label="Cloud Data Wayfinder home"><Logo size={23} bg="#F1F2F8" /></Link>
+      <nav className="nav-tabs" aria-label="Main">
+        {MODULES.map((m) => {
+          const active = m.at.test(pathname);
+          return (
+            <Link key={m.name} to={m.to} title={m.name} className={`nav-tab${active ? " active" : ""}`} aria-current={active ? "page" : undefined}>
+              <Icon name={m.icon} size={17} /><span>{m.name}</span>
+            </Link>
+          );
+        })}
+      </nav>
+      <div className="nav-fill" />
       <button type="button" className="nav-search" onClick={onSearch} aria-label="Search or ask">
         <Icon name="search" size={15} /><span>Search or ask</span><kbd>{mac ? "⌘K" : "Ctrl K"}</kbd>
       </button>
-      {MODULES.map((m) => item(m.to, m.name, m.icon, m.at.test(pathname)))}
       {pins.length > 0 && (
-        <>
-          <h2 className="nav-heading" id="nav-pinned">Pinned</h2>
-          <ul className="nav-pins" aria-labelledby="nav-pinned">
-            {pins.map((p) => (
-              <li key={`${p.kind}:${p.ref}`}>
-                <Link className="nav-pin" to={pinPath(p)} title={p.name}><Icon name={PIN_ICONS[p.kind]} size={15} /><span>{p.name}</span></Link>
-              </li>
-            ))}
-          </ul>
-        </>
+        <Popover className="nav-icon" role="menu" align="right" label="Pinned" title="Pinned" button={<Icon name="tack" size={19} />}>
+          <p className="menu-title">Pinned</p>
+          {pins.map((p) => <MenuItem key={`${p.kind}:${p.ref}`} icon={PIN_ICONS[p.kind]} to={pinPath(p)}>{p.name}</MenuItem>)}
+        </Popover>
       )}
-      <div className="nav-fill" />
-      {item(helpPageFor(pathname), "User guide", "help", pathname.startsWith("/help"))}
-      {user?.role === "admin" && item("/admin", "Administration", "gear", pathname.startsWith("/admin"))}
+      {link(helpPageFor(pathname), "User guide", "help", pathname.startsWith("/help"))}
+      {user?.role === "admin" && link("/admin", "Administration", "gear", pathname.startsWith("/admin"))}
       {user && (
-        <Popover className="nav-user" role="menu" label="Your account" title={user.email} button={<>
-          <Avatar name={user.name || user.email} picture={user.picture} me />
-          <span>{user.name || user.email}</span>
-          <Icon name="more" size={16} />
-        </>}>
+        <Popover className="nav-user" role="menu" align="right" label="Your account" title={user.name || user.email} button={<Avatar name={user.name || user.email} picture={user.picture} me />}>
           <div className="user-menu-who">
             <strong>{user.name || user.email}</strong>
             {auth === "google" && <span className="muted">{user.email}</span>}
             <span className="muted">{user.role === "admin" ? "Administrator" : "User"}</span>
           </div>
-          {user.role === "admin" && <MenuItem icon="gear" to="/admin">Administration</MenuItem>}
           {auth === "google" && <MenuItem icon="arrow" onClick={signOut}>Sign out</MenuItem>}
         </Popover>
       )}
-    </nav>
+    </header>
   );
 }
