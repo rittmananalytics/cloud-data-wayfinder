@@ -129,13 +129,15 @@ if [ -n "$REPO" ]; then
   gcloud iam workload-identity-pools describe "$POOL" --project "$PROJECT" --location global >/dev/null 2>&1 || \
     gcloud iam workload-identity-pools create "$POOL" --project "$PROJECT" --location global \
       --display-name "Wayfinder GitHub Actions"
-  gcloud iam workload-identity-pools providers describe github --project "$PROJECT" --location global \
-    --workload-identity-pool "$POOL" >/dev/null 2>&1 || \
-    gcloud iam workload-identity-pools providers create-oidc github --project "$PROJECT" --location global \
-      --workload-identity-pool "$POOL" --display-name "GitHub" \
-      --issuer-uri "https://token.actions.githubusercontent.com" \
-      --attribute-mapping "google.subject=assertion.sub,attribute.repository=assertion.repository" \
-      --attribute-condition "assertion.repository == '$REPO'"
+  # Update a provider that exists, so that running this again works after the repository is renamed.
+  ACTION=create-oidc
+  if gcloud iam workload-identity-pools providers describe github --project "$PROJECT" --location global \
+    --workload-identity-pool "$POOL" >/dev/null 2>&1; then ACTION=update-oidc; fi
+  gcloud iam workload-identity-pools providers "$ACTION" github --project "$PROJECT" --location global \
+    --workload-identity-pool "$POOL" --display-name "GitHub" \
+    --issuer-uri "https://token.actions.githubusercontent.com" \
+    --attribute-mapping "google.subject=assertion.sub,attribute.repository=assertion.repository" \
+    --attribute-condition "assertion.repository == '$REPO'"
   gcloud iam service-accounts add-iam-policy-binding "$RUNNER" --project "$PROJECT" \
     --role roles/iam.workloadIdentityUser \
     --member "principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL/attribute.repository/$REPO" >/dev/null

@@ -31,7 +31,7 @@ Playwright starts the backend (port 8100) and the frontend (port 5180) itself. T
      --developer you@example.com --github-repo owner/wayfinder
    ```
 
-   `--developer` lets you run the suite as the test service account. `--github-repo` sets up Workload Identity Federation for GitHub Actions. Leave either out if you don't need it. The script prints the settings to use.
+   `--developer` lets you run the suite as the test service account. `--github-repo` sets up Workload Identity Federation for GitHub Actions. If you rename the repository, run the script again with the new name. Leave either out if you don't need it. The script prints the settings to use.
 
 2. Sign in as the test service account and run the suite:
 
