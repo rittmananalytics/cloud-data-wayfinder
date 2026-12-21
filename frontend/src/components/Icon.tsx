@@ -11,8 +11,6 @@ const paths: Record<string, string> = {
   help: "M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.5",
   user: "M12 12a4 4 0 1 1 0-8 4 4 0 0 1 0 8zM4 21c1-4 4.5-6 8-6s7 2 8 6",
   close: "M6 6l12 12M18 6 6 18",
-  chevronLeft: "M15 5l-7 7 7 7",
-  chevronRight: "M9 5l7 7-7 7",
   table: "M3 5h18v14H3zM3 10h18M9 10v9",
   file: "M6 3h8l4 4v14H6zM14 3v4h4",
   view: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zm10-3a3 3 0 1 1 0 6 3 3 0 0 1 0-6z",

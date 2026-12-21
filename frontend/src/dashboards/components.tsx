@@ -1,42 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, Attribute, ChartResult, ChartSpec, PageComponent, RecordsResult, Refinement } from "../api";
 import ChartView from "../analyze/ChartView";
-import { AGG_LABELS, ChartType } from "../analyze/chartPick";
+import { capital, ChartType, Measure, measureText, ROWS, stacks } from "../analyze/charts";
+import Icon from "../components/Icon";
 import { formatNumber, formatValue, percent } from "../analyze/format";
 import { MapChart, PointBaseMap } from "../analyze/maps";
-import { applyPick, refinementForGroup, selectedValues, setRefinement, toggleContains, toggleValue } from "./refine";
-
-export interface Metric {
-  agg: string;
-  attribute: string | null;
-}
+import { applyPick, refinementForGroup, selectedValues, setRefinement, toggleContains, toggleValue } from "../filters/filters";
 
 export interface BodyProps {
   component: PageComponent;
   attrs: Attribute[];
   baseAttrs: Attribute[];
   refinements: Refinement[];
-  /** Refinements from linked data sets: used in queries, never edited here. */
+  /** Filters that arrive from linked data sets: used in queries, never edited here. */
   linked?: Refinement[];
   width: number;
   height: number;
   onRefine: (refs: Refinement[]) => void;
 }
 
-export const COMPONENT_LABELS: Record<string, string> = {
-  chart: "Chart",
-  summary: "Summary bar",
-  table: "Results table",
-  pivot: "Pivot table",
-  tagcloud: "Tag cloud",
-  map: "Map",
-  container: "Container",
-};
-
-export function metricLabel(m: Metric): string {
-  if (m.agg === "count" && !m.attribute) return "Records";
-  return `${AGG_LABELS[m.agg] ?? m.agg} of ${m.attribute}`;
-}
+export const metricLabel = (m: Measure) => capital(measureText(m));
 
 /** Runs a query when its key changes. Keeps the last result while the next one loads. */
 function useQuery<T>(key: string, run: () => Promise<T>): { data: T | null; error: string; loading: boolean } {
@@ -58,8 +41,8 @@ function useQuery<T>(key: string, run: () => Promise<T>): { data: T | null; erro
 }
 
 function Status({ error, loading, empty }: { error: string; loading: boolean; empty: boolean }) {
-  if (error) return <div className="error small">{error}</div>;
-  if (loading && empty) return <div className="muted small">Loading…</div>;
+  if (error) return <div className="inline-error">{error}</div>;
+  if (loading && empty) return <p className="muted small">Loading…</p>;
   return null;
 }
 
@@ -71,7 +54,7 @@ function ChartBody({ component, baseAttrs, refinements, linked = [], width, heig
   const q = [...refinements, ...linked];
   const key = JSON.stringify([component.dataset_id, spec, q]);
   const { data, error, loading } = useQuery<ChartResult>(key, () => api.chart(component.dataset_id, spec!, q));
-  if (!spec) return <div className="chart-empty">Choose attributes for this chart.</div>;
+  if (!spec) return <div className="chart-empty">Choose what this chart shows.</div>;
   const dims = type === "scatter" ? 0 : spec.dimensions.length;
   const first = baseAttrs.find((a) => a.name === spec.dimensions[0]?.attribute);
   return (
@@ -79,7 +62,7 @@ function ChartBody({ component, baseAttrs, refinements, linked = [], width, heig
       <Status error={error} loading={loading} empty={!data} />
       {data && (
         <ChartView result={data} type={type} dims={dims} width={width} height={height}
-          ordered={first?.kind === "date" || first?.kind === "number"}
+          stacked={stacks(spec)} ordered={first?.kind === "date" || first?.kind === "number"}
           onPick={type === "scatter" ? undefined : (values) => onRefine(applyPick(refinements, data.dimensions ?? [], values))}
           onPickRange={(firstValue, lastValue) => {
             const info = data.dimensions?.[0];
@@ -92,10 +75,10 @@ function ChartBody({ component, baseAttrs, refinements, linked = [], width, heig
   );
 }
 
-// Summary bar
+// Numbers
 
 function SummaryBody({ component, refinements, linked = [] }: BodyProps) {
-  const metrics = (component.config.metrics as Metric[] | undefined) ?? [{ agg: "count", attribute: null }];
+  const metrics = (component.config.metrics as Measure[] | undefined) ?? [ROWS];
   const spec: ChartSpec = { type: "grouped", dimensions: [], measures: metrics };
   const q = [...refinements, ...linked];
   const key = JSON.stringify([component.dataset_id, metrics, q]);
@@ -105,18 +88,18 @@ function SummaryBody({ component, refinements, linked = [] }: BodyProps) {
   const row = refined.data?.rows[0] ?? [];
   const baseRow = q.length ? base.data?.rows[0] : undefined;
   return (
-    <div className="summary-bar">
+    <div className="numbers">
       <Status error={refined.error} loading={refined.loading} empty={!refined.data} />
       {refined.data && metrics.map((m, i) => {
         const v = Number(row[i]);
         const b = baseRow ? Number(baseRow[i]) : NaN;
         const share = ["count", "sum", "count_distinct"].includes(m.agg) && isFinite(b) && b > 0;
         return (
-          <div className="metric" key={i}>
-            <span className="metric-label">{metricLabel(m)}</span>
-            <span className="metric-value">{row[i] === null || row[i] === undefined ? "–" : formatNumber(v)}</span>
-            {share && <span className="metric-note">{percent(v, b)} of {formatNumber(b)}</span>}
-            {!share && isFinite(b) && <span className="metric-note">{formatNumber(b)} without refinements</span>}
+          <div className="number" key={i}>
+            <span className="number-label">{metricLabel(m)}</span>
+            <span className="number-value">{row[i] === null || row[i] === undefined ? "–" : formatNumber(v)}</span>
+            {share && <span className="number-note">{percent(v, b)} of {formatNumber(b)}</span>}
+            {!share && isFinite(b) && <span className="number-note">{formatNumber(b)} without filters</span>}
           </div>
         );
       })}
@@ -124,7 +107,7 @@ function SummaryBody({ component, refinements, linked = [] }: BodyProps) {
   );
 }
 
-// Results table
+// Table
 
 function TableBody({ component, baseAttrs, refinements, linked = [], height, onRefine }: BodyProps) {
   const columns = (component.config.columns as string[] | undefined) ?? [];
@@ -155,7 +138,7 @@ function TableBody({ component, baseAttrs, refinements, linked = [], height, onR
                         setOffset(0);
                         setSort(sort?.attribute === c ? (sort.descending ? null : { attribute: c, descending: true }) : { attribute: c, descending: false });
                       }} disabled={["list", "record"].includes(kinds.get(c) ?? "")}>
-                        {c}{sort?.attribute === c ? (sort.descending ? " ↓" : " ↑") : ""}
+                        {c}{sort?.attribute === c && <Icon name={sort.descending ? "down" : "up"} size={13} />}
                       </button>
                     </th>
                   ))}
@@ -180,14 +163,14 @@ function TableBody({ component, baseAttrs, refinements, linked = [], height, onR
                 ))}
               </tbody>
             </table>
-            {!data.rows.length && <div className="chart-empty">No records match</div>}
+            {!data.rows.length && <div className="chart-empty">No rows match</div>}
           </div>
           <div className="pager">
             <span className="muted small">
-              {data.total ? `${(offset + 1).toLocaleString()}–${Math.min(offset + pageSize, data.total).toLocaleString()} of ${data.total.toLocaleString()} records` : "0 records"}
+              {data.total ? `${(offset + 1).toLocaleString()} to ${Math.min(offset + pageSize, data.total).toLocaleString()} of ${data.total.toLocaleString()} rows` : "No rows"}
             </span>
-            <button className="btn small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))}>Previous</button>
-            <button className="btn small" disabled={offset + pageSize >= data.total} onClick={() => setOffset(offset + pageSize)}>Next</button>
+            <button type="button" className="btn small" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - pageSize))}>Previous</button>
+            <button type="button" className="btn small" disabled={offset + pageSize >= data.total} onClick={() => setOffset(offset + pageSize)}>Next</button>
           </div>
         </>
       )}
@@ -197,15 +180,15 @@ function TableBody({ component, baseAttrs, refinements, linked = [], height, onR
 
 // Pivot table
 
-// Sequential ramp, one hue light to dark. Text turns white on the two darkest steps.
-const PIVOT_RAMP = ["#eef0fc", "#d6dbf8", "#b4bcf1", "#8994e6", "#5f6bd9"];
+// Sequential ramp, one hue light to dark. Text turns white on the darkest step.
+const PIVOT_RAMP = ["#EEF0FF", "#D3D8FF", "#ACB5FF", "#7F8CFF", "#4F60FF"];
 const PIVOT_MAX_COLUMNS = 12;
 const PIVOT_MAX_ROWS = 60;
 
 function PivotBody({ component, refinements, linked = [], height, onRefine }: BodyProps) {
   const rowsAttr = component.config.rows as string | undefined;
   const colsAttr = (component.config.columns as string | undefined) || undefined;
-  const measure = (component.config.measure as Metric | undefined) ?? { agg: "count", attribute: null };
+  const measure = (component.config.measure as Measure | undefined) ?? ROWS;
   const spec: ChartSpec | null = rowsAttr
     ? { type: "grouped", dimensions: [{ attribute: rowsAttr }, ...(colsAttr ? [{ attribute: colsAttr }] : [])], measures: [measure] }
     : null;
@@ -242,7 +225,7 @@ function PivotBody({ component, refinements, linked = [], height, onRefine }: Bo
     const max = Math.max(1, ...[...cells.values()]);
     return { rows, cols, cells, raw, rowTotals, colTotals, max, moreRows, moreCols };
   }, [data, colsAttr]);
-  if (!rowsAttr) return <div className="chart-empty">Choose the row attribute for this pivot table.</div>;
+  if (!rowsAttr) return <div className="chart-empty">Choose the column to list down the side.</div>;
   const additive = ["count", "sum"].includes(measure.agg);
   const pickRow = (rk: string) => data && onRefine(applyPick(refinements, data.dimensions ?? [], [table!.raw.get(`r:${rk}`)]));
   const pickCol = (ck: string) => data && onRefine(applyPick(refinements, data.dimensions ?? [], [undefined, table!.raw.get(`c:${ck}`)]));
@@ -272,7 +255,7 @@ function PivotBody({ component, refinements, linked = [], height, onRefine }: Bo
                     const step = v === undefined ? -1 : Math.min(PIVOT_RAMP.length - 1, Math.floor((v / table.max) * PIVOT_RAMP.length));
                     return (
                       <td key={c} className="num pickable-cell" onClick={() => v !== undefined && pickCell(r, c)}
-                        style={step >= 0 ? { background: PIVOT_RAMP[step], color: step >= 3 ? "#fff" : undefined } : undefined}>
+                        style={step >= 0 ? { background: PIVOT_RAMP[step], color: step >= 4 ? "#fff" : undefined } : undefined}>
                         {v === undefined ? "" : formatNumber(v)}
                       </td>
                     );
@@ -284,7 +267,7 @@ function PivotBody({ component, refinements, linked = [], height, onRefine }: Bo
           </table>
           {(table.moreRows > 0 || table.moreCols > 0) && (
             <p className="muted small">
-              {table.moreRows > 0 && `${table.moreRows} more rows. `}{table.moreCols > 0 && `${table.moreCols} more columns. `}Refine the page to see them.
+              {table.moreRows > 0 && `${table.moreRows} more rows. `}{table.moreCols > 0 && `${table.moreCols} more columns. `}Filter the page to see them.
             </p>
           )}
         </div>
@@ -293,36 +276,36 @@ function PivotBody({ component, refinements, linked = [], height, onRefine }: Bo
   );
 }
 
-// Tag cloud
+// Words
 
-function TagCloudBody({ component, attrs, refinements, onRefine }: BodyProps) {
+function WordsBody({ component, attrs, refinements, onRefine }: BodyProps) {
   const name = component.config.attribute as string | undefined;
   const limit = Number(component.config.limit ?? 40);
   const attr = attrs.find((a) => a.name === name);
-  if (!attr) return <div className="chart-empty">Choose an attribute for this tag cloud.</div>;
+  if (!attr) return <div className="chart-empty">Choose a text column for these words.</div>;
   const text = attr.kind === "text";
   const items = (text ? attr.terms : attr.values ?? attr.top_values)?.filter((t) => t.value !== null).slice(0, limit) ?? [];
   if (!items.length) return <div className="chart-empty">No values</div>;
   const counts = items.map((t) => t.count);
   const lo = Math.min(...counts), hi = Math.max(...counts);
   const sel = new Set(selectedValues(refinements, attr.name).map(String));
-  // Alphabetical, so a word keeps its place when the refinements change.
+  // Alphabetical, so a word keeps its place when the filters change.
   const sorted = [...items].sort((a, b) => String(a.value).localeCompare(String(b.value)));
   return (
-    <div className="tag-cloud">
+    <div className="words">
       {sorted.map((t) => {
         const w = hi === lo ? 0.5 : Math.sqrt((t.count - lo) / (hi - lo));
         const v = String(t.value);
         return (
-          <button key={v} className={`tag-word${sel.has(v) ? " picked" : ""}`}
+          <button key={v} className={`word${sel.has(v) ? " picked" : ""}`}
             style={{ fontSize: `${12 + w * 18}px`, fontWeight: w > 0.6 ? 600 : 400, opacity: 0.6 + w * 0.4 }}
-            title={`${v}: ${t.count.toLocaleString()} records`}
+            title={`${v}: ${t.count.toLocaleString()} rows`}
             onClick={() => onRefine(text ? toggleContains(refinements, attr.name, v) : toggleValue(refinements, attr.name, t.value))}>
             {formatValue(t.value)}
           </button>
         );
       })}
-      {text && <p className="muted small tag-note">Most common words in {attr.name}. Click a word to keep records that contain it.</p>}
+      {text && <p className="muted small words-note">Most common words in {attr.name}. Click one to keep the rows that contain it.</p>}
     </div>
   );
 }
@@ -331,14 +314,14 @@ function TagCloudBody({ component, attrs, refinements, onRefine }: BodyProps) {
 
 function MapBody({ component, attrs, refinements, linked = [], width, height, onRefine }: BodyProps) {
   const name = component.config.attribute as string | undefined;
-  const measure = (component.config.measure as Metric | undefined) ?? { agg: "count", attribute: null };
+  const measure = (component.config.measure as Measure | undefined) ?? ROWS;
   const attr = attrs.find((a) => a.name === name);
   const points = attr?.paired_with || attr?.kind === "geo";
   const spec: ChartSpec | null = name && !points ? { type: "grouped", dimensions: [{ attribute: name }], measures: [measure] } : null;
   const q = [...refinements, ...linked];
   const key = JSON.stringify([component.dataset_id, spec, q]);
   const { data, error, loading } = useQuery<ChartResult | null>(key, () => (spec ? api.chart(component.dataset_id, spec, q) : Promise.resolve(null)));
-  if (!attr) return <div className="chart-empty">Choose a place or location attribute for this map.</div>;
+  if (!attr) return <div className="chart-empty">Choose a column with places or locations for this map.</div>;
   if (points) return <PointBaseMap points={attr.points ?? []} width={width} height={Math.min(height, Math.round(width * 0.55))} />;
   return (
     <div className={loading && data ? "loading-fade" : ""}>
@@ -358,8 +341,8 @@ export function ComponentBody(props: BodyProps) {
     case "summary": return <SummaryBody {...props} />;
     case "table": return <TableBody {...props} />;
     case "pivot": return <PivotBody {...props} />;
-    case "tagcloud": return <TagCloudBody {...props} />;
+    case "tagcloud": return <WordsBody {...props} />;
     case "map": return <MapBody {...props} />;
-    default: return <div className="chart-empty">Unknown component</div>;
+    default: return <div className="chart-empty">This version cannot draw this item.</div>;
   }
 }

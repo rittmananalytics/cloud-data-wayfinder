@@ -6,7 +6,7 @@ import { formatValue, kindIcon, KIND_LABELS, percent } from "../analyze/format";
 import Spark, { spread } from "../analyze/Spark";
 import Icon from "../components/Icon";
 import { MenuItem, Popover, Seg } from "../components/ui";
-import NewProjectDialog from "../dashboards/NewProjectDialog";
+import NewDashboardDialog from "../dashboards/NewDashboardDialog";
 import { useWorkspace } from "../workspace";
 import { DatasetStatus } from "./DatasetTable";
 import { sourceLabel } from "./source";
@@ -282,7 +282,7 @@ export default function DatasetPanel({ id, onClose, onPrev, onNext, onChanged }:
           )}
         </>
       )}
-      {newDashboard && ds && <NewProjectDialog initialDataset={ds.id} onClose={() => setNewDashboard(false)} />}
+      {newDashboard && ds && <NewDashboardDialog initialDataset={ds.id} onClose={() => setNewDashboard(false)} />}
     </aside>
   );
 }

@@ -24,9 +24,9 @@ export function updateTab(components: PageComponent[], containerId: string, tab:
   });
 }
 
-/** Where a dragged component goes: a list (the page, or a container tab) and the component it goes before. */
+/** Where a dragged component goes: a container tab, and the component it goes before. */
 export interface DropTarget {
-  container: string | null;
+  container: string;
   tab: number;
   before: string | null;
 }
@@ -57,20 +57,22 @@ export function takeComponent(components: PageComponent[], id: string): { withou
   return moving ? { without, moving } : null;
 }
 
-/**
- * Move a component (from the page or any container tab) into a container tab, before a component
- * or at the end. Returns null when the move is not allowed: a container into a container, or onto itself.
- */
-export function moveComponentTo(components: PageComponent[], id: string, target: DropTarget): PageComponent[] | null {
-  if (id === target.before || id === target.container) return null;
-  const taken = takeComponent(components, id);
-  if (!taken) return null;
-  const { without, moving } = taken;
-  if (target.container && moving.type === "container") return null;
+/** Put a component (already taken out of `components`) into a container tab, before another one or at the end. */
+export function placeInTab(components: PageComponent[], moving: PageComponent, target: DropTarget): PageComponent[] {
   const m = { ...moving, beside: null };
-  const insert = (list: PageComponent[]) => {
+  return updateTab(components, target.container, target.tab, (list) => {
     const i = target.before ? list.findIndex((c) => c.id === target.before) : -1;
     return i < 0 ? [...list, m] : [...list.slice(0, i), m, ...list.slice(i)];
-  };
-  return target.container ? updateTab(without, target.container, target.tab, insert) : insert(without);
+  });
+}
+
+/** Change one component, on the page or in a container tab. */
+export function updateComponent(components: PageComponent[], id: string, fn: (c: PageComponent) => PageComponent): PageComponent[] {
+  return components.map((c) => {
+    if (c.id === id) return fn(c);
+    if (c.type !== "container") return c;
+    const cfg = containerConfig(c);
+    if (!cfg.tabs.some((t) => t.components.some((x) => x.id === id))) return c;
+    return { ...c, config: { ...cfg, tabs: cfg.tabs.map((t) => ({ ...t, components: t.components.map((x) => (x.id === id ? fn(x) : x)) })) } };
+  });
 }

@@ -1425,7 +1425,7 @@ def _dataset_summary(store: MetaStore, dataset_id: str) -> dict[str, Any]:
 def starter_components(dataset_id: str) -> list[dict[str, Any]]:
     """Components on a new dashboard's first page: row count and a results table."""
     return [
-        {"id": uuid.uuid4().hex[:12], "type": "summary", "title": "Summary", "dataset_id": dataset_id,
+        {"id": uuid.uuid4().hex[:12], "type": "summary", "title": "Key numbers", "dataset_id": dataset_id,
          "span": 3, "config": {"metrics": [{"agg": "count", "attribute": None}]}},
         {"id": uuid.uuid4().hex[:12], "type": "table", "title": "Rows", "dataset_id": dataset_id,
          "span": 3, "config": {"columns": [], "page_size": 25}},

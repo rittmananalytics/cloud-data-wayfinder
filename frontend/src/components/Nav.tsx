@@ -3,6 +3,7 @@ import { api, Pin } from "../api";
 import { useSession } from "../auth/session";
 import { helpPageFor } from "../help";
 import { useWorkspace } from "../workspace";
+import Avatar from "./Avatar";
 import Contours from "./Contours";
 import Icon from "./Icon";
 import Logo from "./Logo";
@@ -19,11 +20,6 @@ const PIN_ICONS = { dataset: "table", project: "dashboard", shared: "users" };
 function pinPath(p: Pin): string {
   if (p.kind === "dataset") return `/datasets/${encodeURIComponent(p.ref)}/analyze`;
   return p.kind === "project" ? `/dashboards/${p.ref}` : `/shared/${p.ref}`;
-}
-
-function initials(name: string): string {
-  const words = name.replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean);
-  return ((words[0]?.[0] ?? "") + (words.length > 1 ? words[words.length - 1][0] : "")).toUpperCase() || "?";
 }
 
 export default function Nav({ onSearch }: { onSearch: () => void }) {
@@ -68,8 +64,7 @@ export default function Nav({ onSearch }: { onSearch: () => void }) {
       {user?.role === "admin" && item("/admin", "Administration", "gear", pathname.startsWith("/admin"))}
       {user && (
         <Popover className="nav-user" role="menu" label="Your account" title={user.email} button={<>
-          {user.picture ? <img className="avatar" src={user.picture} alt="" referrerPolicy="no-referrer" />
-            : <span className="avatar" aria-hidden="true">{initials(user.name || user.email)}</span>}
+          <Avatar name={user.name || user.email} picture={user.picture} me />
           <span>{user.name || user.email}</span>
           <Icon name="more" size={16} />
         </>}>
