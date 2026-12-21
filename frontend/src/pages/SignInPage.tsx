@@ -9,45 +9,61 @@ function rng(seed: number) {
   };
 }
 
-function hexagon(cx: number, cy: number, r: number) {
-  return Array.from({ length: 6 }, (_, i) => {
-    const a = (Math.PI / 3) * i + Math.PI / 6;
-    return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
-  }).join(" ");
+/** A closed, wavy ring: one contour line on a terrain map. */
+function contour(cx: number, cy: number, r: number, p1: number, p2: number): string {
+  const pts = Array.from({ length: 96 }, (_, i) => {
+    const a = (Math.PI * 2 * i) / 96;
+    const k = r * (1 + 0.16 * Math.sin(3 * a + p1) + 0.07 * Math.sin(5 * a + p2) + 0.04 * Math.sin(8 * a + p1 * 2));
+    return `${(cx + k * Math.cos(a)).toFixed(1)},${(cy + k * 0.72 * Math.sin(a)).toFixed(1)}`;
+  });
+  return `M${pts.join("L")}Z`;
 }
 
-/** A data network: nodes joined to their nearest neighbours, over a field of hexagons. */
-function NetworkBackground() {
-  const { nodes, links, hexes } = useMemo(() => {
-    const rand = rng(20261220);
-    const nodes = Array.from({ length: 46 }, () => ({
-      x: rand() * 1600, y: rand() * 1000, r: 2 + rand() * 7, hub: rand() < 0.12,
-    }));
-    const links: [number, number][] = [];
-    nodes.forEach((n, i) => {
-      nodes.map((m, j) => ({ j, d: Math.hypot(n.x - m.x, n.y - m.y) }))
-        .filter((o) => o.j !== i).sort((a, b) => a.d - b.d).slice(0, 2)
-        .forEach((o) => { if (o.d < 320 && !links.some(([a, b]) => a === o.j && b === i)) links.push([i, o.j]); });
+/** A terrain map: contour lines, a map grid and a marked route with waypoints. */
+function MapBackground() {
+  const { rings, route, stops } = useMemo(() => {
+    const rand = rng(20261221);
+    const peaks = [
+      { x: 330, y: 260, n: 9 }, { x: 1290, y: 720, n: 11 }, { x: 1380, y: 170, n: 6 }, { x: 420, y: 880, n: 7 },
+    ];
+    const rings = peaks.flatMap((pk) => {
+      const p1 = rand() * 6, p2 = rand() * 6;
+      return Array.from({ length: pk.n }, (_, i) => ({ d: contour(pk.x, pk.y, 26 + i * 30, p1 + i * 0.12, p2 - i * 0.1), major: i % 4 === 3 }));
     });
-    const hexes = Array.from({ length: 22 }, () => ({ x: rand() * 1600, y: rand() * 1000, r: 30 + rand() * 70, o: 0.04 + rand() * 0.08 }));
-    return { nodes, links, hexes };
+    const stops = [[120, 640], [470, 560], [760, 690], [1030, 470], [1240, 380], [1520, 300]];
+    const route = stops.reduce((acc, [x, y], i) => {
+      if (i === 0) return `M${x},${y}`;
+      const [px, py] = stops[i - 1];
+      return `${acc} C${px + (x - px) / 2},${py} ${px + (x - px) / 2},${y} ${x},${y}`;
+    }, "");
+    return { rings, route, stops };
   }, []);
   return (
-    <svg className="signin-network" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-      {hexes.map((h, i) => (
-        <polygon key={i} points={hexagon(h.x, h.y, h.r)} fill={`rgba(141,153,255,${h.o})`} stroke="rgba(191,198,255,0.12)" />
+    <svg className="signin-map" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      {Array.from({ length: 9 }, (_, i) => (
+        <line key={`v${i}`} x1={i * 200} y1={0} x2={i * 200} y2={1000} stroke="rgba(191,198,255,0.06)" />
       ))}
-      {links.map(([a, b], i) => (
-        <line key={i} x1={nodes[a].x} y1={nodes[a].y} x2={nodes[b].x} y2={nodes[b].y} stroke="rgba(191,198,255,0.28)" strokeWidth="1.2" />
+      {Array.from({ length: 6 }, (_, i) => (
+        <line key={`h${i}`} x1={0} y1={i * 200} x2={1600} y2={i * 200} stroke="rgba(191,198,255,0.06)" />
       ))}
-      {nodes.map((n, i) => n.hub ? (
+      {rings.map((r, i) => (
+        <path key={i} d={r.d} fill="none" stroke={r.major ? "rgba(191,198,255,0.26)" : "rgba(191,198,255,0.12)"} strokeWidth={r.major ? 1.6 : 1} />
+      ))}
+      <path d={route} fill="none" stroke="rgba(141,153,255,0.75)" strokeWidth="2.5" strokeDasharray="2 9" strokeLinecap="round" />
+      {stops.map(([x, y], i) => (
         <g key={i}>
-          <circle cx={n.x} cy={n.y} r={n.r + 12} fill="none" stroke="rgba(191,198,255,0.35)" strokeWidth="2" />
-          <circle cx={n.x} cy={n.y} r={n.r + 4} fill="rgba(141,153,255,0.55)" />
+          <circle cx={x} cy={y} r={i === stops.length - 1 ? 13 : 9} fill="none" stroke="rgba(191,198,255,0.5)" strokeWidth="2" />
+          <circle cx={x} cy={y} r={3.5} fill="#BFC6FF" />
         </g>
-      ) : (
-        <circle key={i} cx={n.x} cy={n.y} r={n.r} fill="rgba(191,198,255,0.45)" />
       ))}
+      <g transform="translate(1440 860)" opacity="0.22">
+        <circle r="70" fill="none" stroke="#BFC6FF" strokeWidth="2" />
+        <circle r="54" fill="none" stroke="#BFC6FF" strokeWidth="1" strokeDasharray="1 7" />
+        {["N", "E", "S", "W"].map((l, i) => (
+          <text key={l} x={[0, 84, 0, -84][i]} y={[-80, 5, 92, 5][i]} fill="#BFC6FF" fontSize="15" textAnchor="middle" fontWeight="500">{l}</text>
+        ))}
+        <path d="M0,-58 L9,0 L0,58 L-9,0 Z" fill="#BFC6FF" />
+      </g>
     </svg>
   );
 }
@@ -75,24 +91,16 @@ export default function SignInPage() {
   const error = new URLSearchParams(window.location.search).get("auth_error");
   return (
     <div className="signin">
-      <NetworkBackground />
-      <div className="signin-words" aria-hidden="true">
-        <span className="w-find">FIND</span>
-        <span className="w-explore">EXPLORE</span>
-        <span className="w-transform">TRANSFORM</span>
-        <span className="w-discover">DISCOVER</span>
-      </div>
-      <main className="signin-frame">
-        <div className="signin-card">
-          <h1 className="signin-brand"><Logo size={36} /><span className="sr-only">Cloud Data Wayfinder</span></h1>
-          <p className="signin-tagline">Open source data discovery<br />for BigQuery and Cloud Storage</p>
-          {error && <p className="error" role="alert">{error}</p>}
-          <a className="signin-google" href="/api/auth/login"><GoogleG /> Sign in with Google</a>
-          <p className="signin-note">You see the data your Google account can already read.</p>
-          <a className="signin-repo" href="https://github.com/rittmananalytics/cloud-data-wayfinder" target="_blank" rel="noopener noreferrer">
-            <GitHubMark /> Source code on GitHub
-          </a>
-        </div>
+      <MapBackground />
+      <main className="signin-card">
+        <h1 className="signin-brand"><Logo size={36} /><span className="sr-only">Cloud Data Wayfinder</span></h1>
+        <p className="signin-tagline">Open source data discovery<br />for BigQuery and Cloud Storage</p>
+        {error && <p className="error" role="alert">{error}</p>}
+        <a className="signin-google" href="/api/auth/login"><GoogleG /> Sign in with Google</a>
+        <p className="signin-note">You see the data your Google account can already read.</p>
+        <a className="signin-repo" href="https://github.com/rittmananalytics/cloud-data-wayfinder" target="_blank" rel="noopener noreferrer">
+          <GitHubMark /> Source code on GitHub
+        </a>
       </main>
     </div>
   );
