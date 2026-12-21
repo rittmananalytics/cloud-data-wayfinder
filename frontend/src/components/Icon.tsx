@@ -84,8 +84,8 @@ export default function Icon({ name, size = 18, className }: { name: string; siz
       fill="none"
       stroke="currentColor"
       strokeWidth={1.8}
-      strokeLinecap="square"
-      strokeLinejoin="miter"
+      strokeLinecap="round"
+      strokeLinejoin="round"
       aria-hidden="true"
     >
       <path d={paths[name] ?? ""} />

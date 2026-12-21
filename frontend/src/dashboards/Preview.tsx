@@ -9,8 +9,8 @@ const PAD = 14;
 const GAP = 8;
 const MAX_ROWS = 3;
 const MAX_ACROSS = 3;
-const SOFT = "#CFD3D7";
-const FULL = "#7C838C";
+const SOFT = "#C9CEFF";
+const FULL = "#4F60FF";
 
 const HEIGHTS = [0.55, 0.8, 1, 0.7, 0.5, 0.35];
 const LINE = [0.35, 0.3, 0.5, 0.62, 0.55, 0.85, 0.75, 0.6];
@@ -36,7 +36,7 @@ function sketch(b: PreviewBlock, x: number, y: number, w: number, h: number): Re
       return <>{kind !== "line" && <path d={`${d}V${y + h}H${x}Z`} fill={SOFT} opacity={0.6} />}<path d={d} fill="none" stroke={FULL} strokeWidth={1.8} /></>;
     }
     case "scatter": return DOTS.map(([a, c], i) => <circle key={i} cx={px(a)} cy={py(c)} r={2} fill={FULL} opacity={0.65} />);
-    case "map": return <><rect x={x} y={y} width={w} height={h} fill="#E9EBEC" />{PLACES.map(([a, c, r], i) => <circle key={i} cx={px(a)} cy={py(c)} r={Math.min(r, h / 7)} fill={FULL} opacity={0.7} />)}</>;
+    case "map": return <><rect x={x} y={y} width={w} height={h} fill="#E9EBFB" />{PLACES.map(([a, c, r], i) => <circle key={i} cx={px(a)} cy={py(c)} r={Math.min(r, h / 7)} fill={FULL} opacity={0.7} />)}</>;
     case "pie": {
       const r = Math.min(w, h) / 2 - 2;
       return <g transform={`translate(${x + w / 2} ${y + h / 2}) rotate(-90)`} fill="none" strokeWidth={r * 0.5}><circle r={r * 0.75} stroke={SOFT} /><circle r={r * 0.75} stroke={FULL} strokeDasharray={`${r * 1.7} ${r * 6}`} /></g>;
@@ -46,7 +46,7 @@ function sketch(b: PreviewBlock, x: number, y: number, w: number, h: number): Re
     case "tagcloud": return [[0, 0.2, 0.4, 9], [0.46, 0.2, 0.26, 5], [0.1, 0.62, 0.3, 5], [0.48, 0.6, 0.42, 8]].map(([a, c, l, t], i) => <rect key={i} x={px(a)} y={y + c * h} width={l * w} height={Math.min(t, h / 3)} fill={i % 3 ? SOFT : FULL} />);
     default: { // A table, or tabs
       const n = Math.max(2, Math.min(6, Math.floor(h / 9)));
-      return Array.from({ length: n }, (_, i) => <g key={i} fill={i ? "#E3E6E8" : SOFT}>{[0, 0.36, 0.7].map((f, j) => <rect key={j} x={px(f)} y={y + i * (h / n) + 1} width={w * 0.28} height={3} />)}</g>);
+      return Array.from({ length: n }, (_, i) => <g key={i} fill={i ? "#DFE2FB" : SOFT}>{[0, 0.36, 0.7].map((f, j) => <rect key={j} x={px(f)} y={y + i * (h / n) + 1} width={w * 0.28} height={3} />)}</g>);
     }
   }
 }

@@ -21,9 +21,9 @@ function printSlides(title: string, slides: Slide[], names: Names) {
       <img src="${window.location.origin}${api.snapshotImage(s.id)}" alt="">
       <p class="note">${esc(origin(s, names))}</p></section>`).join("");
   w.document.write(`<!doctype html><html><head><title>${esc(title)}</title><style>
-    @page{size:landscape;margin:14mm} body{font-family:Barlow,system-ui,sans-serif;color:#22252B;margin:0}
+    @page{size:landscape;margin:14mm} body{font-family:Inter,system-ui,sans-serif;color:#181B25;margin:0}
     section{break-after:page} section:last-child{break-after:auto} h1{font-size:22px;margin:0 0 6px} p{font-size:14px;margin:0 0 12px}
-    img{max-width:100%;max-height:68vh} .note{color:#646A73;font-size:11px;margin-top:10px}
+    img{max-width:100%;max-height:68vh} .note{color:#5F6475;font-size:11px;margin-top:10px}
   </style></head><body>${pages}<script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`);
   w.document.close();
 }

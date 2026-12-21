@@ -12,7 +12,7 @@ export function Bars({ counts, base, width = 120, height = 30 }: { counts: numbe
     return h > 0 && <rect key={`${cls}${i}`} className={cls} x={i * w + gap / 2} y={height - h} width={Math.max(0.5, w - gap)} height={h} />;
   };
   return (
-    <svg className={`spark${back ? " part" : ""}`} width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+    <svg className="spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
       {back?.map((n, i) => bar(n, i, "bar-ghost"))}
       {counts.map((n, i) => bar(n, i, "hist-bar"))}
     </svg>

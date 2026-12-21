@@ -349,17 +349,17 @@ PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title} - Cloud Data Wayfinder</title><link rel="icon" href="/favicon.svg">
 <style>
-body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#fff;color:#22252B;
-font:16px/1.5 Barlow,"Segoe UI",system-ui,sans-serif}}
+body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#F1F2F8;color:#181B25;
+font:16px/1.5 Inter,"Segoe UI",system-ui,sans-serif}}
 main{{box-sizing:border-box;width:min(480px,calc(100vw - 32px));margin:32px 0;padding:32px;background:#fff;
-border:1px solid #22252B}}
+border:1px solid #E1E1E9}}
 h1{{margin:0 0 12px;font-size:24px;line-height:1.25;overflow-wrap:anywhere}}
 p{{margin:0 0 16px}} ul{{margin:0 0 20px;padding-left:20px}} li{{margin:4px 0}}
-.quiet{{color:#4A4F57;font-size:14px;overflow-wrap:anywhere}}
+.quiet{{color:#4F5564;font-size:14px;overflow-wrap:anywhere}}
 form{{display:flex;gap:12px;margin-top:24px}}
-button{{font:inherit;font-weight:500;padding:10px 20px;border:1px solid #A9AEB4;background:#fff;
-color:inherit;cursor:pointer}} button.yes{{background:#3B47B8;border-color:#3B47B8;color:#fff}}
-button:focus-visible{{outline:3px solid #B9BFE3;outline-offset:2px}}
+button{{font:inherit;font-weight:500;padding:10px 20px;border:1px solid #D3D4DF;background:#fff;
+color:inherit;cursor:pointer}} button.yes{{background:#4F60FF;border-color:#4F60FF;color:#fff}}
+button:focus-visible{{outline:3px solid #C9CEFF;outline-offset:2px}}
 </style></head><body><main>{body}</main></body></html>"""
 
 

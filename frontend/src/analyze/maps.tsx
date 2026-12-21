@@ -91,7 +91,7 @@ export function useRegionMatch(values: { value: unknown; count: number }[] | und
 }
 
 // Sequential ramp, one hue light to dark (brand indigo).
-const RAMP = ["#DEE1F2", "#B3B9E1", "#8089CE", "#5560C0", "#2C368F"];
+const RAMP = ["#E4E7FF", "#BFC6FF", "#8D99FF", "#5D6CF5", "#3442B8"];
 const NO_DATA = "#eef0f4";
 const LAND = "#e9ecf1";
 const BORDER = "#ffffff";
@@ -164,7 +164,7 @@ export function RegionMap({ match, width, height, measure = "Number of rows", se
               key={f.properties.id}
               d={d}
               fill={r ? colourFor(r.value, breaks) : match.set === "world" ? LAND : NO_DATA}
-              stroke={picked ? "#22252B" : BORDER}
+              stroke={picked ? "#181B25" : BORDER}
               strokeWidth={picked ? 2 : 0.6}
               className={r && onPick ? "pickable" : undefined}
               onClick={() => r && onPick?.(r.sources[0])}
