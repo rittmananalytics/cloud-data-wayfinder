@@ -1,15 +1,12 @@
 import { MouseEvent, useRef, useState } from "react";
 import { ChartResult } from "../api";
 import { formatDate, formatNumber, formatValue } from "./format";
+import { columnLabel } from "./charts";
 import { useTooltip } from "./MiniCharts";
+import { OTHER, SERIES, SINGLE, SINGLE_SOFT } from "./palette";
 
-const SINGLE = "#4F60FF";
-const SINGLE_SOFT = "#BFC6FF";
-const OTHER = "#9aa3b2";
 const MAX_SLICES = 7; // plus "Other"
 const MAX_BOXES = 30;
-// Same fixed categorical order as the other charts.
-const SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
 
 function niceTicks(lo: number, hi: number, count = 4): number[] {
   if (hi <= lo) return [lo];
@@ -23,7 +20,7 @@ function niceTicks(lo: number, hi: number, count = 4): number[] {
 
 const keyOf = (v: unknown) => (v === null || v === undefined ? "(missing)" : String(v));
 
-/** Donut chart of one measure over one attribute's values: the largest seven and Other. */
+/** Donut chart of one measure over one column's values: the largest seven and Other. */
 export function PieChart({ result, width, height, onPick }: {
   result: ChartResult; width: number; height: number; onPick?: (values: unknown[]) => void;
 }) {
@@ -62,7 +59,7 @@ export function PieChart({ result, width, height, onPick }: {
             onMouseMove={(e) => show(e, `${formatValue(a.name)}: ${formatNumber(a.v)} (${pct(a.v)})`)} onMouseLeave={hide} />
         ))}
         <text x={cx} y={cy - 2} textAnchor="middle" className="pie-total">{formatNumber(total)}</text>
-        <text x={cx} y={cy + 14} textAnchor="middle" className="axis-label">{result.columns[1] === "count" ? "records" : result.columns[1]}</text>
+        <text x={cx} y={cy + 14} textAnchor="middle" className="axis-label">{result.columns[1] === "count" ? "rows" : columnLabel(result.columns[1]).toLowerCase()}</text>
       </svg>
       <ul className="pie-legend">
         {arcs.map((a) => (
@@ -85,7 +82,7 @@ export function BoxChart({ result, dims, width, height, onPick }: {
 }) {
   const [tip, show, hide] = useTooltip();
   const rows = result.rows.slice(0, MAX_BOXES)
-    .map((r) => ({ raw: dims ? r[0] : undefined, name: dims ? keyOf(r[0]) : "All records", q: r.slice(dims, dims + 5).map(Number) }))
+    .map((r) => ({ raw: dims ? r[0] : undefined, name: dims ? keyOf(r[0]) : "All rows", q: r.slice(dims, dims + 5).map(Number) }))
     .filter((r) => r.q.every((v) => isFinite(v)));
   if (!rows.length) return <div className="chart-empty">Nothing to show</div>;
   // Order by median so the groups read as a ranking.
@@ -112,7 +109,7 @@ export function BoxChart({ result, dims, width, height, onPick }: {
         {rows.map((r, i) => {
           const x = left + band * i + band / 2;
           const [mn, q1, md, q3, mx] = r.q;
-          const text = `${formatValue(r.name)}: min ${formatNumber(mn)}, lower quartile ${formatNumber(q1)}, median ${formatNumber(md)}, upper quartile ${formatNumber(q3)}, max ${formatNumber(mx)}`;
+          const text = `${formatValue(r.name)}: lowest ${formatNumber(mn)}, lower quartile ${formatNumber(q1)}, median ${formatNumber(md)}, upper quartile ${formatNumber(q3)}, highest ${formatNumber(mx)}`;
           return (
             <g key={r.name} className={onPick && dims ? "pickable" : undefined}
               onClick={() => { hide(); if (dims) onPick?.([r.raw]); }}
@@ -131,15 +128,15 @@ export function BoxChart({ result, dims, width, height, onPick }: {
           <text key={`l${r.name}`} x={left + band * i + band / 2} y={height - bottom + 16} textAnchor="middle" className="axis-label">{short(formatValue(r.name))}</text>
         )))}
       </svg>
-      <p className="muted small">Box: lower to upper quartile, line: median, whiskers: minimum and maximum.</p>
+      <p className="muted small">Box: lower to upper quartile, line: median, whiskers: lowest and highest.</p>
       {tip}
     </div>
   );
 }
 
 /**
- * Timeline: one measure over time. Click a period to refine to it, or drag across
- * periods to refine to the range.
+ * Timeline: one measure over time. Click a period to filter to it, or drag across
+ * periods to filter to the range.
  */
 export function TimelineChart({ result, width, height, onPick, onPickRange }: {
   result: ChartResult; width: number; height: number;
@@ -149,7 +146,7 @@ export function TimelineChart({ result, width, height, onPick, onPickRange }: {
   const [drag, setDrag] = useState<[number, number] | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const rows = result.rows.filter((r) => r[0] !== null && r[0] !== undefined);
-  if (!rows.length) return <div className="chart-empty">No dated records</div>;
+  if (!rows.length) return <div className="chart-empty">No rows with a date</div>;
   const vals = rows.map((r) => Number(r[1]) || 0);
   const ticks = niceTicks(0, Math.max(...vals));
   const top = ticks[ticks.length - 1] || 1;
@@ -205,7 +202,7 @@ export function TimelineChart({ result, width, height, onPick, onPickRange }: {
             textAnchor={i === 0 ? "start" : i === rows.length - 1 ? "end" : "middle"}>{label(i)}</text>
         ))}
       </svg>
-      {interactive && <p className="muted small">Click a period, or drag across periods, to refine.</p>}
+      {interactive && <p className="muted small">Click a period, or drag across periods, to filter.</p>}
       {tip}
     </div>
   );

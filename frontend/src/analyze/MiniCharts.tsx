@@ -15,62 +15,92 @@ export function useTooltip(): [ReactNode, (e: React.MouseEvent, text: string) =>
 
 interface HistogramProps {
   attr: Attribute;
+  /** All rows, drawn pale behind the filtered ones. */
   base?: Bucket[];
   width: number;
   height: number;
   selected?: { lo?: number | null; hi?: number | null } | null;
-  onPick?: (b: Bucket, extend: boolean) => void;
-  axis?: boolean;
+  /** Called with the range of the clicked bar, or of the bars dragged across. Shift-click widens the selected range. */
+  onPick?: (lo: number, hi: number) => void;
+  /** Counts up the side and more labels along the bottom. */
+  full?: boolean;
 }
 
-/** Column histogram. The unrefined distribution shows as a pale shape behind the refined one. */
-export function Histogram({ attr, base, width, height, selected, onPick, axis = true }: HistogramProps) {
+/** Round axis values from zero to at least `max`. */
+export function niceTicks(max: number, count = 4): number[] {
+  if (!(max > 0)) return [0, 1];
+  const raw = max / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
+  const n = Math.ceil(max / step - 1e-9);
+  return Array.from({ length: n + 1 }, (_, i) => +(i * step).toPrecision(12));
+}
+
+export function Histogram({ attr, base, width, height, selected, onPick, full = false }: HistogramProps) {
   const [tip, show, hide] = useTooltip();
-  const buckets = attr.histogram;
+  const [drag, setDrag] = useState<[number, number] | null>(null);
+  const buckets = attr.histogram ?? [];
   if (!buckets.length) return <div className="chart-empty">No range to chart</div>;
   const ghost = base && base.length === buckets.length ? base : undefined;
-  // Each shape is scaled to its own tallest bar, so a small refined set stays readable
-  // against the full distribution behind it.
-  const max = Math.max(1, ...buckets.map((b) => b.count));
-  const gmax = Math.max(1, ...(ghost ?? []).map((b) => b.count));
-  const labelH = axis ? 16 : 0;
-  const plotH = height - labelH;
-  const gap = 2;
-  const bw = width / buckets.length;
-  const inSel = (b: Bucket) =>
-    selected && (selected.lo === null || selected.lo === undefined || b.from >= selected.lo - 1e-9) &&
-    (selected.hi === null || selected.hi === undefined || b.to <= selected.hi + 1e-9);
+  const tallest = Math.max(1, ...buckets.map((b) => b.count), ...(ghost ?? []).map((b) => b.count));
+  const ticks = full ? niceTicks(tallest, 3) : [];
+  const max = full ? ticks[ticks.length - 1] : tallest;
+  const left = full ? 46 : 0;
+  const top = full ? 8 : 2;
+  const bottom = full ? 24 : 17;
+  const plotW = width - left;
+  const plotH = height - bottom - top;
+  const bw = plotW / buckets.length;
+  const gap = Math.min(3, bw * 0.15);
+  const y = (n: number) => top + plotH - (n / max) * plotH;
+  const from = selected?.lo ?? -Infinity;
+  const to = selected?.hi ?? Infinity;
+  const dragged = drag ? [Math.min(...drag), Math.max(...drag)] : null;
+  const isOut = (b: Bucket, i: number) =>
+    dragged ? i < dragged[0] || i > dragged[1] : !!selected && (b.from < from - 1e-9 || b.to > to + 1e-9);
+  const bar = (n: number, i: number, cls: string) => {
+    if (!n) return null;
+    const h = Math.max(1, (n / max) * plotH);
+    return <rect x={left + i * bw + gap / 2} y={top + plotH - h} width={Math.max(0.5, bw - gap)} height={h} rx={Math.min(2.5, bw / 4)} className={cls} />;
+  };
+  const text = (b: Bucket, i: number) => `${formatBound(attr, b.from)} to ${formatBound(attr, b.to)}: ${b.count.toLocaleString()}` +
+    (ghost ? ` of ${ghost[i].count.toLocaleString()} rows` : " rows");
+  const labels = full ? Math.max(2, Math.min(7, Math.floor(plotW / 90))) : 2;
+  const every = Math.max(1, Math.ceil(buckets.length / (labels - 1)));
+
+  function finish(shift: boolean) {
+    if (!drag) return;
+    let lo = buckets[Math.min(...drag)].from;
+    let hi = buckets[Math.max(...drag)].to;
+    if (shift && selected) { lo = Math.min(lo, selected.lo ?? lo); hi = Math.max(hi, selected.hi ?? hi); }
+    setDrag(null);
+    onPick?.(lo, hi);
+  }
+
   return (
     <div className="histogram">
-      <svg width={width} height={height} role="img" aria-label={`Distribution of ${attr.name}`}>
-        {buckets.map((b, i) => {
-          const h = (b.count / max) * (plotH - 2);
-          const gh = ghost ? (ghost[i].count / gmax) * (plotH - 2) : 0;
-          const x = i * bw + gap / 2;
-          const w = Math.max(1, bw - gap);
-          return (
-            <g
-              key={i}
-              className={onPick ? "pickable" : undefined}
-              onClick={(e) => onPick?.(b, e.shiftKey)}
-              onMouseMove={(e) => show(e, `${formatBound(attr, b.from)} – ${formatBound(attr, b.to)}: ${b.count.toLocaleString()}`)}
-              onMouseLeave={hide}
-            >
-              <rect x={i * bw} y={0} width={bw} height={plotH} fill="transparent" />
-              {ghost && <rect x={x} y={plotH - gh} width={w} height={gh} className="bar-ghost" rx={1} />}
-              <rect x={x} y={plotH - h} width={w} height={h} className={inSel(b) ? "hist-bar selected" : "hist-bar"} rx={1} />
-            </g>
-          );
-        })}
-        <line x1={0} x2={width} y1={plotH + 0.5} y2={plotH + 0.5} className="axis-line" />
-        {axis && (
-          <>
-            <text x={0} y={height - 3} className="axis-label">{formatBound(attr, buckets[0].from)}</text>
-            <text x={width} y={height - 3} className="axis-label" textAnchor="end">
-              {formatBound(attr, buckets[buckets.length - 1].to)}
-            </text>
-          </>
-        )}
+      <svg width={width} height={height} role="img" aria-label={`Distribution of ${attr.name}`} onMouseLeave={() => { hide(); setDrag(null); }}
+        onMouseUp={(e) => finish(e.shiftKey)}>
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={left} x2={width} y1={y(t)} y2={y(t)} className={t ? "grid-line" : "axis-line"} />
+            <text x={left - 8} y={y(t) + 4} textAnchor="end" className="axis-label">{formatNumber(t)}</text>
+          </g>
+        ))}
+        {!full && <line x1={0} x2={width} y1={top + plotH + 0.5} y2={top + plotH + 0.5} className="axis-line" />}
+        {buckets.map((b, i) => (
+          <g key={i} className={`bucket${onPick ? " pickable" : ""}${isOut(b, i) ? " out" : ""}`}
+            onMouseDown={onPick ? (e) => { e.preventDefault(); setDrag([i, i]); } : undefined}
+            onMouseMove={(e) => { show(e, text(b, i)); if (drag && drag[1] !== i) setDrag([drag[0], i]); }}>
+            <rect x={left + i * bw} y={0} width={bw} height={top + plotH} fill="transparent" />
+            {ghost && bar(ghost[i].count, i, "bar-ghost")}
+            {bar(b.count, i, "hist-bar")}
+          </g>
+        ))}
+        {full ? buckets.map((b, i) => (i % every || i > buckets.length - every / 2 ? null : (
+          <text key={`t${i}`} x={left + i * bw} y={height - 6} className="axis-label" textAnchor={i ? "middle" : "start"}>{formatBound(attr, b.from)}</text>
+        ))) : <text x={0} y={height - 3} className="axis-label">{formatBound(attr, buckets[0].from)}</text>}
+        <text x={width} y={height - (full ? 6 : 3)} className="axis-label" textAnchor="end">{formatBound(attr, buckets[buckets.length - 1].to)}</text>
       </svg>
       {tip}
     </div>
@@ -79,6 +109,8 @@ export function Histogram({ attr, base, width, height, selected, onPick, axis = 
 
 interface BarListProps {
   values: TopValue[];
+  /** Counts over all rows, drawn pale behind the filtered ones. */
+  base?: TopValue[];
   total: number;
   distinct?: number | null;
   limit: number;
@@ -87,95 +119,50 @@ interface BarListProps {
 }
 
 /** Horizontal bars for the most common values, with the number of other values below. */
-export function BarList({ values, total, distinct, limit, selected = [], onPick }: BarListProps) {
-  const shown = values.slice(0, limit);
-  const max = Math.max(1, ...shown.map((v) => v.count));
-  const others = Math.max(0, (distinct ?? values.length) - shown.length);
+export function BarList({ values, base, total, distinct, limit, selected = [], onPick }: BarListProps) {
+  const all = new Map((base ?? []).map((v) => [String(v.value), v.count]));
+  // Under a filter on this column the other values drop to zero. Keep them in the list, so they can be added.
+  const now = new Set(values.map((v) => String(v.value)));
+  const list = [...values, ...(base ?? []).filter((v) => !now.has(String(v.value))).map((v) => ({ ...v, count: 0 }))];
+  const shown = list.slice(0, limit);
+  const max = Math.max(1, ...shown.map((v) => Math.max(v.count, all.get(String(v.value)) ?? 0)));
+  const others = Math.max(0, (distinct ?? list.length) - shown.length);
   const sel = new Set(selected.map((s) => String(s)));
   return (
     <div className="bar-list">
       {shown.map((v) => (
-        <button
-          key={String(v.value)}
-          className={`bar-row${sel.has(String(v.value)) ? " selected" : ""}`}
-          onClick={() => onPick?.(v)}
-          disabled={!onPick}
-          title={`${formatValue(v.value)}: ${v.count.toLocaleString()} (${percent(v.count, total)})`}
-        >
+        <button key={String(v.value)} type="button" className={`bar-row${sel.has(String(v.value)) ? " selected" : ""}`}
+          aria-pressed={onPick ? sel.has(String(v.value)) : undefined} onClick={() => onPick?.(v)} disabled={!onPick}
+          title={`${formatValue(v.value)}: ${v.count.toLocaleString()} rows (${percent(v.count, total)})`}>
           <span className="bar-label">{formatValue(v.value)}</span>
           <span className="bar-track">
+            {all.has(String(v.value)) && <span className="bar-back" style={{ width: `${(all.get(String(v.value))! / max) * 100}%` }} />}
             <span className="bar-fill" style={{ width: `${(v.count / max) * 100}%` }} />
           </span>
           <span className="bar-count">{formatNumber(v.count)}</span>
+          <span className="bar-share">{percent(v.count, total)}</span>
         </button>
       ))}
-      {others > 0 && <div className="bar-others">{others.toLocaleString()} other values</div>}
+      {others > 0 && <div className="bar-others">{others.toLocaleString()} other {others === 1 ? "value" : "values"}</div>}
       {!shown.length && <div className="chart-empty">No values</div>}
     </div>
   );
 }
 
-/** Points on a plain longitude/latitude grid, sized by count. No base map. */
-export function PointMap({ points, width, height }: { points: { x: number; y: number; count: number }[]; width: number; height: number }) {
-  const [tip, show, hide] = useTooltip();
-  if (!points.length) return <div className="chart-empty">No locations</div>;
-  const xs = points.map((p) => p.x);
-  const ys = points.map((p) => p.y);
-  let [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const pad = Math.max(0.01, (x1 - x0) * 0.08, (y1 - y0) * 0.08);
-  x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
-  // Keep the shape right for the mid latitude.
-  const k = Math.cos((((y0 + y1) / 2) * Math.PI) / 180) || 1;
-  const sx = width / ((x1 - x0) * k);
-  const sy = height / (y1 - y0);
-  const s = Math.min(sx, sy);
-  const ox = (width - (x1 - x0) * k * s) / 2;
-  const oy = (height - (y1 - y0) * s) / 2;
-  const maxN = Math.max(...points.map((p) => p.count));
-  return (
-    <div className="point-map">
-      <svg width={width} height={height} role="img" aria-label="Map of locations">
-        <rect width={width} height={height} className="map-bg" />
-        {[...points].sort((a, b) => a.count - b.count).map((p, i) => (
-          <circle
-            key={i}
-            cx={ox + (p.x - x0) * k * s}
-            cy={height - oy - (p.y - y0) * s}
-            r={2 + 4 * Math.sqrt(p.count / maxN)}
-            className="map-point"
-            onMouseMove={(e) => show(e, `${p.y.toFixed(2)}, ${p.x.toFixed(2)}: ${p.count.toLocaleString()}`)}
-            onMouseLeave={hide}
-          />
-        ))}
-      </svg>
-      {tip}
-    </div>
-  );
-}
-
-/** Box plot from APPROX_QUANTILES(x, 4): min, Q1, median, Q3, max. */
-export function BoxPlot({ attr, width, height }: { attr: Attribute; width: number; height: number }) {
+/** The middle half and median of a number, on the same scale as the histogram above it. */
+export function BoxPlot({ attr, width, left = 0 }: { attr: Attribute; width: number; left?: number }) {
   const q = (attr.quartiles ?? []).map(Number);
-  if (q.length !== 5 || q.some((v) => !isFinite(v))) return <div className="chart-empty">No quartiles</div>;
+  const h = attr.histogram ?? [];
+  if (q.length !== 5 || q.some((v) => !isFinite(v)) || !h.length) return null;
   const [lo, q1, med, q3, hi] = q;
-  const span = hi - lo || 1;
-  const x = (v: number) => 12 + ((v - lo) / span) * (width - 24);
-  const mid = (height - 18) / 2;
-  const bh = Math.min(40, height / 2);
-  const label = (v: number) => formatNumber(v);
+  const [from, to] = [h[0].from, h[h.length - 1].to];
+  const x = (v: number) => left + ((Math.min(Math.max(v, from), to) - from) / (to - from || 1)) * (width - left - 1);
   return (
-    <svg width={width} height={height} role="img" aria-label={`Box plot of ${attr.name}`}>
-      <line x1={x(lo)} x2={x(q1)} y1={mid} y2={mid} className="box-whisker" />
-      <line x1={x(q3)} x2={x(hi)} y1={mid} y2={mid} className="box-whisker" />
-      <line x1={x(lo)} x2={x(lo)} y1={mid - 8} y2={mid + 8} className="box-whisker" />
-      <line x1={x(hi)} x2={x(hi)} y1={mid - 8} y2={mid + 8} className="box-whisker" />
-      <rect x={x(q1)} y={mid - bh / 2} width={Math.max(2, x(q3) - x(q1))} height={bh} rx={4} className="box" />
-      <line x1={x(med)} x2={x(med)} y1={mid - bh / 2} y2={mid + bh / 2} className="box-median" />
-      {[lo, q1, med, q3, hi].map((v, i) => (
-        <text key={i} x={x(v)} y={height - 3} textAnchor={i === 0 ? "start" : i === 4 ? "end" : "middle"} className="axis-label">
-          {i === 1 || i === 3 ? (Math.abs(x(v) - x(med)) < 40 ? "" : label(v)) : label(v)}
-        </text>
-      ))}
+    <svg width={width} height={26} role="img" aria-label={`Middle half of ${attr.name}: ${formatNumber(q1)} to ${formatNumber(q3)}, median ${formatNumber(med)}`}>
+      <line x1={x(lo)} x2={x(q1)} y1={13} y2={13} className="box-whisker" />
+      <line x1={x(q3)} x2={x(hi)} y1={13} y2={13} className="box-whisker" />
+      <rect x={x(q1)} y={3} width={Math.max(3, x(q3) - x(q1))} height={20} rx={5} className="box" />
+      <line x1={x(med)} x2={x(med)} y1={3} y2={23} className="box-median" />
     </svg>
   );
 }

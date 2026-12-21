@@ -312,7 +312,8 @@ def summarise(columns: list[Column], stats: dict[str, Any],
             kind=kind,
             rows=rows,
             nulls=nulls,
-            distinct=int(distinct) if distinct is not None else None,
+            # The count is an estimate, which can pass the number of values.
+            distinct=min(int(distinct), rows - nulls) if distinct is not None else None,
             min=stats.get(f"{p}_min"),
             max=stats.get(f"{p}_max"),
             mean=stats.get(f"{p}_mean"),
@@ -332,9 +333,9 @@ def summarise(columns: list[Column], stats: dict[str, Any],
                 lo, hi = to_number(col, prof.min), to_number(col, prof.max)
             bounds = [lo, *bucket_bounds(lo, hi), hi]
             counts = dict(histograms[col.name])
-            # RANGE_BUCKET returns 1..len(inner bounds)+1 for values >= min.
+            # RANGE_BUCKET counts the inner bounds at or below a value, so the first bucket is 0.
             prof.histogram = [
-                {"from": bounds[b], "to": bounds[b + 1], "count": int(counts.get(b + 1, 0))}
+                {"from": bounds[b], "to": bounds[b + 1], "count": int(counts.get(b, 0))}
                 for b in range(len(bounds) - 1)
             ]
             # Whole numbers with a distinct value on almost every row are keys (IDs) and keep a score of 0.

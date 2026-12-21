@@ -65,6 +65,14 @@ const paths: Record<string, string> = {
   braces: "M9 4H8a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h1M15 4h1a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-1",
   target: "M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 16a4 4 0 1 1 0-8 4 4 0 0 1 0 8z",
   arrow: "M5 12h14M13 6l6 6-6 6",
+  bars: "M4 4v16M4 7h14M4 12h9M4 17h12",
+  line: "M3 17l5-6 5 3 8-9M3 21h18",
+  area: "M3 18l5-7 5 3 8-8v12z",
+  timeline: "M3 12h18M6 9v6M12 6v12M18 9v6",
+  scatter: "M4 20h16M4 20V4M9 15h.01M12 10h.01M16 13h.01M17 7h.01M8 9h.01",
+  box: "M12 3v4M12 17v4M8 7h8v10H8zM8 12h8",
+  donut: "M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7zM12 3v5.5M15 14l5 3",
+  globe: "M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
   upload: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
 };
 
