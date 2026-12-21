@@ -1,4 +1,4 @@
-/** Contour lines, as on a walking map. Decoration for the side menu and the sign-in page. */
+/** Contour lines, as on a walking map. Decoration for the sign-in page. */
 function ring(cx: number, cy: number, r: number, p1: number, p2: number, n = 60): string {
   const points = Array.from({ length: n }, (_, i) => {
     const a = (Math.PI * 2 * i) / n;

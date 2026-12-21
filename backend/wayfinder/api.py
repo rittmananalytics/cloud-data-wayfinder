@@ -29,7 +29,8 @@ from . import profiling as prof
 from . import assist, llm, uploads
 from .analytics import Analyst
 from .catalog import Catalog, CatalogError
-from .config import ADMIN_SETTINGS, Settings, apply_overrides, get_settings
+from .config import (ADMIN_SETTINGS, EMPTY_ALLOWED, Settings, apply_overrides, clean_origins,
+                     get_settings)
 from .db import Database, is_postgres
 from .explore import Dimension, Explorer, ExploreError, Measure, Refinement
 from .meta import MetaStore, page_preview
@@ -432,6 +433,7 @@ def admin_settings(_admin: User = Depends(admin_user)) -> dict[str, Any]:
         "info": {"auth": env.auth, "warehouse": env.warehouse,
                  "database": "Postgres" if is_postgres(env.meta_db) else "SQLite",
                  "public_url": env.public_url,
+                 "mcp_url": f"{(env.public_url or 'http://localhost:8000').rstrip('/')}/mcp",
                  "admin_emails": env.admin_emails},
     }
 
@@ -448,8 +450,12 @@ def save_admin_settings(body: SettingsIn, admin: User = Depends(admin_user)) -> 
                 raise ValueError
         except ValueError as exc:
             raise HTTPException(400, "Rows sampled must be a whole number above 0") from exc
-    get_system().save_settings({k: (v if v != "" or k in ("source_projects", "allowed_domains",
-                                                          "biglake_connection", "llm_provider") else None)
+    if values.get("embed_origins"):
+        try:
+            values["embed_origins"] = ", ".join(clean_origins(values["embed_origins"] or ""))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    get_system().save_settings({k: (v if v != "" or k in EMPTY_ALLOWED else None)
                                 for k, v in values.items()}, admin.email)
     reset_workspaces()
     return admin_settings(admin)

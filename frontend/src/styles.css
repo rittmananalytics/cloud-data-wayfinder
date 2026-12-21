@@ -982,3 +982,80 @@ textarea.slide-caption:hover { border-color: var(--control); }
   .frame-body .result-table { max-height: none !important; overflow: visible; }
   * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+
+/* Pages with a list of sections on the left: administration and the user guide */
+.side-page { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 18px; align-items: start; padding: 16px 24px 24px; }
+.side-nav { position: sticky; top: 16px; max-height: calc(100vh - 104px); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.side-nav .field-box { margin: 1px 1px 8px; flex-shrink: 0; background: #fff; }
+.side-nav button, .side-nav a { display: block; width: 100%; padding: 8px 12px; border-radius: 9px; text-align: left; text-decoration: none; font-size: 13.5px; font-weight: 500; color: var(--ink-2); }
+.side-nav button:hover, .side-nav a:hover { background: #ECEDF4; color: var(--ink); }
+.side-nav .active { background: #E6E8F5; color: var(--ink); font-weight: 600; }
+.side-nav ul { list-style: none; margin: 2px 0 8px 12px; padding: 0 0 0 6px; border-left: 1px solid var(--line); }
+.side-nav li a { padding: 5px 10px; font-size: 13px; font-weight: 400; }
+@media (max-width: 860px) {
+  .side-page { grid-template-columns: minmax(0, 1fr); }
+  .side-nav { position: static; max-height: none; flex-direction: row; flex-wrap: wrap; }
+  .side-nav button, .side-nav a { width: auto; }
+  .side-nav ul { display: none; }
+}
+
+/* Administration */
+.admin-body { display: flex; flex-direction: column; gap: 14px; max-width: 900px; min-width: 0; }
+.admin-section { padding: 20px 24px; scroll-margin-top: 16px; }
+.admin-section h2 { font-size: 16px; }
+.admin-section > p { margin: 6px 0 14px; font-size: 13.5px; }
+.admin-section > p.small svg { vertical-align: -2px; }
+.admin-section code { background: #ECEDF4; border-radius: 5px; padding: 1px 6px; font-size: 12.5px; overflow-wrap: anywhere; }
+.admin-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 24px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
+.admin-row > div:first-child { display: flex; flex-direction: column; gap: 2px; }
+.admin-row strong { font-weight: 600; font-size: 13.5px; }
+.admin-control { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.admin-control input { width: 100%; height: 36px; font-size: 13.5px; }
+.admin-section .table-scroll { max-height: none; margin: 6px -12px 0; }
+.person { display: flex; align-items: center; gap: 11px; }
+.person > div { display: flex; flex-direction: column; }
+.person strong { font-weight: 600; }
+.person-toggle { margin-left: 12px; }
+.wide-facts { grid-template-columns: 180px minmax(0, 1fr); }
+@media (max-width: 620px) { .admin-row { grid-template-columns: minmax(0, 1fr); } }
+
+/* User guide */
+.help-panel { padding: 28px 40px 20px; }
+.help-body { max-width: 860px; font-size: 15px; line-height: 1.6; }
+.help-body > :first-child { margin-top: 0; }
+.help-body h1 { font-size: 27px; letter-spacing: -0.025em; line-height: 1.2; margin: 0 0 14px; }
+.help-body h2 { font-size: 19px; letter-spacing: -0.015em; margin: 34px 0 10px; }
+.help-body h3 { font-size: 15.5px; margin: 24px 0 8px; }
+.help-body p, .help-body ul, .help-body ol { margin: 0 0 13px; max-width: 74ch; }
+.help-body ul, .help-body ol { padding-left: 22px; }
+.help-body li { margin-bottom: 5px; }
+.help-body img { display: block; max-width: 100%; height: auto; margin: 16px 0 20px; border: 1px solid var(--line); border-radius: 12px; }
+.help-body code { background: #ECEDF4; border-radius: 5px; padding: 1px 5px; font-size: 0.88em; overflow-wrap: anywhere; }
+.help-body pre { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 13px 16px; overflow-x: auto; font-size: 13px; line-height: 1.5; }
+.help-body pre code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; }
+.help-body table { border-collapse: collapse; margin: 0 0 18px; font-size: 14px; display: block; overflow-x: auto; }
+.help-body th { text-align: left; font-weight: 600; border-bottom: 1px solid var(--control); padding: 7px 18px 7px 0; }
+.help-body td { border-bottom: 1px solid var(--line-soft); padding: 8px 18px 8px 0; vertical-align: top; }
+.help-foot { display: flex; justify-content: space-between; margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line); }
+.help-foot .next { margin-left: auto; }
+.help-results h2 { font-size: 19px; margin-bottom: 14px; }
+.help-results ul { list-style: none; margin: 0; padding: 0; max-width: 760px; }
+.help-results li { padding: 13px 0; border-top: 1px solid var(--line-soft); }
+.help-results li a { font-weight: 600; font-size: 15px; margin-right: 10px; }
+.help-results p { margin: 4px 0 0; color: var(--ink-2); }
+.help-results mark { background: var(--tint); color: inherit; border-radius: 3px; }
+@media (max-width: 620px) { .help-panel { padding: 20px; } }
+
+/* Sign-in */
+.signin { min-height: 100vh; display: flex; background: #fff; }
+.signin main { flex: 1 1 420px; min-width: 0; padding: 52px 64px 40px; display: flex; flex-direction: column; }
+.signin main > a { font-size: 13.5px; color: var(--ink-2); align-self: flex-start; }
+.signin-form { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding: 48px 0; max-width: 420px; }
+.signin-form h1 { font-size: 40px; line-height: 1.1; letter-spacing: -0.035em; text-wrap: balance; }
+.signin-form p { margin: 0; }
+.signin-lead { font-size: 16.5px; line-height: 1.55; color: var(--ink-2); }
+.signin-google { display: flex; align-items: center; justify-content: center; gap: 11px; min-height: 50px; margin-top: 10px; border: 1px solid #C9CBD8; border-radius: 12px; background: #fff; color: var(--ink); font-size: 15.5px; font-weight: 500; text-decoration: none; }
+.signin-google:hover { border-color: var(--primary); }
+.signin-map { position: relative; flex: 1.35 1 520px; margin: 12px; border-radius: 24px; overflow: hidden; background: linear-gradient(150deg, #232A52 0%, #2F3A96 58%, #4350D8 100%); }
+.signin-map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+@media (max-width: 900px) { .signin-map { display: none; } .signin main { padding: 36px 28px 28px; } }

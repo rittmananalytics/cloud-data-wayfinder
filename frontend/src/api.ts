@@ -478,7 +478,7 @@ export interface AdminSetting {
 export interface AdminSettings {
   settings: AdminSetting[];
   llm: LLMStatus;
-  info: { auth: string; warehouse: string; database: string; public_url: string; admin_emails: string[] };
+  info: { auth: string; warehouse: string; database: string; public_url: string; admin_emails: string[]; mcp_url: string };
 }
 
 export interface AdminUser extends User {
