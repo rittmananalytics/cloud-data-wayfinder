@@ -386,6 +386,17 @@ export interface Me {
   llm?: boolean;
   /** Sites that can show an embedded dashboard. Null when embedding is off. */
   embed_sites?: string[] | null;
+  /** Address people add to an AI assistant. Null when the MCP server is off. */
+  mcp_url?: string | null;
+}
+
+/** An AI assistant this person has connected. */
+export interface Assistant {
+  id: string;
+  name: string;
+  /** Seconds since 1970. */
+  created_at: number;
+  last_used: number;
 }
 
 /** A dashboard, or one item from it, that another application can show. */
@@ -757,6 +768,8 @@ export const api = {
     }),
   health: () => call<{ status: string; version: string; warehouse: string }>("/health"),
   me: () => call<Me>("/me"),
+  assistants: () => call<Assistant[]>("/assistants"),
+  disconnectAssistant: (id: string) => call<{ status: string }>(`/assistants/${enc(id)}`, { method: "DELETE" }),
   embeds: (pid: number) => call<Embed[]>(`/projects/${pid}/embeds`),
   addEmbed: (pid: number, e: NewEmbed) => call<Embed>(`/projects/${pid}/embeds`, { method: "POST", body: JSON.stringify(e) }),
   deleteEmbed: (id: string) => call<{ status: string }>(`/embeds/${enc(id)}`, { method: "DELETE" }),

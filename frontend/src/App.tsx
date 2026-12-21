@@ -7,6 +7,7 @@ import Palette from "./components/Palette";
 import AddDataPage from "./pages/AddDataPage";
 import AdminPage from "./pages/AdminPage";
 import AnalyzePage from "./pages/AnalyzePage";
+import AssistantsPage from "./pages/AssistantsPage";
 import DashboardPage from "./pages/DashboardPage";
 import DashboardsPage from "./pages/DashboardsPage";
 import LibraryPage from "./pages/LibraryPage";
@@ -82,6 +83,7 @@ export default function App() {
                 <Route path="/dashboards/:pid/pages/:pageId" element={<DashboardPage />} />
                 <Route path="/shared/:shareId" element={<SharedDashboardPage />} />
                 <Route path="/shared/:shareId/pages/:pageId" element={<SharedDashboardPage />} />
+                <Route path="/assistants" element={<AssistantsPage />} />
                 <Route path="/admin" element={<AdminPage />} />
                 <Route path="/help" element={<Suspense fallback={null}><HelpPage /></Suspense>} />
                 <Route path="/help/:page" element={<Suspense fallback={null}><HelpPage /></Suspense>} />

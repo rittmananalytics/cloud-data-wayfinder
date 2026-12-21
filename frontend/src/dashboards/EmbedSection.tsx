@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, Embed, PageComponent, RefinementMap } from "../api";
+import CopyBox from "../components/CopyBox";
 import Icon from "../components/Icon";
 import { Seg } from "../components/ui";
 import { copyText, filtersText, Names, shortDate } from "./words";
@@ -18,17 +19,6 @@ export function embedCode(e: Embed, origin = window.location.origin): string {
   // Your server signs a token for each viewer and returns it here.
   Wayfinder.embed("#wayfinder-${e.id}", { token: () => fetch("/wayfinder-token").then((r) => r.text()) });
 </script>`;
-}
-
-function CopyBox({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="copy-box">
-      <div className="copy-head"><span>{label}</span>
-        <button type="button" className="btn small" onClick={async () => setCopied(await copyText(value))}>{copied ? "Copied" : "Copy"}</button></div>
-      <pre tabIndex={0} aria-label={label}>{value}</pre>
-    </div>
-  );
 }
 
 /** Puts this dashboard, or one item from it, inside another application. */

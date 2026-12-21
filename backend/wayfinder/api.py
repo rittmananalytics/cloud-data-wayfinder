@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import quote, unquote
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -53,7 +54,8 @@ async def _lifespan(_app: FastAPI) -> Any:
     if loop:
         loop.start()
     try:
-        yield
+        async with mcp_server.running():
+            yield
     finally:
         if loop:
             loop.stop()
@@ -350,11 +352,23 @@ def me(request: Request) -> dict[str, Any]:
             "user": user.public() if user else None,
             "llm": bool(user) and llm.status(effective_settings())["enabled"],
             # Sites that can show an embedded dashboard. None when embedding is off.
-            "embed_sites": effective_settings().embed_origins if user and effective_settings().embedding == "on" else None}
+            "embed_sites": effective_settings().embed_origins if user and effective_settings().embedding == "on" else None,
+            # The address people give to an AI assistant. None when the MCP server is off.
+            "mcp_url": _mcp_url() if user and effective_settings().mcp == "on" else None}
+
+
+def _mcp_url() -> str:
+    return f"{(get_settings().public_url or 'http://localhost:8000').rstrip('/')}/mcp"
+
+
+NEXT_COOKIE = "wf_next"
+# A page of this site: one leading slash, and nothing a browser could read as another site.
+NEXT_PATH = re.compile(r"^/(?![/\\])[^\\\x00-\x20]{0,2000}\Z")
 
 
 @app.get("/api/auth/login")
-def login(request: Request, consent: bool = False) -> RedirectResponse:
+def login(request: Request, consent: bool = False, next: str = "") -> RedirectResponse:
+    """Go to Google. ``next`` is the page to open after signing in."""
     settings = effective_settings()
     if not settings.multi_user:
         return RedirectResponse("/")
@@ -367,12 +381,15 @@ def login(request: Request, consent: bool = False) -> RedirectResponse:
                                       state, consent))
     resp.set_cookie(STATE_COOKIE, state, max_age=600, httponly=True, samesite="lax",
                     secure=_secure(request))
+    if NEXT_PATH.match(next):
+        resp.set_cookie(NEXT_COOKIE, quote(next, safe=""), max_age=600, httponly=True, samesite="lax",
+                        secure=_secure(request))
+    elif not consent:  # the second visit, for Google's consent screen, keeps the page from the first
+        resp.delete_cookie(NEXT_COOKIE)
     return resp
 
 
 def _auth_error(message: str) -> RedirectResponse:
-    from urllib.parse import quote
-
     resp = RedirectResponse(f"/?auth_error={quote(message)}")
     resp.delete_cookie(STATE_COOKIE)
     return resp
@@ -407,8 +424,10 @@ def auth_callback(request: Request, code: str = "", state: str = "",
         return _auth_error("Your Wayfinder account is disabled. Ask an administrator.")
     with _workspace_lock:
         _drop_workspaces(user.id)  # pick up a new refresh token
-    resp = RedirectResponse("/")
+    after = unquote(request.cookies.get(NEXT_COOKIE, ""))
+    resp = RedirectResponse(after if NEXT_PATH.match(after) else "/")
     resp.delete_cookie(STATE_COOKIE)
+    resp.delete_cookie(NEXT_COOKIE)
     resp.set_cookie(SESSION_COOKIE, system.create_session(user.id), max_age=30 * 86400,
                     httponly=True, samesite="lax", secure=_secure(request))
     return resp
@@ -453,7 +472,7 @@ def admin_settings(_admin: User = Depends(admin_user)) -> dict[str, Any]:
         "info": {"auth": env.auth, "warehouse": env.warehouse,
                  "database": "Postgres" if is_postgres(env.meta_db) else "SQLite",
                  "public_url": env.public_url,
-                 "mcp_url": f"{(env.public_url or 'http://localhost:8000').rstrip('/')}/mcp",
+                 "mcp_url": _mcp_url(),
                  "admin_emails": env.admin_emails},
     }
 
@@ -2068,5 +2087,9 @@ def export_dataset(dataset_id: str, body: ExportIn,
 # Features with their own modules. They use this one, so they load last.
 from .embed_api import get_embeds, router as embed_router  # noqa: E402
 
+from . import mcp_auth, mcp_server  # noqa: E402
+
 app.include_router(embed_router)
+app.include_router(mcp_auth.router)
+app.router.routes.extend([*mcp_auth.ROUTES, mcp_server.ROUTE])
 _mount_frontend()  # answers every other address, so it comes after the API
