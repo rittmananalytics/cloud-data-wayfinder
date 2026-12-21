@@ -9,10 +9,10 @@ import Logo from "./Logo";
 import { MenuItem, Popover } from "./ui";
 
 const MODULES = [
-  { to: "/", name: "Library", icon: "library", at: /^\/$|^\/add/ },
-  { to: "/analyze", name: "Analyze", icon: "trend", at: /^\/(datasets\/[^/]+\/)?analyze/ },
-  { to: "/wrangle", name: "Wrangle", icon: "route", at: /^\/(datasets\/[^/]+\/)?wrangle/ },
-  { to: "/dashboards", name: "Dashboards", icon: "dashboard", at: /^\/(dashboards|shared)/ },
+  { to: "/", name: "Library", at: /^\/$|^\/add/ },
+  { to: "/analyze", name: "Analyze", at: /^\/(datasets\/[^/]+\/)?analyze/ },
+  { to: "/wrangle", name: "Wrangle", at: /^\/(datasets\/[^/]+\/)?wrangle/ },
+  { to: "/dashboards", name: "Dashboards", at: /^\/(dashboards|shared)/ },
 ];
 
 const PIN_ICONS = { dataset: "table", project: "dashboard", shared: "users" };
@@ -22,7 +22,7 @@ function pinPath(p: Pin): string {
 }
 
 export default function Nav({ onSearch }: { onSearch: () => void }) {
-  const { auth, user } = useSession();
+  const { auth, user, mcp_url } = useSession();
   const { pins } = useWorkspace();
   const { pathname } = useLocation();
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -38,13 +38,13 @@ export default function Nav({ onSearch }: { onSearch: () => void }) {
 
   return (
     <header className="nav">
-      <Link to="/" className="brand" aria-label="Cloud Data Wayfinder home"><Logo size={23} bg="#F1F2F8" /></Link>
+      <Link to="/" className="brand" aria-label="Cloud Data Wayfinder home"><Logo size={23} bg="#FFFFFF" /></Link>
       <nav className="nav-tabs" aria-label="Main">
         {MODULES.map((m) => {
           const active = m.at.test(pathname);
           return (
             <Link key={m.name} to={m.to} title={m.name} className={`nav-tab${active ? " active" : ""}`} aria-current={active ? "page" : undefined}>
-              <Icon name={m.icon} size={17} /><span>{m.name}</span>
+              {m.name}
             </Link>
           );
         })}
@@ -68,6 +68,7 @@ export default function Nav({ onSearch }: { onSearch: () => void }) {
             {auth === "google" && <span className="muted">{user.email}</span>}
             <span className="muted">{user.role === "admin" ? "Administrator" : "User"}</span>
           </div>
+          {mcp_url && <MenuItem icon="link" to="/assistants">AI assistants</MenuItem>}
           {auth === "google" && <MenuItem icon="arrow" onClick={signOut}>Sign out</MenuItem>}
         </Popover>
       )}

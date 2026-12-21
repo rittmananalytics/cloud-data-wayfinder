@@ -130,7 +130,7 @@ function CartesianChart({ result, type, dims, width, height, measureIndex, order
         const thick = Math.max(1, lane - (lanes > 1 ? Math.min(2, lane * 0.15) : 0));
         const near = Math.min(p, q);
         marks.push(
-          <rect key={`${i}-${s.name}`} fill={s.colour} rx={Math.min(3, thick / 4)} className={pickClass}
+          <rect key={`${i}-${s.name}`} fill={s.colour} className={pickClass}
             {...(horizontal ? { x: near, y: across, width: long, height: thick } : { x: across, y: near, width: thick, height: long })}
             onClick={() => pick?.(c, s.name)} onMouseMove={(e) => show(e, named(c, s, v))} onMouseLeave={hide} />,
         );

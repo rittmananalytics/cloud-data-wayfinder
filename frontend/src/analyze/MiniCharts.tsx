@@ -61,7 +61,7 @@ export function Histogram({ attr, base, width, height, selected, onPick, full = 
   const bar = (n: number, i: number, cls: string) => {
     if (!n) return null;
     const h = Math.max(1, (n / max) * plotH);
-    return <rect x={left + i * bw + gap / 2} y={top + plotH - h} width={Math.max(0.5, bw - gap)} height={h} rx={Math.min(2.5, bw / 4)} className={cls} />;
+    return <rect x={left + i * bw + gap / 2} y={top + plotH - h} width={Math.max(0.5, bw - gap)} height={h} className={cls} />;
   };
   const text = (b: Bucket, i: number) => `${formatBound(attr, b.from)} to ${formatBound(attr, b.to)}: ${b.count.toLocaleString()}` +
     (ghost ? ` of ${ghost[i].count.toLocaleString()} rows` : " rows");
@@ -161,7 +161,7 @@ export function BoxPlot({ attr, width, left = 0 }: { attr: Attribute; width: num
     <svg width={width} height={26} role="img" aria-label={`Middle half of ${attr.name}: ${formatNumber(q1)} to ${formatNumber(q3)}, median ${formatNumber(med)}`}>
       <line x1={x(lo)} x2={x(q1)} y1={13} y2={13} className="box-whisker" />
       <line x1={x(q3)} x2={x(hi)} y1={13} y2={13} className="box-whisker" />
-      <rect x={x(q1)} y={3} width={Math.max(3, x(q3) - x(q1))} height={20} rx={5} className="box" />
+      <rect x={x(q1)} y={3} width={Math.max(3, x(q3) - x(q1))} height={20} className="box" />
       <line x1={x(med)} x2={x(med)} y1={3} y2={23} className="box-median" />
     </svg>
   );

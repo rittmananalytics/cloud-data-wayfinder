@@ -21,10 +21,10 @@ const SENSITIVITY: [string, number][] = [["High", 2.5], ["Normal", 3.5], ["Low",
 const OUTLIERS_SHOWN = 50;
 const HORIZONS = [3, 6, 12, 24];
 const INK = SINGLE;
-const BAND = "#C9CEFF";
-const ALERT = "#B3372F";
-const GRID = "#E1E1E9";
-const TEXT = "#4F5564";
+const BAND = "#D4D8EE";
+const ALERT = "#A8322A";
+const GRID = "#E6E8E9";
+const TEXT = "#4A4F57";
 
 function spanDays(points: SeriesPoint[]) {
   if (points.length < 2) return 0;

@@ -9,10 +9,10 @@ export function Bars({ counts, base, width = 120, height = 30 }: { counts: numbe
   const gap = Math.min(2, w * 0.2);
   const bar = (n: number, i: number, cls: string) => {
     const h = n > 0 ? Math.max(1, (n / max) * height) : 0;
-    return h > 0 && <rect key={`${cls}${i}`} className={cls} x={i * w + gap / 2} y={height - h} width={Math.max(0.5, w - gap)} height={h} rx={Math.min(1.5, w / 3)} />;
+    return h > 0 && <rect key={`${cls}${i}`} className={cls} x={i * w + gap / 2} y={height - h} width={Math.max(0.5, w - gap)} height={h} />;
   };
   return (
-    <svg className="spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+    <svg className={`spark${back ? " part" : ""}`} width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
       {back?.map((n, i) => bar(n, i, "bar-ghost"))}
       {counts.map((n, i) => bar(n, i, "hist-bar"))}
     </svg>

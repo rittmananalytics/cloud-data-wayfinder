@@ -32,8 +32,8 @@ function Filled({ a }: { a: Attribute }) {
   const share = a.rows ? (a.rows - a.nulls) / a.rows : 0;
   return (
     <span className="filled">
-      <span className={`filled-track${share < 1 ? " part" : ""}`}><span style={{ width: `${share * 100}%` }} /></span>
       {percent(a.rows - a.nulls, a.rows)}
+      {share < 1 && <span className="filled-track"><span style={{ width: `${share * 100}%` }} /></span>}
     </span>
   );
 }

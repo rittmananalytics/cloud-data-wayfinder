@@ -186,7 +186,7 @@ function TableBody({ component, baseAttrs, refinements, linked = [], height, onR
 // Pivot table
 
 // Sequential ramp, one hue light to dark. Text turns white on the darkest step.
-const PIVOT_RAMP = ["#EEF0FF", "#D3D8FF", "#ACB5FF", "#7F8CFF", "#4F60FF"];
+const PIVOT_RAMP = ["#E8EAF5", "#C5CAE9", "#98A0D7", "#6A74C6", "#3B47B8"];
 const PIVOT_MAX_COLUMNS = 12;
 const PIVOT_MAX_ROWS = 60;
 

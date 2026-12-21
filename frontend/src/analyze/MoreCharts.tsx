@@ -119,7 +119,7 @@ export function BoxChart({ result, dims, width, height, onPick }: {
               <line x1={x} x2={x} y1={y(q1)} y2={y(mn)} stroke={SINGLE} strokeWidth={2} />
               <line x1={x - bw / 4} x2={x + bw / 4} y1={y(mx)} y2={y(mx)} stroke={SINGLE} strokeWidth={2} />
               <line x1={x - bw / 4} x2={x + bw / 4} y1={y(mn)} y2={y(mn)} stroke={SINGLE} strokeWidth={2} />
-              <rect x={x - bw / 2} y={y(q3)} width={bw} height={Math.max(1, y(q1) - y(q3))} fill={SINGLE_SOFT} stroke={SINGLE} strokeWidth={2} rx={2} />
+              <rect x={x - bw / 2} y={y(q3)} width={bw} height={Math.max(1, y(q1) - y(q3))} fill={SINGLE_SOFT} stroke={SINGLE} strokeWidth={2} />
               <line x1={x - bw / 2} x2={x + bw / 2} y1={y(md)} y2={y(md)} stroke={SINGLE} strokeWidth={3} />
             </g>
           );

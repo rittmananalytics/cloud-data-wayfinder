@@ -9,26 +9,22 @@ const STOPS: [number, number, string, string][] = [
   [640, 205, "Dashboards", "Share the answer"],
 ];
 
-const ROUTE = STOPS.reduce((d, [x, y], i) => {
-  if (!i) return `M${x} ${y}`;
-  const [px, py] = STOPS[i - 1];
-  return `${d}C${(px + x) / 2} ${py} ${(px + x) / 2} ${y} ${x} ${y}`;
-}, "");
+const ROUTE = STOPS.map(([x, y], i) => (i ? `V${y}H${x}` : `M${x} ${y}`)).join("");
 
 function RouteMap() {
   return (
     <svg viewBox="0 0 900 876" preserveAspectRatio="xMidYMid slice" role="img"
       aria-label={`A route through ${STOPS.map((s) => s[2]).join(", ")}`}>
-      <Contours cx={210} cy={220} rings={9} gap={30} color="#BFC6FF" strong={0.34} faint={0.16} />
-      <Contours cx={690} cy={640} rings={12} gap={30} color="#BFC6FF" strong={0.34} faint={0.16} />
-      <Contours cx={640} cy={120} rings={5} gap={30} color="#BFC6FF" strong={0.34} faint={0.16} />
-      <path d={ROUTE} fill="none" stroke="#BFC6FF" strokeWidth="3" strokeDasharray="1 10" strokeLinecap="round" />
+      <Contours cx={210} cy={220} rings={9} gap={30} color="#B9BFE3" strong={0.34} faint={0.16} />
+      <Contours cx={690} cy={640} rings={12} gap={30} color="#B9BFE3" strong={0.34} faint={0.16} />
+      <Contours cx={640} cy={120} rings={5} gap={30} color="#B9BFE3" strong={0.34} faint={0.16} />
+      <path d={ROUTE} fill="none" stroke="#B9BFE3" strokeWidth="3" strokeDasharray="4 8" />
       {STOPS.map(([x, y, name, what]) => (
         <g key={name}>
-          <circle cx={x} cy={y} r="12" fill="#2B3377" stroke="#fff" strokeWidth="2.5" />
-          <circle cx={x} cy={y} r="4.5" fill="#fff" />
+          <rect x={x - 11} y={y - 11} width="22" height="22" fill="#2C368F" stroke="#fff" strokeWidth="2.5" />
+          <rect x={x - 4.5} y={y - 4.5} width="9" height="9" fill="#fff" />
           <text x={x + 4} y={y + 42} fill="#fff" fontSize="20" fontWeight="600">{name}</text>
-          <text x={x + 4} y={y + 64} fill="#D5D9FF" fontSize="14.5">{what}</text>
+          <text x={x + 4} y={y + 64} fill="#DDE0F2" fontSize="14.5">{what}</text>
         </g>
       ))}
     </svg>
