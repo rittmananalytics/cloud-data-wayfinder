@@ -1,10 +1,10 @@
-import { ReactNode, useState } from "react";
+import { useState } from "react";
 import { plural, TransformColumn, TransformStep } from "../api";
-import { KIND_LABELS, kindIcon, percent } from "../analyze/format";
+import { KIND_LABELS, percent } from "../analyze/format";
 import Icon from "../components/Icon";
-import { MenuItem, Popover } from "../components/ui";
+import { MenuItem } from "../components/ui";
 import { ShapeKind } from "./ShapeEditor";
-import { EditorKind, TYPES, typeName } from "./StepEditor";
+import { EditorKind, TYPES } from "./StepEditor";
 
 interface Item {
   label: string;
@@ -66,72 +66,50 @@ function actions(c: TransformColumn, bigquery: boolean): Item[] {
   return out;
 }
 
-/** The chosen column: its type and name, and the steps that suit it. A step's form opens under its name. */
-export default function ColumnPanel({ column: c, total, bigquery, open, form, busy, onStep, onEditor, onClose }: {
+/** The menu under a column's heading: its type, and the steps that suit it. */
+export default function ColumnMenu({ column: c, total, bigquery, busy, onStep, onEditor }: {
   column: TransformColumn;
   total: number;
   bigquery: boolean;
-  /** The form that is open for this column, and its contents. */
-  open: string | null;
-  form: ReactNode;
   busy: boolean;
   onStep: (step: TransformStep) => void;
   onEditor: (kind: EditorKind | ShapeKind) => void;
-  onClose: () => void;
 }) {
   const [list, setList] = useState<string | null>(null);
-  const items = actions(c, bigquery);
-  const placed = items.some((i) => i.editor === open);
+  const types: Item = {
+    label: "Change type", icon: "swap", note: TYPES[c.bq_type] ?? KIND_LABELS[c.kind] ?? c.bq_type,
+    choices: Object.entries(TYPES).filter(([t]) => t !== c.bq_type && t !== "GEOGRAPHY").map(([t, label]) => ({
+      label, step: { kind: "convert", attribute: c.name, params: { to: t } } })),
+  };
+  const line = (i: Item) => {
+    if (i.step) return <MenuItem key={i.label} icon={i.icon} disabled={busy} end={i.note} onClick={() => onStep(i.step!)}>{i.label}</MenuItem>;
+    if (i.editor) return <MenuItem key={i.label} icon={i.icon} end={i.note} onClick={() => onEditor(i.editor!)}>{i.label}…</MenuItem>;
+    const on = list === i.label;
+    return (
+      <div key={i.label} role="none">
+        <button type="button" role="menuitem" className={`menu-item${on ? " chosen" : ""}`} aria-expanded={on} onClick={() => setList(on ? null : i.label)}>
+          <Icon name={i.icon} size={16} /><span>{i.label}</span>
+          <span className="end menu-more">{i.note}<Icon name={on ? "chevron" : "chevron-right"} size={14} /></span>
+        </button>
+        {on && (
+          <div role="group" aria-label={i.label} className="menu-choices">
+            {i.choices!.map((x) => <MenuItem key={x.label} disabled={busy} onClick={() => onStep(x.step)}>{x.label}</MenuItem>)}
+          </div>
+        )}
+      </div>
+    );
+  };
   return (
-    <aside className="panel column-panel" aria-label={`Change ${c.name}`}>
-      <div className="column-panel-head">
-        <Icon name={kindIcon(c.kind)} size={17} />
-        <h2 title={c.name}>{c.name}</h2>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close column"><Icon name="close" size={17} /></button>
-      </div>
-      <div className="column-panel-bar">
-        <Popover className="btn small drop" role="menu" title="Change type" label={`Type: ${typeName(c.bq_type)}`}
-          button={<><span className="drop-text">{TYPES[c.bq_type] ?? KIND_LABELS[c.kind] ?? c.bq_type}</span><Icon name="chevron" size={14} /></>}>
-          <div className="menu-title">Change type to</div>
-          {Object.entries(TYPES).filter(([t]) => t !== c.bq_type && t !== "GEOGRAPHY").map(([t, label]) => (
-            <MenuItem key={t} disabled={busy} end={t} onClick={() => onStep({ kind: "convert", attribute: c.name, params: { to: t } })}>{label}</MenuItem>
-          ))}
-        </Popover>
-        <button type="button" className={`btn small${open === "rename" ? " on" : ""}`} onClick={() => onEditor("rename")}><Icon name="edit" size={14} />Rename</button>
-        <button type="button" className="btn small icon" disabled={busy} aria-label="Delete column" title="Delete column"
-          onClick={() => onStep({ kind: "delete_attribute", attribute: c.name })}><Icon name="trash" size={15} /></button>
-      </div>
-      <p className="muted small">
+    <div className="column-menu" role="none">
+      <p className="menu-title">
         {percent(total - c.nulls, total)} filled{c.distinct !== null ? `, ${plural(Math.min(c.distinct, Math.max(0, total - c.nulls)), "different value")}` : ""}
       </p>
-      {form && !placed && <div className="column-form">{form}</div>}
-      <ul className="action-list" aria-label="Steps for this column">
-        {items.map((i) => {
-          const on = (i.editor && i.editor === open) || list === i.label;
-          return (
-            <li key={i.label}>
-              <button type="button" className={on ? "active" : ""} disabled={busy && !!i.step} aria-expanded={i.step ? undefined : !!on}
-                onClick={() => {
-                  if (i.step) onStep(i.step);
-                  else if (i.choices) setList(on ? null : i.label);
-                  else onEditor(i.editor!);
-                }}>
-                <Icon name={i.icon} size={16} /><span>{i.label}</span>
-                {i.note && <span className="muted small">{i.note}</span>}
-                {i.choices && <Icon name="chevron" size={14} />}
-              </button>
-              {i.choices && list === i.label && (
-                <ul className="action-choices" aria-label={i.label}>
-                  {i.choices.map((x) => (
-                    <li key={x.label}><button type="button" disabled={busy} onClick={() => { setList(null); onStep(x.step); }}>{x.label}</button></li>
-                  ))}
-                </ul>
-              )}
-              {i.editor && i.editor === open && form && <div className="column-form">{form}</div>}
-            </li>
-          );
-        })}
-      </ul>
-    </aside>
+      {line(types)}
+      {line({ label: "Rename", icon: "edit", editor: "rename" })}
+      <hr className="menu-sep" />
+      {actions(c, bigquery).map(line)}
+      <hr className="menu-sep" />
+      <MenuItem icon="trash" danger disabled={busy} onClick={() => onStep({ kind: "delete_attribute", attribute: c.name })}>Delete column</MenuItem>
+    </div>
   );
 }

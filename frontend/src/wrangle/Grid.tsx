@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { ReactNode, useEffect, useRef } from "react";
 import { TransformColumn, TransformPreview } from "../api";
 import { formatValue, KIND_LABELS, kindIcon, percent } from "../analyze/format";
 import { Bars } from "../analyze/Spark";
 import Icon from "../components/Icon";
+import { Popover } from "../components/ui";
 import { sparkCounts } from "./columnValues";
 
 const showSpaces = (s: string) => s.replace(/ /g, "·").replace(/\t/g, "→");
@@ -12,12 +13,14 @@ interface Props {
   /** Columns that the previewed step changes, and that the last step changed. */
   previewed: Set<string>;
   changed: Set<string>;
-  selected: string | null;
-  onSelect: (name: string) => void;
+  /** The column whose step is open in a form. */
+  editing: string | null;
+  /** The menu for a column, or null for one that only the preview has. */
+  menu: (name: string) => ReactNode;
 }
 
-/** The first rows after the steps. A column's heading opens its panel, and a value filters to it. */
-export default function Grid({ preview, previewed, changed, selected, onSelect, spaces, onValue }: Props & {
+/** The first rows after the steps. A column's heading opens a menu of steps, and a value filters to it. */
+export default function Grid({ preview, previewed, changed, editing, menu, spaces, onValue }: Props & {
   spaces: boolean; onValue: (c: TransformColumn, value: unknown) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -34,7 +37,7 @@ export default function Grid({ preview, previewed, changed, selected, onSelect, 
     }
   }, [preview]);
 
-  const tint = (name: string) => (previewed.has(name) ? " preview" : changed.has(name) ? " changed" : "") + (selected === name ? " selected" : "");
+  const tint = (name: string) => (previewed.has(name) ? " preview" : changed.has(name) ? " changed" : "") + (editing === name ? " selected" : "");
   return (
     <div className="data-grid-wrap" ref={ref}>
       <table className="data-grid">
@@ -42,10 +45,11 @@ export default function Grid({ preview, previewed, changed, selected, onSelect, 
           <tr>
             {columns.map((c) => (
               <th key={c.name} className={tint(c.name)}>
-                <button type="button" onClick={() => onSelect(c.name)} aria-label={`Change ${c.name}`} title={`${c.name}, ${c.bq_type}. ${percent(total - c.nulls, total)} filled.`}>
-                  <span className="col-head"><Icon name={kindIcon(c.kind)} size={14} /><span className="col-name">{c.name}</span></span>
-                  <Bars counts={sparkCounts(rows, c)} width={84} height={20} />
-                </button>
+                <Popover role="menu" className="col-btn" label={`Change ${c.name}`} title={`${c.name}, ${c.bq_type}. ${percent(total - c.nulls, total)} filled.`}
+                  width={264} disabled={!menu(c.name)} button={<>
+                    <span className="col-head"><Icon name={kindIcon(c.kind)} size={14} /><span className="col-name">{c.name}</span><Icon name="chevron" size={14} /></span>
+                    <Bars counts={sparkCounts(rows, c)} width={84} height={20} />
+                  </>}>{menu(c.name)}</Popover>
               </th>
             ))}
           </tr>
@@ -74,7 +78,7 @@ export default function Grid({ preview, previewed, changed, selected, onSelect, 
 }
 
 /** The columns after the steps, one per line, for data sets with many of them. */
-export function ColumnTable({ preview, previewed, changed, selected, onSelect }: Props) {
+export function ColumnTable({ preview, previewed, changed, editing, menu }: Props) {
   const { columns, total } = preview;
   return (
     <div className="data-grid-wrap">
@@ -82,8 +86,9 @@ export function ColumnTable({ preview, previewed, changed, selected, onSelect }:
         <thead><tr><th>Column</th><th>Type</th><th>BigQuery type</th><th className="num">Filled</th><th className="num">Different values</th></tr></thead>
         <tbody>
           {columns.map((c) => (
-            <tr key={c.name} className={`clickable${selected === c.name || previewed.has(c.name) || changed.has(c.name) ? " selected" : ""}`} onClick={() => onSelect(c.name)}>
-              <td><button type="button" className="column-cell" onClick={(e) => { e.stopPropagation(); onSelect(c.name); }}><Icon name={kindIcon(c.kind)} size={16} /><span>{c.name}</span></button></td>
+            <tr key={c.name} className={editing === c.name || previewed.has(c.name) || changed.has(c.name) ? "selected" : undefined}>
+              <td><Popover role="menu" className="column-cell" label={`Change ${c.name}`} width={264} disabled={!menu(c.name)}
+                button={<><Icon name={kindIcon(c.kind)} size={16} /><span>{c.name}</span><Icon name="chevron" size={14} /></>}>{menu(c.name)}</Popover></td>
               <td>{KIND_LABELS[c.kind] ?? c.kind}</td><td className="muted">{c.bq_type}</td>
               <td className="num">{percent(total - c.nulls, total)}</td><td className="num">{c.distinct?.toLocaleString() ?? ""}</td>
             </tr>

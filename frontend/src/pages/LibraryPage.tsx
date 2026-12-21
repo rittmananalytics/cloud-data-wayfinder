@@ -3,9 +3,9 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api, Dataset, SearchResult } from "../api";
 import Icon from "../components/Icon";
 import { PageHead, Seg } from "../components/ui";
+import DatasetCards from "../library/DatasetCards";
 import DatasetPanel from "../library/DatasetPanel";
-import DatasetTable from "../library/DatasetTable";
-import LibraryFilters, { FILTER_KEYS, Filters } from "../library/filters";
+import LibraryFilters, { FILTER_KEYS, Filters, SortMenu } from "../library/filters";
 import RowsPreview from "../library/RowsPreview";
 import RecentWork from "../library/RecentWork";
 
@@ -74,6 +74,7 @@ export default function LibraryPage() {
 
   const filtered = Object.keys(filters).some((k) => k !== "sort");
   const at = items.findIndex((d) => d.id === selected);
+  const allPicked = !!picked && items.every((d) => picked.has(d.id));
   const select = (id: string) => update({ ds: id });
 
   function pick(id: string) {
@@ -110,6 +111,7 @@ export default function LibraryPage() {
           </label>
           <LibraryFilters facets={result?.facets ?? {}} filters={filters} onChange={(p) => update({ ...p, ds: "" })} />
           <span className="spacer" />
+          {view === "all" && <SortMenu value={filters.sort ?? "name"} onChange={(s) => update({ sort: s === "name" ? "" : s })} />}
           <Seg<View> label="Show" value={view} onChange={(v) => update({ view: v === "all" ? "" : v, ds: "" })}
             items={[{ id: "all", label: "All" }, { id: "recent", label: "Recent" }, { id: "popular", label: "Popular" }]} />
         </div>
@@ -132,13 +134,14 @@ export default function LibraryPage() {
               </>
             ) : (
               <>
+                <button type="button" className="btn" onClick={() => setPicked(allPicked ? new Set() : new Set(items.map((d) => d.id)))}>{allPicked ? "Clear" : `Select all ${items.length}`}</button>
                 <button type="button" className="btn danger" disabled={picked.size === 0} onClick={() => setConfirming(true)}>Remove from the Library</button>
                 <button type="button" className="btn" onClick={stopPicking}>Done</button>
               </>
             )}
           </div>
         )}
-        {view === "all" && !filtered && !selected && !picked && <RecentWork />}
+        {view === "all" && !filtered && !picked && <RecentWork />}
         {result && items.length === 0 && (view === "all" || lists) && (
           <div className="empty panel">
             {filtered ? <p>No data sets match these filters.</p>
@@ -150,18 +153,13 @@ export default function LibraryPage() {
           </div>
         )}
         {items.length > 0 && (
-          <div className={`library${selected ? " with-panel" : ""}`}>
-            <DatasetTable label="Data sets" items={items} compact={!!selected} selected={selected} onPreview={setPreviewing}
-              onSelect={(id) => (id === selected ? update({ ds: "" }) : select(id))}
-              sort={view === "all" ? filters.sort ?? "name" : undefined} onSort={view === "all" ? (s) => update({ sort: s === "name" ? "" : s }) : undefined}
-              picked={picked ?? undefined} onPick={pick}
-              onPickAll={() => { setConfirming(false); setPicked(items.every((d) => picked?.has(d.id)) ? new Set() : new Set(items.map((d) => d.id))); }} />
-            {selected && (
+          <DatasetCards label="Data sets" items={items} selected={selected} onPreview={setPreviewing}
+            onSelect={(id) => (id === selected ? update({ ds: "" }) : select(id))} picked={picked ?? undefined} onPick={pick}
+            details={selected && (
               <DatasetPanel id={selected} onClose={() => update({ ds: "" })} onChanged={load}
                 onPrev={at > 0 ? () => select(items[at - 1].id) : undefined}
                 onNext={at >= 0 && at < items.length - 1 ? () => select(items[at + 1].id) : undefined} />
-            )}
-          </div>
+            )} />
         )}
       </div>
       {previewing && <RowsPreview ds={previewing} onClose={() => setPreviewing(null)} />}

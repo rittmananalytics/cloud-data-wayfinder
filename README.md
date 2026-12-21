@@ -23,7 +23,7 @@ Cloud Data Wayfinder ("Wayfinder" for short) lets you find, analyze, prepare and
 
 ![The Library](docs/images/library.png)
 
-Search looks across data sets, columns, tags and dashboards. Choose a data set to see its description, columns and related data sets. The eye button shows its first rows in a wide window:
+Search looks across data sets, columns, tags and dashboards. Choose a card to see its description, columns and related data sets. **Preview** shows its first rows:
 
 ![Previewing rows](docs/images/library-preview.png)
 
@@ -43,7 +43,7 @@ Analyze runs on the sample made when the data set was added.
 
 ![Wrangle, with the steps and the data](docs/images/wrangle.png)
 
-Choose a column to change it, or **Add a step** for steps that change the rows. Wayfinder checks the sample and suggests steps, such as turning text into dates, with no AI.
+Click a column heading for a menu of steps that suit it, or **Add a step** for steps that change the rows. Wayfinder checks the sample and suggests steps, such as turning text into dates, with no AI.
 
 | Step | What it does |
 |---|---|

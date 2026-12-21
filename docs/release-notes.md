@@ -22,10 +22,10 @@ Old addresses and bookmarks open the new pages.
 ### Changed
 
 - **Look.** White work area, indigo accent, square corners, and the four areas as tabs along the top.
-- **Library.** A list with filters above it, and the details of the chosen data set beside it. The eye button shows the first rows of a data set in a wide window.
+- **Library.** Cards with filters above them. The details of the chosen data set open under its card, and **Preview** shows its first rows in the middle of the page.
 - **Filters.** One filter row on every page. It shows each filter in order, with the number of rows left after it.
 - **Analyze.** One row for each column, with its distribution, how full it is and a typical value. Charts and Insights are tabs on the same page.
-- **Wrangle.** The steps are listed on the left as a path. Choose a step to see the data at that point.
+- **Wrangle.** The steps are listed on the left as a path. A column heading opens a menu of the steps that suit it, and their forms open above the grid.
 - **Dashboards.** A project and its pages are now one thing, a dashboard. It opens for viewing; choose **Edit** to change it, with undo.
 - **User guide.** Rewritten for the new screens, with new pages on filters, Insights, embedding and AI assistants. All screenshots are new.
 

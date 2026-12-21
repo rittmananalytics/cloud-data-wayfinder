@@ -52,7 +52,7 @@ test.describe.serial("Wrangle: shape and suggestions", () => {
   test("SHP-03 Split into rows makes a row for each part", async ({ page }) => {
     await open(page, url);
     const note = await changeColumn(page, "rider_note");
-    await note.getByRole("button", { name: "Split into rows" }).click();
+    await note.getByRole("menuitem", { name: "Split into rows" }).click();
     const f = form(page, "Split into rows");
     await f.getByLabel("Split at").fill(" ");
     await f.getByLabel(/Add rider_note_position/).check();
@@ -103,7 +103,7 @@ test.describe.serial("Wrangle: shape and suggestions", () => {
     await expect(steps(page)).toHaveCount(2);
     await expect(apply).toHaveCount(0);
     const c = await changeColumn(page, "price_text");
-    await expect(c.getByRole("button", { name: /^Type: Number/ })).toBeVisible();
+    await expect(c.getByRole("menuitem", { name: /^Change type ?Number/ })).toBeVisible();
   });
 
   test("SHP-07 Predict fills empty cells with BigQuery AI.PREDICT", async ({ page }) => {

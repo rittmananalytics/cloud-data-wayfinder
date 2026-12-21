@@ -8,7 +8,7 @@ import Icon from "../components/Icon";
 import { MenuItem, Popover, Seg } from "../components/ui";
 import NewDashboardDialog from "../dashboards/NewDashboardDialog";
 import { useWorkspace } from "../workspace";
-import { DatasetStatus } from "./DatasetTable";
+import { DatasetStatus } from "./DatasetCards";
 import RowsPreview, { RowsTable } from "./RowsPreview";
 import { sourceLabel } from "./source";
 
@@ -49,7 +49,7 @@ function AddToDashboard({ ds, onNew }: { ds: DatasetDetail; onNew: () => void })
   );
 }
 
-/** Details of one data set, beside the Library list. */
+/** Details of one data set, across the page under its card. */
 export default function DatasetPanel({ id, onClose, onPrev, onNext, onChanged }: {
   id: string; onClose: () => void; onPrev?: () => void; onNext?: () => void; onChanged: () => void;
 }) {
@@ -77,6 +77,10 @@ export default function DatasetPanel({ id, onClose, onPrev, onNext, onChanged }:
     setSuggested(null);
     load();
   }, [load]);
+
+  // Bring the details into view when they open or change to another data set.
+  const shown = ds?.id;
+  useEffect(() => { if (shown) panel.current?.scrollIntoView({ block: "nearest" }); }, [shown]);
 
   // Follow a data set that is still being profiled.
   useEffect(() => {
@@ -152,8 +156,8 @@ export default function DatasetPanel({ id, onClose, onPrev, onNext, onChanged }:
         <h2>{ds?.name ?? "Loading…"}</h2>
         {ds && <DatasetStatus d={ds} />}
         <span className="spacer" />
-        <button type="button" className="icon-btn" onClick={onPrev} disabled={!onPrev} aria-label="Previous data set"><Icon name="chevronLeft" size={17} /></button>
-        <button type="button" className="icon-btn" onClick={onNext} disabled={!onNext} aria-label="Next data set"><Icon name="chevronRight" size={17} /></button>
+        <button type="button" className="icon-btn" onClick={onPrev} disabled={!onPrev} aria-label="Previous data set"><Icon name="chevron-left" size={17} /></button>
+        <button type="button" className="icon-btn" onClick={onNext} disabled={!onNext} aria-label="Next data set"><Icon name="chevron-right" size={17} /></button>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Close details"><Icon name="close" size={17} /></button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
@@ -214,7 +218,8 @@ export default function DatasetPanel({ id, onClose, onPrev, onNext, onChanged }:
             { id: "related", label: "Related" },
           ]} />
           {tab === "overview" && (
-            <>
+            <div className="ds-overview">
+              <div className="stack">
               <div className="stat-row">
                 {stat(formatCount(ds.num_rows), ds.sample_rows !== null && ds.num_rows !== null && ds.sample_rows < ds.num_rows ? `rows, ${formatCount(ds.sample_rows)} sampled` : "rows, all sampled")}
                 {stat(ds.num_attributes ?? "?", "columns")}
@@ -223,6 +228,7 @@ export default function DatasetPanel({ id, onClose, onPrev, onNext, onChanged }:
               </div>
               <ul className="column-rows" aria-label="Most useful columns">{columns.slice(0, TOP_COLUMNS).map((a) => <ColumnRow key={a.name} attr={a} />)}</ul>
               {columns.length > TOP_COLUMNS && <button type="button" className="link start" onClick={() => setTab("columns")}>See all {columns.length} columns</button>}
+              </div>
               <dl className="facts">
                 <dt>Source</dt><dd>{sourceLabel(ds)}<br /><span className="muted">{ds.source_uri || ds.id}</span></dd>
                 <dt>Location</dt><dd>{ds.location}</dd>
@@ -233,7 +239,7 @@ export default function DatasetPanel({ id, onClose, onPrev, onNext, onChanged }:
                   <span key={r.id}>{i > 0 && ", "}<Link to={`/?${new URLSearchParams({ ds: r.id })}`}>{r.name}</Link> on {(r.matches?.map((m) => m.name) ?? r.shared_attributes).join(", ")}</span>
                 ))}</dd>
               </dl>
-            </>
+            </div>
           )}
           {tab === "columns" && (
             <div className="table-scroll">

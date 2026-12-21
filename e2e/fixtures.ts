@@ -78,11 +78,14 @@ export const steps = (page: Page) => page.getByRole("list", { name: "Steps in or
 export const tool = (page: Page, name: string) =>
   page.getByRole("toolbar", { name: "Add a step" }).getByRole("button", { name, exact: true });
 
-/** Open the panel for one column on the Wrangle page. */
+/** Open the menu under a column heading on the Wrangle page. */
 export async function changeColumn(page: Page, name: string) {
   await page.locator(".data-grid thead").getByRole("button", { name: `Change ${name}`, exact: true }).click();
-  return page.getByRole("complementary", { name: `Change ${name}`, exact: true });
+  return page.getByRole("menu", { name: `Change ${name}`, exact: true });
 }
+
+/** The form for a step that changes one column, above the grid. */
+export const stepForm = (page: Page, title: string) => page.getByRole("region", { name: title, exact: true });
 
 /** One item on a dashboard, by its title. */
 export const frame = (page: Page, title: string) => page.getByRole("region", { name: title, exact: true });

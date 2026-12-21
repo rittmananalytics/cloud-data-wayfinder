@@ -61,6 +61,17 @@ const span = (lo: string | undefined, hi: string | undefined, noun: string) => {
   return lo ? `${lo} or more ${noun}` : `up to ${hi} ${noun}`;
 };
 
+const SORTS: Record<string, string> = { name: "Name", updated: "Last updated", rows: "Most rows", views: "Most viewed" };
+
+export function SortMenu({ value, onChange }: { value: string; onChange: (sort: string) => void }) {
+  return (
+    <Popover role="menu" panelLabel="Sort by" className="btn drop" align="right"
+      button={<><span className="drop-text">Sort: {SORTS[value] ?? SORTS.name}</span><Icon name="chevron" size={14} /></>}>
+      {Object.entries(SORTS).map(([k, text]) => <Choice key={k} on={k === value} onClick={() => onChange(k)}>{text}</Choice>)}
+    </Popover>
+  );
+}
+
 /** The Library's filter buttons. Each one shows the choice made in it. */
 export default function LibraryFilters({ facets, filters, onChange }: { facets: SearchResult["facets"]; filters: Filters; onChange: Update }) {
   const sorted = (f: Record<string, number> | undefined) => Object.entries(f ?? {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));

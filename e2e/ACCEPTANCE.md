@@ -8,13 +8,13 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 
 | ID | Criterion | Test file |
 |---|---|---|
-| LIB-01 | Lists data sets with description, source, rows and columns | `01-library.spec.ts` |
+| LIB-01 | Shows a card for each data set, with description, source, rows and columns | `01-library.spec.ts` |
 | LIB-02 | The Source filter keeps one kind of source and shows its choice | `01-library.spec.ts` |
 | LIB-03 | The filter box finds data sets by column name | `01-library.spec.ts` |
-| LIB-04 | The eye button previews the first rows, with a choice of how many | `01-library.spec.ts` |
-| LIB-05 | The details panel shows facts, columns, first rows and related data sets | `01-library.spec.ts` |
+| LIB-04 | Preview shows the first rows in the middle of the page, with a choice of how many | `01-library.spec.ts` |
+| LIB-05 | The details open under the card and show facts, columns, first rows and related data sets | `01-library.spec.ts` |
 | LIB-06 | Tags can be added, used as a filter and removed | `01-library.spec.ts` |
-| LIB-07 | The size filter and the column headings narrow and sort the list | `01-library.spec.ts` |
+| LIB-07 | The size filter and Sort narrow and order the cards | `01-library.spec.ts` |
 | LIB-08 | Recent and Popular list the data sets opened, and recent work can be picked up again | `01-library.spec.ts` |
 | LIB-09 | A pinned data set is in the menu on every page | `01-library.spec.ts` |
 | LIB-10 | The page fits the window, even with long names | `01-library.spec.ts` |
@@ -69,7 +69,7 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 
 | ID | Criterion | Test file |
 |---|---|---|
-| WRG-01 | The grid shows the sample, and a heading opens the steps for that column | `06-wrangle.spec.ts` |
+| WRG-01 | The grid shows the sample, and a heading opens a menu of steps for that column | `06-wrangle.spec.ts` |
 | WRG-02 | A step changes the values, and Undo takes it away | `06-wrangle.spec.ts` |
 | WRG-03 | Add column previews a formula, then adds it | `06-wrangle.spec.ts` |
 | WRG-04 | A formula that fails shows the reason and adds no step | `06-wrangle.spec.ts` |
