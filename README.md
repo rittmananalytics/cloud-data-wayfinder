@@ -1,6 +1,6 @@
 # Cloud Data Wayfinder
 
-Open-source data discovery for BigQuery and Google Cloud Storage, inspired by Oracle Big Data Discovery.
+Open-source data discovery for BigQuery and Google Cloud Storage.
 
 Cloud Data Wayfinder ("Wayfinder" for short) lets you find, profile, explore, prepare and present data held in BigQuery tables and views, and in CSV, JSON, Parquet, ORC, Avro and Iceberg files on Cloud Storage. Optional LLM features add natural-language search and suggestions; everything works without them.
 
@@ -217,5 +217,3 @@ Set `WAYFINDER_WAREHOUSE=local` to run Wayfinder on DuckDB instead of BigQuery (
 ## Licence
 
 Apache 2.0. See [LICENSE](LICENSE).
-
-Oracle and Big Data Discovery are trademarks of Oracle Corporation. Wayfinder is not affiliated with or endorsed by Oracle.
