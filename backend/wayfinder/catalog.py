@@ -492,10 +492,11 @@ class Catalog:
         return {"total": len(items), "items": items, "facets": facets}
 
     def suggest(self, q: str, author: str = "", limit: int = 6) -> dict[str, Any]:
-        """Typeahead for the header search: refinements, projects and data sets matching ``q``."""
+        """Typeahead for search: sources and tags, columns, dashboards and data sets matching ``q``."""
         term = q.strip().lower()
         if not term:
-            return {"dataset_refinements": [], "project_refinements": [], "projects": [], "datasets": []}
+            return {"dataset_refinements": [], "project_refinements": [], "projects": [], "datasets": [],
+                    "columns": [], "dataset_total": 0}
         datasets = self.store.list_datasets()
         by_id = {d["id"]: d for d in datasets}
 
@@ -508,7 +509,7 @@ class Catalog:
             for t in d["tags"]:
                 if term in t.lower():
                     tags[t] = tags.get(t, 0) + 1
-        refinements = ([{"attribute": "origin", "label": "Original source", "value": v, "count": n}
+        refinements = ([{"attribute": "origin", "label": "Stored in", "value": v, "count": n}
                         for v, n in sorted(origins.items(), key=lambda x: (-x[1], x[0]))]
                        + [{"attribute": "tag", "label": "Tag", "value": v, "count": n}
                           for v, n in sorted(tags.items(), key=lambda x: (-x[1], x[0]))])
@@ -532,6 +533,12 @@ class Catalog:
                                          "author": author, "datasets": hits or names[:3],
                                          "dataset_count": len(names)})
 
+        columns: dict[str, list[dict[str, str]]] = {}
+        for d in sorted(datasets, key=lambda d: d["name"].lower()):
+            for name in d["attribute_names"]:
+                if term in name.lower():
+                    columns.setdefault(name, []).append({"id": d["id"], "name": d["name"]})
+
         found = self.search(q=q)["items"]
         # Name matches first, then matches on description, attributes and tags.
         found.sort(key=lambda d: (term not in d["name"].lower(), d["name"].lower()))
@@ -539,6 +546,10 @@ class Catalog:
             "dataset_refinements": refinements[:limit],
             "project_refinements": project_refinements[:limit],
             "projects": matched_projects[:limit],
+            # Whole-name matches first, then the names that start with the text.
+            "columns": [{"name": n, "datasets": ds} for n, ds in sorted(
+                columns.items(), key=lambda x: (x[0].lower() != term, not x[0].lower().startswith(term),
+                                                -len(x[1]), x[0].lower()))[:limit]],
             "datasets": [{"id": d["id"], "name": d["name"], "updated_at": d.get("updated_at") or "",
                           "source_type": d["source_type"]} for d in found[:limit]],
             "dataset_total": len(found),

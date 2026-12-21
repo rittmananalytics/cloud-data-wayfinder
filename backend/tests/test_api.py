@@ -207,8 +207,10 @@ def test_search_suggest(client):
     assert s["projects"][0]["name"] == "Order review" and s["projects"][0]["datasets"] == ["orders"]
     assert s["project_refinements"] == [{"label": "Data sets", "value": "orders",
                                          "dataset_id": "p.sales.orders", "count": 1}]
+    cols = client.get("/api/search/suggest", params={"q": "count"}).json()["columns"]
+    assert cols[0]["name"] == "country" and {d["name"] for d in cols[0]["datasets"]} == {"orders", "customers"}
     s = client.get("/api/search/suggest", params={"q": "sales"}).json()
-    assert s["dataset_refinements"][0] == {"attribute": "origin", "label": "Original source",
+    assert s["dataset_refinements"][0] == {"attribute": "origin", "label": "Stored in",
                                            "value": "p.sales", "count": 2}
     assert client.get("/api/datasets", params={"origin": "p.sales"}).json()["total"] == 2
     assert client.get("/api/search/suggest", params={"q": " "}).json()["datasets"] == []

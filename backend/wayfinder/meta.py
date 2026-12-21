@@ -169,7 +169,7 @@ def _now() -> str:
 
 def page_preview(components: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Kind and layout of each component on a page: enough to draw a small preview of it."""
-    return [{"type": c.get("type"), "chart": (c.get("config") or {}).get("type"),
+    return [{"type": c.get("type"), "chart": (c.get("config") or {}).get("chart_type"),
              "span": c.get("span", 1), "beside": c.get("beside")} for c in components]
 
 
@@ -229,9 +229,12 @@ class MetaStore:
         attrs: dict[str, list[str]] = {}
         for r in self._exec("SELECT dataset_id, name FROM attributes ORDER BY position"):
             attrs.setdefault(r["dataset_id"], []).append(r["name"])
+        made = {r["target_table"] for r in self._exec(
+            "SELECT DISTINCT target_table FROM transform_runs WHERE state = 'succeeded'")}
         out = []
         for r in rows:
             d = dict(r)
+            d["published"] = d["id"] in made  # written by Wrangle
             d["tags"] = tags.get(d["id"], [])
             d["attribute_names"] = attrs.get(d["id"], [])
             out.append(d)
