@@ -1,4 +1,4 @@
-// BigQuery functions offered in the Transformation Editor's Functions list.
+// BigQuery functions offered beside the formula box.
 // Each entry is inserted as its template; the editor places the cursor at the first "(".
 
 export interface FunctionDef {

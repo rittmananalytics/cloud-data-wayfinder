@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, Attribute, Dataset, Refinement, TransformColumn, TransformField, TransformStep } from "../api";
+import Icon from "../components/Icon";
+import { FormFoot, typeName } from "./StepEditor";
 
 /** Editors for steps that change the shape of the data, not one value. */
 export type ShapeKind = "flatten" | "unnest" | "dedupe" | "aggregate" | "validate" | "predict" | "extract" | "join" | "enrich";
 
 export const SHAPE_TITLES: Record<ShapeKind, string> = {
   flatten: "Flatten",
-  unnest: "Unnest into records",
+  unnest: "Split into rows",
   dedupe: "Remove duplicates",
-  aggregate: "Aggregate",
-  validate: "Validation rule",
-  predict: "Predict attribute",
+  aggregate: "Group and summarise",
+  validate: "Check rows",
+  predict: "Predict empty cells",
   extract: "Extract from text",
   join: "Join data sets",
   enrich: "Enrich text",
@@ -22,13 +24,13 @@ interface JoinKey { left: string; right: string }
 
 type EnrichMethod = "keywords" | "language" | "sentiment" | "places";
 const ENRICH_METHODS: { value: EnrichMethod; label: string; detail: string; model: boolean }[] = [
-  { value: "keywords", label: "Key terms", detail: "The words that best describe each text, scored with TF-IDF across all records. Plain SQL, no model.", model: false },
+  { value: "keywords", label: "Key terms", detail: "The words that best describe each text, scored with TF-IDF across all rows. Plain SQL, no model.", model: false },
   { value: "language", label: "Language", detail: "The language each text is written in, such as English or French.", model: true },
   { value: "sentiment", label: "Sentiment", detail: "Positive, negative, neutral or mixed, with a score from -1 to 1.", model: true },
   { value: "places", label: "Places", detail: "The main place each text names, its country and a map location.", model: true },
 ];
 
-/** The attributes an Enrich step adds. Matches enrich_outputs in the backend. */
+/** The columns an Enrich step adds. Matches enrich_outputs in the backend. */
 export function enrichOutputs(method: string, name: string): string[] {
   if (method === "keywords") return [`${name}_key_terms`];
   if (method === "language") return [`${name}_language`];
@@ -38,7 +40,7 @@ export function enrichOutputs(method: string, name: string): string[] {
 
 const JSON_TYPES = ["STRING", "INT64", "FLOAT64", "NUMERIC", "BOOL", "DATE", "DATETIME", "TIMESTAMP"];
 const MEASURES: [string, string][] = [
-  ["count", "Count"], ["count_distinct", "Count distinct"], ["sum", "Sum"], ["avg", "Average"], ["min", "Minimum"], ["max", "Maximum"],
+  ["count", "Number of rows"], ["count_distinct", "Different values"], ["sum", "Total"], ["avg", "Average"], ["min", "Lowest"], ["max", "Highest"],
 ];
 const ORDERABLE = new Set(["number", "date", "string", "boolean"]);
 const PREDICTABLE = new Set(["STRING", "BOOL", "BOOLEAN", "INT64", "INTEGER", "FLOAT64", "FLOAT", "NUMERIC", "BIGNUMERIC"]);
@@ -100,10 +102,10 @@ export default function ShapeEditor(props: Props) {
   const [groupBy, setGroupBy] = useState<Set<string>>(new Set((p.group_by as string[]) ?? []));
   const [measures, setMeasures] = useState<Measure[]>((p.measures as Measure[]) ?? [{ fn: "count", attribute: "", name: "records" }]);
 
-  // Validation rule
+  // Check rows
   const [rule, setRule] = useState(String(p.rule ?? ""));
   const [expression, setExpression] = useState(String(p.expression ?? ""));
-  const [useRefinements, setUseRefinements] = useState(!!initial?.condition?.length);
+  const [useFilters, setUseFilters] = useState(!!initial?.condition?.length);
 
   // Predict
   const predictable = columns.filter((c) => PREDICTABLE.has(c.bq_type));
@@ -159,7 +161,7 @@ export default function ShapeEditor(props: Props) {
       .catch(() => setOthers([]));
   }, [kind, props.datasetId]);
 
-  // The other data set's attributes; keys default to attributes with the same name.
+  // The other data set's columns. Keys default to columns with the same name.
   useEffect(() => {
     if (kind !== "join" || !other) { setOtherAttrs(null); return; }
     let live = true;
@@ -178,7 +180,7 @@ export default function ShapeEditor(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, other]);
 
-  // Default features: every attribute a prediction can use, except the label.
+  // Default features: every column a prediction can use, except the label.
   useEffect(() => {
     if (kind !== "predict" || initial) return;
     setFeatures(new Set(predictable.filter((c) => c.name !== label).slice(0, MAX_FEATURES).map((c) => c.name)));
@@ -198,7 +200,7 @@ export default function ShapeEditor(props: Props) {
       case "aggregate":
         return { kind, params: { group_by: [...groupBy], measures } };
       case "validate":
-        return useRefinements
+        return useFilters
           ? { kind, params: { rule: rule.trim() }, condition: props.refinements }
           : { kind, params: { rule: rule.trim(), expression } };
       case "predict":
@@ -239,14 +241,14 @@ export default function ShapeEditor(props: Props) {
       case "unnest": return isList || !!delimiter;
       case "dedupe": return keepRecord === "any" || !!orderBy;
       case "aggregate": return measures.length > 0 && measures.every((m) => m.name.trim() && (m.fn === "count" || m.attribute));
-      case "validate": return !!rule.trim() && (useRefinements ? props.refinements.length > 0 : !!expression.trim());
+      case "validate": return !!rule.trim() && (useFilters ? props.refinements.length > 0 : !!expression.trim());
       case "predict": return !!label && features.size > 0 && features.size <= MAX_FEATURES;
       case "join": return !!other && joinKeys.some((k) => k.left && k.right) && (addCols?.size ?? 0) > 0;
       case "enrich": return !!source && (method !== "keywords" || (top >= 1 && top <= 20)) && (props.bigquery || method === "keywords");
       case "extract": return !!source && !!what.trim() && (fill ? !!fillTarget && fillTarget !== source : !!target.trim());
     }
     return false;
-  }, [kind, fields, isList, delimiter, keepRecord, orderBy, measures, rule, useRefinements, expression, label, features, props.refinements.length, source, what, fill, fillTarget, target, other, joinKeys, addCols, method, top, props.bigquery]);
+  }, [kind, fields, isList, delimiter, keepRecord, orderBy, measures, rule, useFilters, expression, label, features, props.refinements.length, source, what, fill, fillTarget, target, other, joinKeys, addCols, method, top, props.bigquery]);
 
   function toggle(set: Set<string>, name: string, update: (s: Set<string>) => void) {
     const next = new Set(set);
@@ -265,24 +267,18 @@ export default function ShapeEditor(props: Props) {
   }
 
   const groupable = columns.filter((c) => ["string", "number", "date", "boolean"].includes(c.kind));
-  const subtitle = kind === "dedupe" || kind === "aggregate" || kind === "validate" ? "Changes the records"
-    : kind === "predict" ? "BigQuery AI.PREDICT" : kind === "extract" ? "BigQuery AI.GENERATE" : kind === "join" ? "Adds attributes from another data set" : kind === "enrich" ? "Adds attributes found in a text attribute" : `${attribute} · ${col?.bq_type ?? ""}`;
-
   return (
-    <div className="step-editor shape-editor">
-      <div className="step-editor-main">
-        <div className="step-editor-head">
-          <h2>{SHAPE_TITLES[kind]}</h2>
-          <span className="muted small">{subtitle}</span>
-        </div>
-
+    <section className="step-editor shape-editor" aria-label={SHAPE_TITLES[kind]}>
+      <div className="editor-head"><h2>{SHAPE_TITLES[kind]}{["flatten", "unnest"].includes(kind) ? ` ${attribute}` : ""}</h2>
+        <button type="button" className="icon-btn" onClick={props.onCancel} aria-label="Close"><Icon name="close" size={17} /></button></div>
+      <div className="shape-body">
         {kind === "flatten" && (
           <div className="form-rows">
             {fields === null && !fieldError && <span className="muted small">Reading the fields in {attribute}…</span>}
             {fieldError && <span className="muted small">{fieldError}</span>}
             {fields && fields.length > 0 && (
               <table className="field-table">
-                <thead><tr><th /><th>Field</th><th>New attribute</th><th>Type</th></tr></thead>
+                <thead><tr><th /><th>Field</th><th>New column</th><th>Type</th></tr></thead>
                 <tbody>
                   {fields.map((f, i) => (
                     <tr key={f.path}>
@@ -300,7 +296,7 @@ export default function ShapeEditor(props: Props) {
                           f.nested ? <span className="muted small">STRING</span> : (
                             <select value={f.type} aria-label={`Type for ${f.path}`}
                               onChange={(e) => setFields(fields.map((x, j) => (j === i ? { ...x, type: e.target.value } : x)))}>
-                              {JSON_TYPES.map((t) => <option key={t}>{t}</option>)}
+                              {JSON_TYPES.map((t) => <option key={t} value={t}>{typeName(t)}</option>)}
                             </select>
                           )
                         ) : <span className="muted small">{f.type}{f.repeated ? "[]" : ""}</span>}
@@ -318,11 +314,11 @@ export default function ShapeEditor(props: Props) {
           <div className="form-rows">
             <p className="muted small">
               {isList
-                ? `Each item in ${attribute} becomes its own record. The other attributes are copied to each record. Records with an empty list are kept once.`
-                : `${attribute} is split on the delimiter and each part becomes its own record.`}
+                ? `Each item in ${attribute} becomes its own row. The other columns are copied to each row. Rows with an empty list are kept once.`
+                : `${attribute} is split, and each part becomes its own row.`}
             </p>
             <div className="field-row">
-              {!isList && <label>Delimiter <input value={delimiter} onChange={(e) => setDelimiter(e.target.value)} /></label>}
+              {!isList && <label className="field">Split at<input value={delimiter} onChange={(e) => setDelimiter(e.target.value)} /></label>}
               <label className="check"><input type="checkbox" checked={position} onChange={(e) => setPosition(e.target.checked)} /> Add {attribute}_position (1, 2, 3…)</label>
             </div>
           </div>
@@ -330,8 +326,8 @@ export default function ShapeEditor(props: Props) {
 
         {kind === "dedupe" && (
           <div className="form-rows">
-            <p className="muted small">Records count as duplicates when the chosen attributes match. Choose none to compare every attribute.</p>
-            <div className="check-grid" role="group" aria-label="Compare attributes">
+            <p className="muted small">Rows are duplicates when the ticked columns match. Tick none to compare every column.</p>
+            <div className="check-grid" role="group" aria-label="Compare columns">
               {columns.map((c) => (
                 <label key={c.name} className="check small">
                   <input type="checkbox" checked={keys.has(c.name)} onChange={() => toggle(keys, c.name, setKeys)} /> {c.name}
@@ -339,15 +335,15 @@ export default function ShapeEditor(props: Props) {
               ))}
             </div>
             <div className="field-row">
-              <label>Keep
+              <label className="field">Keep
                 <select value={keepRecord} onChange={(e) => setKeepRecord(e.target.value)}>
-                  <option value="any">Any one record</option>
-                  <option value="first">The first record</option>
-                  <option value="last">The last record</option>
+                  <option value="any">Any one row</option>
+                  <option value="first">The first row</option>
+                  <option value="last">The last row</option>
                 </select>
               </label>
               {keepRecord !== "any" && (
-                <label>Ordered by
+                <label className="field">Ordered by
                   <select value={orderBy} onChange={(e) => setOrderBy(e.target.value)}>
                     <option value="">Choose…</option>
                     {columns.filter((c) => ORDERABLE.has(c.kind)).map((c) => <option key={c.name}>{c.name}</option>)}
@@ -360,7 +356,7 @@ export default function ShapeEditor(props: Props) {
 
         {kind === "aggregate" && (
           <div className="form-rows">
-            <p className="muted small">Makes one record for each combination of the group attributes. Only the group attributes and measures are kept.</p>
+            <p className="muted small">Makes one row for each combination of the ticked columns. Only those columns and the measures are kept.</p>
             <div className="check-grid" role="group" aria-label="Group by">
               {groupable.map((c) => (
                 <label key={c.name} className="check small">
@@ -379,8 +375,8 @@ export default function ShapeEditor(props: Props) {
                       </select>
                     </td>
                     <td>
-                      <select value={m.attribute} aria-label={`Measure ${i + 1} attribute`} onChange={(e) => setMeasure(i, { attribute: e.target.value })}>
-                        {m.fn === "count" ? <option value="">All records</option> : <option value="">Choose…</option>}
+                      <select value={m.attribute} aria-label={`Measure ${i + 1} column`} onChange={(e) => setMeasure(i, { attribute: e.target.value })}>
+                        {m.fn === "count" ? <option value="">All rows</option> : <option value="">Choose…</option>}
                         {columns.filter((c) => (m.fn === "sum" || m.fn === "avg" ? c.kind === "number" : groupable.includes(c)))
                           .map((c) => <option key={c.name}>{c.name}</option>)}
                       </select>
@@ -397,18 +393,18 @@ export default function ShapeEditor(props: Props) {
 
         {kind === "validate" && (
           <div className="form-rows">
-            <p className="muted small">Records that pass the rule are kept. When you create a data set, records that fail go to a second table ending in _errors, with the rule name.</p>
+            <p className="muted small">Rows that pass are kept. When you publish, rows that fail go to a second table ending in _errors, with the name of the check.</p>
             <div className="field-row">
-              <label className="grow">Rule name <input value={rule} onChange={(e) => setRule(e.target.value)} placeholder="Price is positive" /></label>
+              <label className="field">Name of the check<input value={rule} onChange={(e) => setRule(e.target.value)} placeholder="Price is positive" /></label>
             </div>
             {props.refinements.length > 0 && (
               <label className="check small">
-                <input type="checkbox" checked={useRefinements} onChange={(e) => setUseRefinements(e.target.checked)} />
-                Records that match the current refinements pass
+                <input type="checkbox" checked={useFilters} onChange={(e) => setUseFilters(e.target.checked)} />
+                Rows that match the filters pass
               </label>
             )}
-            {!useRefinements && (
-              <label>Records pass when (BigQuery SQL condition)
+            {!useFilters && (
+              <label className="field">Rows pass when (BigQuery SQL)
                 <textarea value={expression} onChange={(e) => setExpression(e.target.value)} rows={3} spellCheck={false}
                   aria-label="Condition" placeholder="price > 0 AND city IS NOT NULL" />
               </label>
@@ -419,18 +415,18 @@ export default function ShapeEditor(props: Props) {
         {kind === "predict" && (
           <div className="form-rows">
             <p className="muted small">
-              BigQuery learns from the records where the attribute has a value and predicts it from the chosen attributes.
+              BigQuery learns from the rows that have a value, and predicts it from the ticked columns.
               The first preview can take up to 2 minutes, and BigQuery charges for the query. This function is in Preview at Google.
             </p>
             <div className="field-row">
-              <label>Predict
-                <select value={label} onChange={(e) => setLabel(e.target.value)} aria-label="Attribute to predict">
+              <label className="field">Predict
+                <select value={label} onChange={(e) => setLabel(e.target.value)} aria-label="Column to predict">
                   <option value="">Choose…</option>
                   {predictable.map((c) => <option key={c.name}>{c.name}</option>)}
                 </select>
               </label>
             </div>
-            <span className="small">From these attributes ({features.size} of at most {MAX_FEATURES}):</span>
+            <span className="small">From these columns ({features.size} of at most {MAX_FEATURES}):</span>
             <div className="check-grid" role="group" aria-label="Predict from">
               {predictable.filter((c) => c.name !== label).map((c) => (
                 <label key={c.name} className="check small">
@@ -444,7 +440,7 @@ export default function ShapeEditor(props: Props) {
         {kind === "join" && (
           <div className="form-rows">
             <div className="field-row">
-              <label>Join with
+              <label className="field">Join with
                 <select value={other} onChange={(e) => setOther(e.target.value)} aria-label="Data set to join">
                   <option value="">{others === null ? "Loading…" : "Choose a data set…"}</option>
                   {(others ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -452,7 +448,7 @@ export default function ShapeEditor(props: Props) {
               </label>
             </div>
             {other && otherAttrs && <>
-              <span className="small">Match records where:</span>
+              <span className="small">Match rows where:</span>
               {joinKeys.map((k, i) => (
                 <div className="field-row join-key" key={i}>
                   <select value={k.left} aria-label={`Key ${i + 1} in this data set`}
@@ -476,10 +472,10 @@ export default function ShapeEditor(props: Props) {
                 </div>
               ))}
               {joinKeys.length < MAX_JOIN_KEYS && (
-                <button type="button" className="link small" onClick={() => setJoinKeys([...joinKeys, { left: "", right: "" }])}>+ Another key</button>
+                <button type="button" className="link small" onClick={() => setJoinKeys([...joinKeys, { left: "", right: "" }])}>Match on another column</button>
               )}
-              <span className="small">Attributes to add ({addCols?.size ?? 0}):</span>
-              <div className="check-grid" role="group" aria-label="Attributes to add">
+              <span className="small">Columns to add ({addCols?.size ?? 0}):</span>
+              <div className="check-grid" role="group" aria-label="Columns to add">
                 {otherAttrs.map((a) => (
                   <label key={a.name} className="check small">
                     <input type="checkbox" checked={addCols?.has(a.name) ?? false}
@@ -495,15 +491,15 @@ export default function ShapeEditor(props: Props) {
           <div className="form-rows">
             <p className="muted small">
               A language model in BigQuery reads each value and returns the part you describe, such as
-              "customer name" or "city". Records where it finds nothing are left empty. It runs once for each record:
+              "customer name" or "city". Rows where it finds nothing are left empty. It runs once for each row:
               the first preview can take a minute or two, and Google charges for each call.
             </p>
             <div className="field-row">
-              <label>Extract
+              <label className="field">Extract
                 <input value={what} onChange={(e) => setWhat(e.target.value)} aria-label="What to extract"
                   placeholder="customer name" maxLength={300} />
               </label>
-              <label>from
+              <label className="field">from
                 <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Text to extract from">
                   <option value="">Choose…</option>
                   {texts.map((c) => <option key={c.name}>{c.name}</option>)}
@@ -516,19 +512,19 @@ export default function ShapeEditor(props: Props) {
         {kind === "enrich" && (
           <div className="form-rows">
             <div className="field-row">
-              <label>Text to enrich
+              <label className="field">Text to enrich
                 <select value={source} onChange={(e) => setSource(e.target.value)} aria-label="Text to enrich">
                   <option value="">Choose…</option>
                   {texts.map((c) => <option key={c.name}>{c.name}</option>)}
                 </select>
               </label>
-              <label>Name new attributes after
+              <label className="field">Name the new columns after
                 <input value={enrichName} onChange={(e) => setEnrichName(e.target.value)} placeholder={source || "text"}
-                  aria-label="Name new attributes after" />
+                  aria-label="Name the new columns after" />
               </label>
               {method === "keywords" && (
-                <label>Terms per record
-                  <input type="number" min={1} max={20} value={top} onChange={(e) => setTop(Number(e.target.value) || 0)} aria-label="Terms per record" />
+                <label className="field">Terms per row
+                  <input type="number" min={1} max={20} value={top} onChange={(e) => setTop(Number(e.target.value) || 0)} aria-label="Terms per row" />
                 </label>
               )}
             </div>
@@ -554,52 +550,40 @@ export default function ShapeEditor(props: Props) {
           </div>
         )}
 
-        {(props.error || props.effect) && (
-          <div className={`editor-status${props.error ? " error" : ""}`}>{props.error || props.effect}</div>
-        )}
-      </div>
-
-      <div className="step-editor-side">
         {kind === "predict" && (
-          <div className="radio-row">
-            <label><input type="radio" checked={fill} onChange={() => setFill(true)} /> Fill missing values of {label || "the attribute"}</label>
-            <label><input type="radio" checked={!fill} onChange={() => setFill(false)} /> Create a new attribute</label>
-            {!fill && <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder={`predicted_${label}`} aria-label="New attribute name" />}
+          <div className="radios">
+            <label className="check"><input type="radio" checked={fill} onChange={() => setFill(true)} /> Fill the empty cells of {label || "the column"}</label>
+            <label className="check"><input type="radio" checked={!fill} onChange={() => setFill(false)} /> Add a new column</label>
+            {!fill && <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder={`predicted_${label}`} aria-label="New column name" />}
           </div>
         )}
         {kind === "join" && (
-          <div className="radio-row">
-            <label><input type="radio" checked={how === "left"} onChange={() => setHow("left")} /> Keep all records here</label>
-            <label><input type="radio" checked={how === "inner"} onChange={() => setHow("inner")} /> Keep matching records only</label>
-            <label><input type="radio" checked={how === "full"} onChange={() => setHow("full")} /> Keep all records from both</label>
-            <label className="check small" title="If several records in the other data set match, use one of them, so records here are not repeated">
-              <input type="checkbox" checked={oneMatch} onChange={(e) => setOneMatch(e.target.checked)} /> One match per record
+          <div className="radios">
+            <label className="check"><input type="radio" checked={how === "left"} onChange={() => setHow("left")} /> Keep all rows here</label>
+            <label className="check"><input type="radio" checked={how === "inner"} onChange={() => setHow("inner")} /> Keep only rows that match</label>
+            <label className="check"><input type="radio" checked={how === "full"} onChange={() => setHow("full")} /> Keep all rows from both</label>
+            <label className="check small" title="If several rows in the other data set match, use one of them, so rows here are not repeated">
+              <input type="checkbox" checked={oneMatch} onChange={(e) => setOneMatch(e.target.checked)} /> One match per row
             </label>
-            <input value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="Prefix for new names (optional)" aria-label="Prefix" />
+            <input value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="Prefix, optional" aria-label="Prefix for new names" title="Goes before the name of each added column" />
           </div>
         )}
         {kind === "extract" && (
-          <div className="radio-row">
-            <label><input type="radio" checked={fill} onChange={() => setFill(true)} /> Fill missing values of</label>
+          <div className="radios">
+            <label className="check"><input type="radio" checked={fill} onChange={() => setFill(true)} /> Fill the empty cells of</label>
             {fill && (
-              <select value={fillTarget} onChange={(e) => setFillTarget(e.target.value)} aria-label="Attribute to fill">
+              <select value={fillTarget} onChange={(e) => setFillTarget(e.target.value)} aria-label="Column to fill">
                 <option value="">Choose…</option>
                 {texts.filter((c) => c.name !== source).map((c) => <option key={c.name}>{c.name}</option>)}
               </select>
             )}
-            <label><input type="radio" checked={!fill} onChange={() => setFill(false)} /> Create a new attribute</label>
-            {!fill && <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="customer_name" aria-label="New attribute name" />}
+            <label className="check"><input type="radio" checked={!fill} onChange={() => setFill(false)} /> Add a new column</label>
+            {!fill && <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="customer_name" aria-label="New column name" />}
           </div>
         )}
-        <div className="spacer" />
-        <div className="editor-buttons">
-          <button className="btn" onClick={props.onCancel}>Cancel</button>
-          <button className="btn" disabled={!canRun || props.busy} onClick={() => step && props.onPreview(step)}>Preview</button>
-          <button className="btn primary" disabled={!canRun || props.busy} onClick={() => step && props.onAdd(step)}>
-            {initial ? "Update step" : "Add to script"}
-          </button>
-        </div>
       </div>
-    </div>
+      <FormFoot step={step} canRun={canRun} busy={props.busy} editing={!!initial} error={props.error} effect={props.effect}
+        onPreview={props.onPreview} onAdd={props.onAdd} onCancel={props.onCancel} />
+    </section>
   );
 }

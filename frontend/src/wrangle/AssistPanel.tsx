@@ -10,12 +10,13 @@ function clean(s: Proposed): TransformStep {
 }
 
 /** Describe a change in words and get proposed steps from the language model. */
-export default function AssistPanel({ datasetId, steps, busy, onAdd, onPreview }: {
+export default function AssistPanel({ datasetId, steps, busy, onAdd, onPreview, onClose }: {
   datasetId: string;
   steps: TransformStep[];
   busy: boolean;
   onAdd: (steps: TransformStep[]) => Promise<boolean>;
   onPreview: (step: TransformStep | null) => void;
+  onClose: () => void;
 }) {
   const [request, setRequest] = useState("");
   const [asking, setAsking] = useState(false);
@@ -48,50 +49,40 @@ export default function AssistPanel({ datasetId, steps, busy, onAdd, onPreview }
   }
 
   return (
-    <div className="assist-panel">
+    <section className="assist" aria-label="Describe a change">
       <form onSubmit={submit} className="assist-form">
-        <Icon name="sparkle" size={14} />
-        <input value={request} onChange={(e) => setRequest(e.target.value)} maxLength={2000}
-          placeholder="Describe a change, e.g. make city title case and remove rides under £5"
-          aria-label="Describe a change" />
-        <button className="btn small" disabled={asking || busy || !request.trim()}>
-          {asking ? "Thinking…" : "Suggest steps"}
-        </button>
+        <label className="field-box"><Icon name="sparkle" size={16} />
+          <input value={request} onChange={(e) => setRequest(e.target.value)} maxLength={2000} autoFocus
+            placeholder="Make city title case and remove rides under £5" aria-label="Describe a change" /></label>
+        <button className="btn small primary" disabled={asking || busy || !request.trim()}>{asking ? "Thinking…" : "Suggest steps"}</button>
+        <button type="button" className="icon-btn" onClick={() => { onPreview(null); onClose(); }} aria-label="Close"><Icon name="close" size={17} /></button>
       </form>
       {error && <p className="error small">{error}</p>}
       {answer && (
-        <div className="assist-answer">
+        <>
           {answer.explanation && <p className="small">{answer.explanation}</p>}
           {answer.steps.length > 0 && (
-            <ol className="assist-steps">
+            <ol className="assist-steps" aria-label="Suggested steps">
               {answer.steps.map((s, i) => (
                 <li key={i}>
-                  <div>
-                    <strong>{s.label}</strong>
-                    {s.reason && <span className="muted small">{s.reason}</span>}
-                  </div>
-                  {answer.steps.length === 1 || i === 0 ? (
-                    <button className="btn small" type="button" onClick={() => onPreview(clean(s))}
-                      aria-label={`Preview: ${s.label}`}>Preview</button>
-                  ) : null}
-                  {i === 0 && (
-                    <button className="btn small primary" type="button" disabled={busy}
-                      onClick={() => add([s])} aria-label={`Add: ${s.label}`}>Add</button>
-                  )}
+                  <span><strong>{s.label}</strong>{s.reason && <span className="muted small">{s.reason}</span>}</span>
+                  {i === 0 && <>
+                    <button type="button" className="btn small" onClick={() => onPreview(clean(s))} aria-label={`Preview: ${s.label}`}>Preview</button>
+                    <button type="button" className="btn small" disabled={busy} onClick={() => add([s])} aria-label={`Add: ${s.label}`}>Add</button>
+                  </>}
                 </li>
               ))}
             </ol>
           )}
-          {answer.steps.length > 1 && (
-            <button className="btn small primary" type="button" disabled={busy}
-              onClick={() => add(answer.steps)}>Add all {answer.steps.length} steps</button>
-          )}
-          {answer.problems.length > 0 && (
-            <p className="muted small">{answer.problems.join(". ")}</p>
-          )}
-          <p className="muted small">Suggested by a language model and checked by Wayfinder. Preview before you add.</p>
-        </div>
+          {answer.problems.length > 0 && <p className="muted small">{answer.problems.join(". ")}</p>}
+          <div className="row-actions">
+            {answer.steps.length > 1 && (
+              <button type="button" className="btn small primary" disabled={busy} onClick={() => add(answer.steps)}>Add all {answer.steps.length} steps</button>
+            )}
+            <span className="muted small">Suggested by a language model and checked by Wayfinder. Preview a step before you add it.</span>
+          </div>
+        </>
       )}
-    </div>
+    </section>
   );
 }

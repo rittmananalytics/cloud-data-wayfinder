@@ -147,7 +147,7 @@ def test_stats_and_sqlx():
 
 def test_describe_filter():
     s = Step("filter", condition=[Refinement("ride_type", values=["x"])])
-    assert describe(s) == "Delete rows matching filters on ride_type"
+    assert describe(s) == "Remove rows matching filters on ride_type"
 
 
 # Service
@@ -338,7 +338,7 @@ def test_validate_and_errors_table():
              Step.from_dict({"kind": "validate", "params": {"rule": "Has a price", "expression": "price > 0"}})]
     c = compile_script("p.d.t", COLS, steps)
     assert "SELECT * FROM s1 WHERE COALESCE(price > 0, FALSE)" in c.sql
-    assert c.labels[-1] == "Validate: Has a price"
+    assert c.labels[-1] == "Check: Has a price"
     err = errors_sql(c, steps)
     assert err.endswith("SELECT 'Has a price' AS rule, 2 AS step, TO_JSON_STRING(t) AS record "
                         "FROM s1 AS t WHERE NOT COALESCE(price > 0, FALSE)")
@@ -397,7 +397,7 @@ def test_extract_from_text():
             Column("amount", "INT64")]
     fill = compile_script("p.d.t", cols, [Step.from_dict({"kind": "extract", "params": {
         "source": "Opportunity_name", "what": "customer name", "mode": "fill", "target": "Customer_name"}})])
-    assert fill.labels == ["Extract customer name from Opportunity_name into missing Customer_name"]
+    assert fill.labels == ["Extract customer name from Opportunity_name into empty Customer_name"]
     # Only empty values are filled; the model is not called when the text is empty.
     assert "REPLACE (IF(`Customer_name` IS NULL, IF(`Opportunity_name` IS NULL, NULL, NULLIF(TRIM(AI.GENERATE(" in fill.sql
     assert "output_schema => 'value STRING').value), '')), `Customer_name`) AS `Customer_name`)" in fill.sql

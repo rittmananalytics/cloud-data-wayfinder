@@ -133,7 +133,7 @@ def _check_expression(expr: str, step: int) -> str:
 
 
 def describe(step: Step) -> str:
-    """Short label for the script panel and for SQLX comments."""
+    """Short label for the list of steps and for SQLX comments."""
     p = step.params
     a = step.attribute
     target = f" as {step.new_attribute}" if step.new_attribute else ""
@@ -153,19 +153,19 @@ def describe(step: Step) -> str:
         return f"Group {a}: {', '.join(names[:3])}{'…' if len(names) > 3 else ''}{target}"
     if k == "bin":
         if p.get("method", "width") == "width":
-            return f"Bin {a} by {p.get('width')}{target}"
+            return f"Group {a} into bands of {p.get('width')}{target}"
         edges = ", ".join(str(e) for e in p.get("edges") or [])
-        return f"Bin {a} at {edges}{target}"
+        return f"Group {a} into bands at {edges}{target}"
     if k == "date_trunc":
-        return f"Truncate {a} to {str(p.get('grain', '')).lower()}{target}"
+        return f"Move {a} to the start of the {str(p.get('grain', '')).lower()}{target}"
     if k == "date_part":
         return f"Extract {str(p.get('part', '')).lower().replace('_', ' ')} from {a}{target}"
     if k == "fill_null":
-        return f"Fill missing {a} with {p.get('value')}{target}"
+        return f"Fill empty {a} with {p.get('value')}{target}"
     if k == "round":
         return f"Round {a} to {p.get('digits', 0)} places{target}"
     if k == "custom":
-        return f"Derive {step.new_attribute or a}" if step.new_attribute else f"Change {a}"
+        return f"Add {step.new_attribute}" if step.new_attribute else f"Change {a}"
     if k == "rename":
         return f"Rename {a} to {step.new_attribute}"
     if k == "delete_attribute":
@@ -176,22 +176,22 @@ def describe(step: Step) -> str:
     if k == "unnest":
         if p.get("delimiter"):
             return f"Split {a} on '{p.get('delimiter')}' into rows"
-        return f"Unnest {a} into rows"
+        return f"Make a row for each item in {a}"
     if k == "dedupe":
         keys = p.get("keys") or []
         on = ", ".join(keys[:3]) + ("…" if len(keys) > 3 else "") if keys else "all columns"
         keep = {"first": f", keep first by {p.get('order_by')}", "last": f", keep last by {p.get('order_by')}"}
         return f"Remove duplicates on {on}{keep.get(str(p.get('keep')), '')}"
     if k == "aggregate":
-        by = ", ".join(p.get("group_by") or []) or "all rows"
+        by = ", ".join(p.get("group_by") or [])
         names = ", ".join(m.get("name", "") for m in p.get("measures") or [])
-        return f"Aggregate {names} by {by}"
+        return f"Group by {by}: {names}" if by else f"Summarise all rows: {names}"
     if k == "validate":
-        return f"Validate: {str(p.get('rule') or 'rule').strip()[:80]}"
+        return f"Check: {str(p.get('rule') or 'rule').strip()[:80]}"
     if k == "predict":
         target = step.new_attribute or f"predicted_{p.get('label')}"
         if p.get("mode") == "fill":
-            return f"Predict missing {p.get('label')}"
+            return f"Predict empty {p.get('label')}"
         return f"Predict {p.get('label')} as {target}"
     if k == "join":
         keys = ", ".join(str(x.get("left")) for x in p.get("keys") or [])
@@ -204,10 +204,10 @@ def describe(step: Step) -> str:
     if k == "extract":
         what = str(p.get("what") or "").strip()[:80]
         if p.get("mode") == "fill":
-            return f"Extract {what} from {p.get('source')} into missing {p.get('target')}"
+            return f"Extract {what} from {p.get('source')} into empty {p.get('target')}"
         return f"Extract {what} from {p.get('source')} as {step.new_attribute}"
     if k == "filter":
-        verb = "Keep" if p.get("mode") == "keep" else "Delete"
+        verb = "Keep" if p.get("mode") == "keep" else "Remove"
         if not step.condition:
             return f"{verb} rows where {str(p.get('expression') or '').strip()[:80]}"
         names = ", ".join(sorted({r.attribute for r in step.condition}))
@@ -228,11 +228,11 @@ def step_expression(step: Step, columns: dict[str, prof.Column], index: int) -> 
 
     def need_string() -> None:
         if not col or col.bq_type != "STRING":
-            raise TransformError(f"{step.attribute} must be a string for this transform", index)
+            raise TransformError(f"{step.attribute} must be text for this step", index)
 
     def need(kind_ok: bool, what: str) -> None:
         if not kind_ok:
-            raise TransformError(f"{step.attribute} must be {what} for this transform", index)
+            raise TransformError(f"{step.attribute} must be {what} for this step", index)
 
     if k == "convert":
         to = str(p.get("to", "")).upper()
