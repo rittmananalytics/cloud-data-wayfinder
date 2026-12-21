@@ -16,11 +16,11 @@ The menu at the end of the buttons shows spaces in text, or lists the columns in
 
 ## Changing a column
 
-Click a column heading. The steps that suit it open on the right.
+Click a column heading. A menu drops down with the steps that suit that column.
 
 ![Changing a column](../images/wrangle-column.png)
 
-At the top you can change its type, **Rename** it or delete it. Below that:
+At the top of the menu you can change its type or **Rename** it. **Delete column** is at the end. Between them:
 
 | Step | For | What it does |
 |---|---|---|
@@ -44,7 +44,9 @@ At the top you can change its type, **Rename** it or delete it. Below that:
 | **Enrich text** | Text | Adds key terms, language, sentiment or places. See [Enrich text](#enrich-text) |
 | **Write a formula** | All | Any BigQuery SQL expression |
 
-Steps with choices apply at once. The others open a short form with **Preview** and **Add step**.
+Steps with choices apply at once. Steps that end in `…` open a short form above the grid, with **Preview** and **Add step**.
+
+![Find and replace, previewed in the grid](../images/wrangle-replace.png)
 
 ## Filtering rows
 

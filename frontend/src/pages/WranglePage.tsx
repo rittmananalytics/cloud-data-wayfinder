@@ -12,12 +12,12 @@ import { replaceFilter } from "../filters/filters";
 import { sourceLabel } from "../library/source";
 import { useRecordWork } from "../workspace";
 import AssistPanel from "../wrangle/AssistPanel";
-import ColumnPanel from "../wrangle/ColumnPanel";
+import ColumnMenu from "../wrangle/ColumnMenu";
 import { asAttribute, loadColumn } from "../wrangle/columnValues";
 import Grid, { ColumnTable } from "../wrangle/Grid";
 import PublishPanel, { RunState } from "../wrangle/PublishPanel";
 import ShapeEditor, { SHAPE_KINDS, ShapeKind } from "../wrangle/ShapeEditor";
-import StepEditor, { EDITOR_TITLES, EditorKind } from "../wrangle/StepEditor";
+import StepEditor, { EditorKind } from "../wrangle/StepEditor";
 import Steps from "../wrangle/Steps";
 import { effectText, touched } from "../wrangle/words";
 
@@ -27,8 +27,6 @@ const SUGGEST_DELAY_MS = 400;
 
 type Kind = EditorKind | ShapeKind;
 const isShape = (k: Kind): k is ShapeKind => SHAPE_KINDS.includes(k as ShapeKind);
-/** Forms that need the width of the grid. The others open beside it, under the column. */
-const isWide = (k: Kind) => k === "custom" || isShape(k);
 
 interface EditorState {
   kind: Kind;
@@ -108,7 +106,6 @@ function Wrangle({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const [selected, setSelected] = useState<string | null>(null);
   const [view, setView] = useState<"grid" | "list">("grid");
   const [spaces, setSpaces] = useState(false);
   const [showSql, setShowSql] = useState(false);
@@ -257,7 +254,6 @@ function Wrangle({ id }: { id: string }) {
     setPublishing(false);
     setDescribing(false);
     setEditor({ kind, attribute, index });
-    setSelected(isWide(kind) ? null : attribute);
   }
 
   function editStep(i: number) {
@@ -345,10 +341,8 @@ function Wrangle({ id }: { id: string }) {
   const last = steps.length - 1;
   const previewed = new Set(touched(pending));
   const changed = new Set(!pending && last >= 0 ? touched(steps[last]) : []);
-  const column = stepColumns.find((c) => c.name === selected);
   const tools = TOOLS.filter((t) => bigquery || !t.bigquery);
   const tips = suggestions.filter((s) => !dismissed.has(s.id));
-  const wide = editor && isWide(editor.kind);
   const latest = runs[0] as TransformRun | undefined;
   const analyze = `/datasets/${encodeURIComponent(id)}/analyze${refinements.length ? `?r=${encodeURIComponent(JSON.stringify(refinements))}` : ""}`;
 
@@ -364,10 +358,10 @@ function Wrangle({ id }: { id: string }) {
       onAdd: addFromEditor, onCancel: closeEditor,
     },
   };
-  const narrowForm = editor && form && !isWide(editor.kind)
-    ? <StepEditor key={form.key} kind={editor.kind as EditorKind} {...form.props} /> : null;
-
-  const table = { preview, previewed, changed, selected, onSelect: (name: string) => { if (editor && !wide) closeEditor(); setSelected(name); } };
+  const table = { preview, previewed, changed, editing: editor?.attribute || null, menu: (name: string) => {
+    const column = stepColumns.find((c) => c.name === name);
+    return column && <ColumnMenu column={column} total={preview.total} bigquery={bigquery} busy={busy} onStep={add} onEditor={(kind) => open(kind, name)} />;
+  } };
   const suggestion = (s: TransformSuggestion) => (
     <li key={s.id} className="tip">
       <Icon name="bolt" size={16} />
@@ -396,7 +390,7 @@ function Wrangle({ id }: { id: string }) {
         <Link className="btn" to={analyze}><Icon name="trend" size={16} />Open in Analyze</Link>
       </PageHead>
 
-      <div className={`wrangle-body${column || narrowForm ? " with-column" : ""}`}>
+      <div className="wrangle-body">
         <Steps source={ds.name} sourceNote={`${sourceLabel(ds)}, sample of ${plural(ds.sample_rows ?? 0, "row")}`}
           steps={steps} labels={labels} effects={effects} bad={badStep} editing={editor?.index} previewing={!!pending && editor?.index === undefined}
           busy={busy} canUndo={history.length > 0} sqlShown={showSql} onUndo={undo} onSql={() => setShowSql(!showSql)}
@@ -411,7 +405,7 @@ function Wrangle({ id }: { id: string }) {
           }>
           <p className="muted small">Result: {plural(trail?.total ?? preview.total, "row")}, {plural(stepColumns.length, "column")}</p>
           <button type="button" className="btn primary" disabled={!steps.length}
-            onClick={() => { closeEditor(); setSelected(null); setPublishing(true); }}><Icon name="upload" size={16} />Publish data set</button>
+            onClick={() => { closeEditor(); setPublishing(true); }}><Icon name="upload" size={16} />Publish data set</button>
           <button type="button" className="btn ghost" onClick={useInAnalyze} disabled={busy || (!steps.length && !committed)}
             title="Show these steps in Analyze and on dashboards, without making a new table"><Icon name="trend" size={16} />Use in Analyze only</button>
           {committed > 0 && <p className="muted small">Analyze uses {committed === steps.length ? "all" : `the first ${committed} of`} {plural(steps.length, "step")}.</p>}
@@ -428,7 +422,7 @@ function Wrangle({ id }: { id: string }) {
             </>
           ) : (
             <>
-              {wide && form ? (isShape(editor.kind)
+              {editor && form ? (isShape(editor.kind)
                 ? <ShapeEditor key={form.key} kind={editor.kind} bigquery={bigquery} {...form.props} />
                 : <StepEditor key={form.key} kind={editor.kind} {...form.props} />
               ) : (
@@ -444,13 +438,13 @@ function Wrangle({ id }: { id: string }) {
                   </Popover>
                 </div>
               )}
-              {describing && !wide && (
+              {describing && !editor && (
                 <AssistPanel datasetId={id} steps={steps} busy={busy} onClose={() => setDescribing(false)} onPreview={setPending}
                   onAdd={(list) => apply([...steps, ...list], { added: true })} />
               )}
               {error && <p className="inline-error" role="alert">{error}</p>}
               {notice && <p className="notice" role="status">{notice}</p>}
-              {tips.length > 0 && !wide && (
+              {tips.length > 0 && !editor && (
                 <div className="tips">
                   <ul aria-label="Suggestions">{(allSuggestions ? tips : tips.slice(0, 1)).map(suggestion)}</ul>
                   {tips.length > 1 && (
@@ -469,20 +463,6 @@ function Wrangle({ id }: { id: string }) {
             </>
           )}
         </main>
-
-        {column ? (
-          <ColumnPanel key={column.name} column={column} total={preview.total} bigquery={bigquery} busy={busy}
-            open={editor && editor.attribute === column.name ? editor.kind : null}
-            form={editor?.attribute === column.name ? narrowForm : null}
-            onStep={add} onEditor={(kind) => (editor?.kind === kind && editor.attribute === column.name ? closeEditor() : open(kind, column.name))}
-            onClose={() => { if (!wide) closeEditor(); setSelected(null); }} />
-        ) : narrowForm && editor && (
-          // The step's column has gone or been renamed by a later step.
-          <aside className="panel column-panel" aria-label={EDITOR_TITLES[editor.kind as EditorKind]}>
-            <div className="column-panel-head"><h2>{EDITOR_TITLES[editor.kind as EditorKind]}: {editor.attribute}</h2></div>
-            <div className="column-form">{narrowForm}</div>
-          </aside>
-        )}
       </div>
     </div>
   );

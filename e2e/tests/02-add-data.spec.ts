@@ -175,7 +175,7 @@ test.describe("Add data", () => {
     await expect(remove).toBeDisabled();
     await page.getByRole("checkbox", { name: "Select Bulk remove A" }).check();
     await expect(bar).toContainText("1 selected");
-    await page.getByRole("checkbox", { name: "Select all 2 shown" }).check();
+    await page.getByRole("button", { name: "Select all 2" }).click();
     await expect(bar).toContainText("2 selected");
     await remove.click();
     await expect(bar).toContainText("Remove 2 data sets from the Library?");

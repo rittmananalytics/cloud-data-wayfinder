@@ -97,7 +97,7 @@ export default function StepEditor(props: Props) {
   const [replacement, setReplacement] = useState(String(p.replace ?? ""));
   const [regex, setRegex] = useState(!!p.regex);
   const [fill, setFill] = useState(String(p.value ?? ""));
-  const [convertTo, setConvertTo] = useState(String(p.to ?? "DATE"));
+  const [convertTo, setConvertTo] = useState(String(p.to ?? (columns.find((c) => c.name === attribute)?.kind === "date" ? "STRING" : "DATE")));
   const [format, setFormat] = useState(String(p.format ?? "%d/%m/%Y"));
   const [renameTo, setRenameTo] = useState(initial?.new_attribute ?? "");
 
@@ -277,6 +277,7 @@ export default function StepEditor(props: Props) {
             <button type="button" className="btn small" onClick={addGroup} disabled={!groupName.trim() || !selected.size}>Group{selected.size ? ` ${selected.size}` : ""}</button>
           </div>
         </div>
+        <div className="group-made">
         {!groups.length && <p className="muted small">Tick values, name the group, then choose Group.</p>}
         {groups.map((g) => (
           <div key={g.name} className="group-item">
@@ -290,6 +291,7 @@ export default function StepEditor(props: Props) {
             <input value={otherLabel} onChange={(e) => setOtherLabel(e.target.value)} disabled={other !== "other"} aria-label="Name for other values" /></label>
           <label className="check"><input type="radio" checked={other === "null"} onChange={() => setOther("null")} />Become empty</label>
         </fieldset>
+        </div>
       </>
     );
   } else if (kind === "bin") {
@@ -350,7 +352,10 @@ export default function StepEditor(props: Props) {
   }
 
   return (
-    <div className="step-editor" role="group" aria-label={EDITOR_TITLES[kind]}>
+    <section className="step-editor column-step" aria-label={`${EDITOR_TITLES[kind]}: ${attribute}`}>
+      <div className="editor-head"><h2>{EDITOR_TITLES[kind]}: {attribute}</h2>
+        <button type="button" className="icon-btn" onClick={props.onCancel} aria-label="Close"><Icon name="close" size={17} /></button></div>
+      <div className="column-step-body">
       {fields}
       {kind !== "rename" && (
         <>
@@ -358,7 +363,8 @@ export default function StepEditor(props: Props) {
           {asNew && <input value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="New column name" />}
         </>
       )}
+      </div>
       {foot}
-    </div>
+    </section>
   );
 }

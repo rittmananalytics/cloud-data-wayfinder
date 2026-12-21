@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { isBigQuery, londonId, project } from "../env";
-import { changeColumn, enc, expect, menu, open, result, steps, test, tool, trail, waitReady } from "../fixtures";
+import { changeColumn, enc, expect, menu, open, result, stepForm, steps, test, tool, trail, waitReady } from "../fixtures";
 
 // These steps work on the London view (480 rows), so the rides table stays
 // unchanged for the dashboard tests.
@@ -14,25 +14,30 @@ const values = async (page: Page, name: string) => new Set(await cells(page, nam
 const labels = (page: Page) => steps(page).locator(".step-label");
 
 test.describe.serial("Wrangle", () => {
-  test("WRG-01 the grid shows the sample, and a heading opens the steps for that column", async ({ page }) => {
+  test("WRG-01 the grid shows the sample, and a heading opens a menu of steps for that column", async ({ page }) => {
     await open(page, url);
     await expect(result(page)).toHaveText("Result: 480 rows, 11 columns");
     await expect(heads(page)).toHaveCount(11);
     await expect.poll(() => values(page, "city")).toEqual(new Set(["London"]));
     const price = await changeColumn(page, "price");
-    await expect(price.getByRole("button", { name: "Round" })).toBeVisible();
-    await expect(price.getByRole("button", { name: "Change case" })).toHaveCount(0);
+    await expect(price.getByRole("menuitem", { name: "Round" })).toBeVisible();
+    await expect(price.getByRole("menuitem", { name: "Change case" })).toHaveCount(0);
+    // The menu drops down from its heading.
+    const [head, drop] = await Promise.all([page.locator(".data-grid thead").getByRole("button", { name: "Change price" }), price].map((l) => l.boundingBox()));
+    expect(Math.abs(drop!.x - head!.x)).toBeLessThan(2);
+    expect(drop!.y).toBeGreaterThanOrEqual(head!.y + head!.height);
     const city = await changeColumn(page, "city");
-    await expect(city.getByRole("button", { name: "Change case" })).toBeVisible();
-    await city.getByRole("button", { name: "Close column" }).click();
+    await expect(price).toHaveCount(0);
+    await expect(city.getByRole("menuitem", { name: "Change case" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(city).toHaveCount(0);
   });
 
   test("WRG-02 a step changes the values, and Undo takes it away", async ({ page }) => {
     await open(page, url);
     const city = await changeColumn(page, "city");
-    await city.getByRole("button", { name: "Change case" }).click();
-    await city.getByRole("button", { name: "UPPER CASE" }).click();
+    await city.getByRole("menuitem", { name: "Change case" }).click();
+    await city.getByRole("menuitem", { name: "UPPER CASE" }).click();
     await expect(labels(page)).toHaveText(["Upper case city"]);
     await expect.poll(() => values(page, "city")).toEqual(new Set(["LONDON"]));
     await page.getByRole("button", { name: "Undo", exact: true }).click();
@@ -69,8 +74,8 @@ test.describe.serial("Wrangle", () => {
 
   test("WRG-05 Find and replace changes text, and a step can be changed later", async ({ page, api }) => {
     await open(page, url);
-    const note = await changeColumn(page, "rider_note");
-    await note.getByRole("button", { name: "Find and replace" }).click();
+    await (await changeColumn(page, "rider_note")).getByRole("menuitem", { name: "Find and replace" }).click();
+    const note = stepForm(page, "Find and replace: rider_note");
     await note.getByLabel("Find", { exact: true }).fill("Driver");
     await note.getByLabel("Replace with").fill("Pilot");
     await note.getByRole("button", { name: "Add step" }).click();
@@ -125,6 +130,9 @@ test.describe.serial("Wrangle", () => {
     await open(page, url);
     await menu(page, "Grid options", "Show a list of columns");
     await expect(page.locator(".wrangle-main table tbody tr")).toHaveCount(12);
+    await page.locator(".wrangle-main table").getByRole("button", { name: "Change city", exact: true }).click();
+    await expect(page.getByRole("menu", { name: "Change city" }).getByRole("menuitem", { name: "Change case" })).toBeVisible();
+    await page.keyboard.press("Escape");
     await menu(page, "Grid options", "Show the rows");
     await expect(heads(page)).toHaveCount(12);
   });

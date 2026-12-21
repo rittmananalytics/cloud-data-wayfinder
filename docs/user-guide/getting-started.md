@@ -46,7 +46,7 @@ If your administrator has turned on a language model, you can also type a questi
 
 1. In the Library, choose **Add data** and add a BigQuery table or a file. See [Adding data](library.md#adding-data).
 2. Wait while Wayfinder reads it. Large tables take a minute or two.
-3. Choose the eye beside its name to see the first rows, or its name to see its details.
+3. Choose **Preview** on its card to see the first rows, or the card to see its details.
 4. Choose **Analyze**. Click a column to see its values, then click a value to filter by it.
 5. Choose **Wrangle** to fix values, or **Chart** to draw a chart and add it to a dashboard.
 

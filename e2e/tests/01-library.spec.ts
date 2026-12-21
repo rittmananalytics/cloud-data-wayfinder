@@ -3,22 +3,25 @@ import { citiesId, location, ridesId, seed, talksURI } from "../env";
 import { enc, expect, menu, open, test, waitReady } from "../fixtures";
 
 const row = (page: Page, name: string) =>
-  page.getByRole("table", { name: "Data sets" }).locator("tbody tr", { has: page.getByRole("button", { name, exact: true }) });
-const rows = (page: Page) => page.getByRole("table", { name: "Data sets" }).locator("tbody tr");
+  page.getByRole("list", { name: "Data sets" }).locator(".ds-card", { has: page.getByRole("button", { name, exact: true }) });
+const rows = (page: Page) => page.getByRole("list", { name: "Data sets" }).locator(".ds-card");
 const details = (page: Page) => page.getByRole("complementary", { name: "Data set details" });
 const n = (v: number) => v.toLocaleString("en-GB");
 
 test.describe("Library", () => {
-  test("LIB-01 lists data sets with description, source, rows and columns", async ({ page }) => {
+  test("LIB-01 shows a card for each data set, with description, source, rows and columns", async ({ page }) => {
     await open(page, "/");
     await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
     const rides = row(page, "rides");
     await expect(rides).toContainText("1,200 made-up taxi rides");
     await expect(rides).toContainText("BigQuery table");
-    await expect(rides.locator("td").nth(2)).toHaveText(n(seed.rides));
-    await expect(rides.locator("td").nth(3)).toHaveText(String(seed.ridesAttributes));
+    await expect(rides).toContainText(`${n(seed.rides)} rows, ${seed.ridesAttributes} columns`);
     await expect(rides.getByRole("img", { name: "Dates" })).toBeVisible();
-    await expect(row(page, "cities").locator("td").nth(2)).toHaveText(String(seed.cities));
+    await expect(row(page, "cities")).toContainText(`${seed.cities} rows`);
+    // Cards sit side by side.
+    const [a, b] = await Promise.all([0, 1].map((i) => rows(page).nth(i).boundingBox()));
+    expect(b!.y).toBe(a!.y);
+    expect(b!.x).toBeGreaterThan(a!.x + a!.width);
   });
 
   test("LIB-02 the Source filter keeps one kind of source and shows its choice", async ({ page }) => {
@@ -41,12 +44,14 @@ test.describe("Library", () => {
     await expect(page.getByText("No data sets match these filters.")).toBeVisible();
   });
 
-  test("LIB-04 the eye button previews the first rows, with a choice of how many", async ({ page }) => {
+  test("LIB-04 Preview shows the first rows in the middle of the page, with a choice of how many", async ({ page }) => {
     await open(page, "/");
     await page.getByRole("button", { name: "Preview rides", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Preview of rides" });
     await expect(dialog.getByRole("status")).toHaveText(`First 50 of ${n(seed.rides)} rows, ${seed.ridesAttributes} columns`);
     await expect(dialog.locator("tbody tr")).toHaveCount(50);
+    const box = (await dialog.boundingBox())!;
+    expect(Math.abs(box.x + box.width / 2 - page.viewportSize()!.width / 2)).toBeLessThan(10);
     await expect(dialog.locator("thead th")).toHaveCount(seed.ridesAttributes);
     await expect(dialog.locator("thead")).toContainText("rider_country");
     await dialog.getByRole("tab", { name: "10", exact: true }).click();
@@ -60,11 +65,14 @@ test.describe("Library", () => {
     await expect(page.getByRole("dialog", { name: "Preview of cities" }).getByRole("status")).toContainText(`All ${seed.cities} rows`);
   });
 
-  test("LIB-05 the details panel shows facts, columns, first rows and related data sets", async ({ page }) => {
+  test("LIB-05 the details open under the card and show facts, columns, first rows and related data sets", async ({ page }) => {
     await open(page, "/");
     await row(page, "rides").click();
     const panel = details(page);
     await expect(panel.getByRole("heading", { name: "rides", exact: true })).toBeVisible();
+    const [card, under] = [(await row(page, "rides").boundingBox())!, (await panel.boundingBox())!];
+    expect(under.y).toBeGreaterThanOrEqual(card.y + card.height);
+    expect(under.width).toBeGreaterThan(card.width * 2);
     await expect(panel).toContainText(`${n(seed.rides)}rows`);
     await expect(panel).toContainText(location);
     await expect(panel).toContainText("cities on city");
@@ -100,7 +108,7 @@ test.describe("Library", () => {
     await expect(details(page).locator(".chip", { hasText: "e2e-tag" })).toHaveCount(0);
   });
 
-  test("LIB-07 the size filter and the column headings narrow and sort the list", async ({ page }) => {
+  test("LIB-07 the size filter and Sort narrow and order the cards", async ({ page }) => {
     await open(page, "/");
     await page.getByRole("button", { name: "Rows and columns" }).click();
     const sizes = page.getByRole("dialog", { name: "Rows and columns" });
@@ -110,9 +118,9 @@ test.describe("Library", () => {
     await expect(row(page, "rides")).toBeVisible();
     await expect(page.getByRole("button", { name: "Rows and columns: 1000 or more rows" })).toBeVisible();
     await page.getByRole("button", { name: "Clear filters" }).click();
-    await page.getByRole("columnheader", { name: "Rows" }).getByRole("button").click();
+    await menu(page, "Sort: Name", "Most rows");
     await expect(rows(page).first().locator(".ds-name")).toHaveText("rides");
-    await expect(page.getByRole("columnheader", { name: "Rows" })).toHaveAttribute("aria-sort", "descending");
+    await expect(page.getByRole("button", { name: "Sort: Most rows" })).toBeVisible();
   });
 
   test("LIB-08 Recent and Popular list the data sets opened, and recent work can be picked up again", async ({ page, api }) => {

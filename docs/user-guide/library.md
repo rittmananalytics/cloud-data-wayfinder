@@ -6,7 +6,7 @@ The Library lists every data set you have added.
 
 **Pick up where you left off** shows your recent work. Choose a card to go back to it.
 
-The list shows each data set's name, description, source, rows, columns, when it last changed and how many times it was opened. **Contains** shows a calendar if it has dates and a pin if it has places. **New** marks data sets added in the last 7 days.
+Each data set has a card with its name, description, source, rows, columns, how many times it was opened and when it last changed. A calendar means it has dates, and a pin means it has places. **New** marks data sets added in the last 7 days.
 
 ## Finding a data set
 
@@ -18,17 +18,17 @@ The list shows each data set's name, description, source, rows, columns, when it
 | **Tags** | Tags that you have added |
 | **Rows and columns** | A smallest and largest size |
 | **All**, **Recent**, **Popular** | Every data set, the ones you opened last, or the ones that people open most |
-| Column headings | Click one to sort. Click again to reverse the order |
+| **Sort** | By name, last updated, most rows or most viewed |
 
 ## Previewing rows
 
-Choose the eye at the end of a row to see the first rows of a data set. Choose 10, 50, 100 or 500 rows. **Analyze** opens the data set. Escape closes the preview.
+Choose **Preview** on a card to see the first rows of a data set in the middle of the page. Choose 10, 50, 100 or 500 rows. **Analyze** opens the data set. Escape closes the preview.
 
 ![Preview of a data set](../images/library-preview.png)
 
 ## Details of a data set
 
-Choose a name to open its details beside the list.
+Choose a card to open its details under it, across the page. The arrows go to the data set before or after. Choose the card again to close them.
 
 ![Details of a data set](../images/library-details.png)
 
@@ -97,6 +97,6 @@ Add a sheet as a BigQuery table first, then add that table here. See [Google She
 
 To remove one, open its details and choose **Remove from the Library** from the menu.
 
-To remove several, choose **Select**, tick them, then choose **Remove**.
+To remove several, choose **Select**, tick their cards or choose **Select all**, then choose **Remove from the Library**.
 
 The source table or files are not changed. The exception is a file you added from your computer: its table exists only in Wayfinder, so it is deleted.
