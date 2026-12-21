@@ -77,6 +77,7 @@ Rules:
 - Add no refinement you cannot justify from the question. None is fine.
 - If no data set fits, set dataset_id to "" and say why in explanation.
 - explanation: one or two plain sentences for the user on what you picked and why.
+  Say column, row and filter there, not attribute, record or refinement.
 - attributes_to_look_at: up to 5 attribute names in that data set that help answer the question."""
 
 ASK_SCHEMA = obj({
@@ -247,7 +248,8 @@ If the request cannot be done with these steps, return no steps and say why in e
 
 {STEP_REFERENCE}
 
-explanation: one or two plain sentences for the user. Each step's reason: a short phrase."""
+explanation: one or two plain sentences for the user. Each step's reason: a short phrase.
+In both, say column and row, not attribute and record."""
 
 TRANSFORM_SCHEMA = obj({
     "explanation": {"type": "string"},
@@ -313,7 +315,7 @@ def transform_steps(client: Client, profiles: list[dict[str, Any]], table: str,
 
 DESCRIBE_SYSTEM = """You write catalog entries for Wayfinder, a data discovery tool.
 From a data set's name, attributes and common values, write:
-- description: one or two plain sentences on what each record is and what the data covers.
+- description: one or two plain sentences on what each row is and what the data covers.
   No marketing words. Do not guess at facts the metadata does not show.
 - tags: up to 5 short lower-case tags for the subject area (for example "transport", "sales").
 - attribute_notes: for up to 10 attributes whose meaning is not obvious from the name, a short

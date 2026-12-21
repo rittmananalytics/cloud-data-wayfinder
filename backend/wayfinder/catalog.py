@@ -325,7 +325,7 @@ class Catalog:
         from . import uploads
 
         if not keep:
-            raise CatalogError("Choose at least one attribute to include.")
+            raise CatalogError("Choose at least one column to include.")
         if any(i < 0 or i >= len(table.columns) for i in keep):
             raise CatalogError("Unknown column.")
         safe = uploads.clean_name(table_name).lower()

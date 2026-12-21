@@ -14,7 +14,7 @@ from . import profiling as prof
 from .bq import work_dataset_name
 from .catalog import Catalog
 from .dataform import DataformError, DataformRunner
-from .explore import Refinement, column_from_profile
+from .explore import Refinement, column_from_profile, trail_sql, where_sql
 from .transform import (uses_model, Compiled, Step, TransformError, check_extract, check_training, column_stats_sql, compile_script,
                         effect_sql, errors_sql, sqlx)
 
@@ -92,7 +92,7 @@ class Transformer:
             if not uses_model(step):
                 continue
             if self.catalog.settings.warehouse == "local":
-                what = {"predict": "Predict attribute", "extract": "Extract from text"}.get(
+                what = {"predict": "Predict column", "extract": "Extract from text"}.get(
                     step.kind, "Language, sentiment and places")
                 raise TransformError(f"{what} needs BigQuery. It is not available in local mode.", i)
             key = hashlib.sha1(json.dumps([table, [_step_dict(s) for s in steps[:i + 1]]],
@@ -149,7 +149,7 @@ class Transformer:
             other_id = str(step.params["dataset"])
             other = self.store.get_dataset(other_id)
             if not other:
-                raise TransformError(f"{other_id} is not in the Catalog", i)
+                raise TransformError(f"{other_id} is not in the Library", i)
             loc, other_loc = (ds.get("location") or "").upper(), (other.get("location") or "").upper()
             if loc and other_loc and loc != other_loc:
                 raise TransformError(f"{other['name']} is in {other_loc} and this data set is in {loc}. "
@@ -230,6 +230,19 @@ class Transformer:
             "labels": compiled.labels, "effect": effect, "sql": compiled.sql,
         }
 
+    def trail(self, dataset_id: str, steps: list[Step], refinements: list[Refinement]) -> dict[str, Any]:
+        """Rows left after each refinement on the script's output, applied in order."""
+        ds, _, table, cols = self._base(dataset_id)
+        compiled, _ = self._compile(ds, table, cols, steps)
+        columns = {c.name: c for c in compiled.columns}
+        parts = [where_sql([r], columns) for r in refinements]
+        sql = trail_sql(f"(\n{compiled.sql}\n)", parts)
+        if sql is None:
+            sql = f"SELECT COUNT(*) AS _rows FROM (\n{compiled.sql}\n)"
+        row = self._q(ds, sql)[0]
+        total = int(row["_rows"] or 0)
+        return {"total": total, "counts": [int(row.get(f"n{i}", total) or 0) for i in range(len(parts))]}
+
     def values(self, dataset_id: str, steps: list[Step], attribute: str,
                limit: int = VALUE_LIMIT) -> list[dict[str, Any]]:
         """Value counts of an attribute after the script, for the Group values editor."""
@@ -237,7 +250,7 @@ class Transformer:
         compiled, _ = self._compile(ds, table, cols, steps)
         col = next((c for c in compiled.columns if c.name == attribute), None)
         if col is None:
-            raise TransformError(f"Unknown attribute: {attribute}")
+            raise TransformError(f"Unknown column: {attribute}")
         if col.repeated or col.bq_type in ("GEOGRAPHY", "RECORD", "STRUCT", "JSON"):
             raise TransformError(f"Cannot list the values of {attribute}")
         q = prof.quote(attribute)
@@ -292,7 +305,7 @@ class Transformer:
             share = lambda key: int(stats.get(f"s{i}_{key}") or 0) / n  # noqa: E731
             a = c.name
             if share("json") >= SUGGEST_SHARE:
-                add(f"flatten:{a}", f"Flatten {a}", f"{a} holds JSON objects. Make an attribute for each field.",
+                add(f"flatten:{a}", f"Flatten {a}", f"{a} holds JSON objects. Make a column for each field.",
                     editor="flatten", attribute=a)
             elif share("bool") >= SUGGEST_SHARE:
                 add(f"type:{a}", f"Change {a} to true/false", "Its values are yes/no or true/false words.",
@@ -320,20 +333,20 @@ class Transformer:
                     {"kind": "case", "attribute": a, "params": {"mode": "title"}})
         for c in compiled.columns:
             if c.repeated:
-                add(f"unnest:{c.name}", f"Unnest {c.name}", f"{c.name} is a list. Make one record per item.",
+                add(f"unnest:{c.name}", f"Unnest {c.name}", f"{c.name} is a list. Make one row per item.",
                     editor="unnest", attribute=c.name)
             elif c.bq_type in ("RECORD", "STRUCT", "JSON"):
                 add(f"flatten:{c.name}", f"Flatten {c.name}",
-                    f"{c.name} has fields inside it. Make an attribute for each field.",
+                    f"{c.name} has fields inside it. Make a column for each field.",
                     editor="flatten", attribute=c.name)
         for i, c in enumerate(compiled.columns):
             nulls = int(stats.get(f"null{i}") or 0)
             if nulls == rows and len(compiled.columns) > 1:
-                add(f"empty:{c.name}", f"Delete {c.name}", f"{c.name} is empty in every sampled record.",
+                add(f"empty:{c.name}", f"Delete {c.name}", f"{c.name} is empty in every sampled row.",
                     {"kind": "delete_attribute", "attribute": c.name})
         dupes = int(stats.get("_dupes") or 0)
         if dupes:
-            add("dedupe", "Remove duplicate records", f"{dupes:,} sampled records are exact copies of another.",
+            add("dedupe", "Remove duplicate rows", f"{dupes:,} sampled rows are exact copies of another.",
                 {"kind": "dedupe", "params": {"keys": [], "keep": "any"}})
         return out
 
@@ -343,7 +356,7 @@ class Transformer:
         compiled, _ = self._compile(ds, table, cols, steps)
         col = next((c for c in compiled.columns if c.name == attribute), None)
         if col is None:
-            raise TransformError(f"Unknown attribute: {attribute}")
+            raise TransformError(f"Unknown column: {attribute}")
         q = prof.quote(attribute)
         record = col.bq_type in ("RECORD", "STRUCT")
         found: dict[str, dict[str, Any]] = {}

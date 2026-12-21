@@ -141,6 +141,20 @@ CREATE TABLE IF NOT EXISTS galleries (
     created_at TEXT,
     updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS pins (
+    kind TEXT NOT NULL,               -- dataset, project or shared
+    ref TEXT NOT NULL,                -- data set id, project id or share id
+    created_at TEXT,
+    PRIMARY KEY (kind, ref)
+);
+CREATE TABLE IF NOT EXISTS recent_work (
+    module TEXT NOT NULL,             -- analyze, wrangle, project or shared
+    ref TEXT NOT NULL,                -- data set id, project id or share id
+    detail TEXT DEFAULT '',           -- what the user was doing, in words
+    path TEXT DEFAULT '',             -- where to go back to in the app
+    used_at TEXT,
+    PRIMARY KEY (module, ref)
+);
 CREATE TABLE IF NOT EXISTS tags (
     dataset_id TEXT NOT NULL,
     tag TEXT NOT NULL,
@@ -153,6 +167,12 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def page_preview(components: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Kind and layout of each component on a page: enough to draw a small preview of it."""
+    return [{"type": c.get("type"), "chart": (c.get("config") or {}).get("type"),
+             "span": c.get("span", 1), "beside": c.get("beside")} for c in components]
+
+
 def _json_default(value: Any) -> Any:
     if hasattr(value, "isoformat"):
         return value.isoformat()
@@ -162,7 +182,7 @@ def _json_default(value: Any) -> Any:
 
 
 class MetaStore:
-    """One user's catalog, projects and Transform scripts.
+    """One user's Library, dashboards (projects) and Wrangle scripts.
 
     ``path`` is a SQLite file or a Postgres URL. ``schema`` keeps each user's
     metadata apart (a Postgres schema, or a separate SQLite file)."""
@@ -221,6 +241,8 @@ class MetaStore:
         for table in ("attributes", "tags", "attribute_prefs", "saved_charts", "project_datasets"):
             self._exec(f"DELETE FROM {table} WHERE dataset_id = ?", (dataset_id,))
         self._exec("DELETE FROM project_links WHERE left_dataset = ? OR right_dataset = ?", (dataset_id, dataset_id))
+        self._exec("DELETE FROM pins WHERE kind = 'dataset' AND ref = ?", (dataset_id,))
+        self._exec("DELETE FROM recent_work WHERE module IN ('analyze', 'wrangle') AND ref = ?", (dataset_id,))
         self._exec("DELETE FROM datasets WHERE id = ?", (dataset_id,))
 
     def record_view(self, dataset_id: str) -> None:
@@ -253,7 +275,28 @@ class MetaStore:
         for t in sorted({t.strip() for t in tags if t.strip()}):
             self._exec("INSERT INTO tags (dataset_id, tag) VALUES (?, ?)", (dataset_id, t))
 
-    # Explore: attribute favourites and hidden flags
+    # Pinned items and recent work
+
+    def list_pins(self) -> list[dict[str, Any]]:
+        return self._exec("SELECT kind, ref FROM pins ORDER BY created_at, ref")
+
+    def set_pin(self, kind: str, ref: str, pinned: bool) -> None:
+        self._exec("DELETE FROM pins WHERE kind = ? AND ref = ?", (kind, ref))
+        if pinned:
+            self._exec("INSERT INTO pins (kind, ref, created_at) VALUES (?, ?, ?)",
+                       (kind, ref, datetime.now(timezone.utc).isoformat()))
+
+    def record_work(self, module: str, ref: str, detail: str, path: str) -> None:
+        self._exec(
+            "INSERT INTO recent_work (module, ref, detail, path, used_at) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(module, ref) DO UPDATE SET detail = excluded.detail, path = excluded.path, "
+            "used_at = excluded.used_at",
+            (module, ref, detail, path, datetime.now(timezone.utc).isoformat()))
+
+    def list_work(self, limit: int = 50) -> list[dict[str, Any]]:
+        return self._exec("SELECT * FROM recent_work ORDER BY used_at DESC LIMIT ?", (limit,))
+
+    # Analyze: attribute favourites and hidden flags
 
     def get_prefs(self, dataset_id: str) -> dict[str, dict[str, bool]]:
         rows = self._exec("SELECT name, favourite, hidden FROM attribute_prefs WHERE dataset_id = ?",
@@ -272,7 +315,7 @@ class MetaStore:
             (dataset_id, name, int(fav), int(hid)),
         )
 
-    # Explore: saved scratchpad charts (shown on Discover pages in a later step)
+    # Analyze: saved charts
 
     def save_chart(self, dataset_id: str, title: str, config: dict[str, Any]) -> int:
         return self.db.insert(
@@ -286,7 +329,7 @@ class MetaStore:
     def delete_chart(self, chart_id: int) -> None:
         self._exec("DELETE FROM saved_charts WHERE id = ?", (chart_id,))
 
-    # Transform: scripts and Dataform runs
+    # Wrangle: scripts and Dataform runs
 
     def get_script(self, dataset_id: str) -> dict[str, Any]:
         rows = self._exec("SELECT * FROM transform_scripts WHERE dataset_id = ?", (dataset_id,))
@@ -339,7 +382,7 @@ class MetaStore:
                           (dataset_id,))
         return [dict(r) for r in rows]
 
-    # Discover: projects and pages
+    # Dashboards (projects) and their pages
 
     def create_project(self, name: str, description: str = "") -> int:
         return self.db.insert(
@@ -363,11 +406,16 @@ class MetaStore:
             datasets.setdefault(r["project_id"], []).append(r["dataset_id"])
         pages: dict[int, int] = {r["project_id"]: r["n"] for r in self._exec(
             "SELECT project_id, COUNT(*) AS n FROM pages GROUP BY project_id")}
+        first: dict[int, list[dict[str, Any]]] = {}
+        for r in self._exec("SELECT project_id, components FROM pages ORDER BY position, id"):
+            first.setdefault(r["project_id"], json.loads(r["components"] or "[]"))
         out = []
         for r in self._exec("SELECT * FROM projects ORDER BY updated_at DESC, id DESC"):
             d = dict(r)
             d["dataset_ids"] = datasets.get(d["id"], [])
             d["page_count"] = pages.get(d["id"], 0)
+            # Enough of the first page to draw a small preview of its layout.
+            d["preview"] = page_preview(first.get(d["id"], []))
             out.append(d)
         return out
 
@@ -387,6 +435,8 @@ class MetaStore:
             self._exec(f"DELETE FROM {table} WHERE project_id = ?", (project_id,))
         self._exec("DELETE FROM project_datasets WHERE project_id = ?", (project_id,))
         self._exec("DELETE FROM project_links WHERE project_id = ?", (project_id,))
+        self._exec("DELETE FROM pins WHERE kind = 'project' AND ref = ?", (str(project_id),))
+        self._exec("DELETE FROM recent_work WHERE module = 'project' AND ref = ?", (str(project_id),))
         self._exec("DELETE FROM projects WHERE id = ?", (project_id,))
 
     def add_project_dataset(self, project_id: int, dataset_id: str) -> None:

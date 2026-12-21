@@ -344,3 +344,28 @@ def test_enrich_key_terms_runs_locally(catalog):
     lang = Step.from_dict({"kind": "enrich", "params": {"method": "language", "source": "rider_note"}})
     with pytest.raises(TransformError, match="needs BigQuery"):
         t.preview(rides, [lang], [])
+
+
+def test_filter_trail_counts_rows_left_at_each_stop(catalog):
+    from wayfinder.explore import Explorer, Refinement
+    from wayfinder.transform import Step
+    from wayfinder.transform_service import Transformer
+
+    rides, cities = "p.wayfinder_e2e.rides", "p.wayfinder_e2e.cities"
+    catalog.scan_dataset("p.wayfinder_e2e", profile=True)
+    ex = Explorer(catalog.store, catalog.wh)
+    london = Refinement("city", values=["London"])
+    cheap = Refinement("price", op="range", lo=0, hi=20)
+    assert ex.trail(rides, []) == {"total": 1200, "counts": []}
+    out = ex.trail(rides, [london, cheap])
+    assert out["total"] == 1200 and out["counts"][0] == 480
+    assert out["counts"][1] == ex.attributes(rides, [london, cheap])["count"] < 480
+    linked = Refinement("city", op="linked", link_dataset=cities, link_attribute="city",
+                        link_refinements=[Refinement("city", values=["London"])])
+    assert ex.trail(rides, [linked, cheap])["counts"] == out["counts"]
+
+    t = Transformer(catalog, lambda: LocalDataformRunner(catalog.wh))
+    steps = [Step.from_dict({"kind": "filter", "condition": [{"attribute": "city", "values": ["London"]}],
+                             "params": {"mode": "keep"}})]
+    assert t.trail(rides, steps, [cheap]) == {"total": 480, "counts": [out["counts"][1]]}
+    assert t.trail(rides, steps, []) == {"total": 480, "counts": []}

@@ -37,7 +37,7 @@ class SharedStore:
         return self._store
 
     def __getattr__(self, name: str) -> Any:
-        raise ShareDenied("This is not available in a project shared with you")
+        raise ShareDenied("This is not available in a dashboard shared with you")
 
     # Checks
 
@@ -47,11 +47,11 @@ class SharedStore:
 
     def _dataset(self, dataset_id: str) -> None:
         if dataset_id not in self._datasets():
-            raise ShareDenied("This data set is not in the project shared with you")
+            raise ShareDenied("This data set is not in the dashboard shared with you")
 
     def _project(self, project_id: int) -> None:
         if project_id != self.project_id:
-            raise ShareDenied("This project is not shared with you")
+            raise ShareDenied("This dashboard is not shared with you")
 
     def _owned(self, row: dict[str, Any] | None) -> dict[str, Any] | None:
         if row is not None and row.get("project_id") != self.project_id:
@@ -60,7 +60,7 @@ class SharedStore:
 
     def _edit(self) -> None:
         if self.role != "edit":
-            raise ShareDenied("You can view this project but not change it")
+            raise ShareDenied("You can view this dashboard but not change it")
 
     # Data sets: read only
 
@@ -124,13 +124,13 @@ class SharedStore:
 
     def update_page(self, page_id: int, **fields: Any) -> None:
         if not self.get_page(page_id):
-            raise ShareDenied("This page is not in the project shared with you")
+            raise ShareDenied("This page is not in the dashboard shared with you")
         self._edit()
         self._store.update_page(page_id, **fields)
 
     def delete_page(self, page_id: int) -> None:
         if not self.get_page(page_id):
-            raise ShareDenied("This page is not in the project shared with you")
+            raise ShareDenied("This page is not in the dashboard shared with you")
         self._edit()
         self._store.delete_page(page_id)
 

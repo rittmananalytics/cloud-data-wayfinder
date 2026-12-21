@@ -133,7 +133,7 @@ ADMIN_SETTINGS: dict[str, str] = {
     "gcp_project": "GCP project that runs and pays for queries",
     "source_projects": "Projects listed first in Add data (comma-separated). Empty lists every project the user can see",
     "work_dataset_prefix": "Prefix for working datasets (samples and file tables)",
-    "output_dataset_prefix": "Prefix for Transform output datasets",
+    "output_dataset_prefix": "Prefix for the datasets that hold published data sets",
     "sample_rows": "Rows sampled from each source table",
     "biglake_connection": "BigLake connection for Iceberg files (project.location.connection)",
     "dataform_region": "Dataform region",

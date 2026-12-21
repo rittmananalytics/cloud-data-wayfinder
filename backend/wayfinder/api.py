@@ -32,7 +32,7 @@ from .catalog import Catalog, CatalogError
 from .config import ADMIN_SETTINGS, Settings, apply_overrides, get_settings
 from .db import Database, is_postgres
 from .explore import Dimension, Explorer, ExploreError, Measure, Refinement
-from .meta import MetaStore
+from .meta import MetaStore, page_preview
 from .sharing import (ROLES, SharedStore, ShareDenied, check_source_access, grant_sample_read,
                       revoke_sample_read)
 from .dataform import DataformError, GoogleDataformRunner
@@ -227,7 +227,7 @@ def _shared_workspace(user: User, share: dict[str, Any], owner: User) -> Workspa
     catalog = Catalog(settings, store, wh)  # type: ignore[arg-type]
 
     def runner() -> Any:
-        raise ShareDenied("Transforms are not available in a project shared with you")
+        raise ShareDenied("Wrangle is not available in a dashboard shared with you")
 
     return Workspace(catalog, Explorer(store, wh), Transformer(catalog, runner),  # type: ignore[arg-type]
                      share=info)
@@ -240,7 +240,7 @@ def get_workspace(request: Request, user: User = Depends(current_user)) -> Works
         owner = get_system().get_user(share["owner_id"]) if share else None
         if not share or not owner or owner.disabled or (
                 share["email"] != user.email.lower() and owner.id != user.id):
-            raise HTTPException(404, "This shared project is not available to you")
+            raise HTTPException(404, "This shared dashboard is not available to you")
         if owner.id != user.id:
             key = f"{user.id}:share:{share_id}:{share['role']}"
             with _workspace_lock:
@@ -643,7 +643,7 @@ def create_upload(tasks: BackgroundTasks, file: UploadFile = File(...), options:
     except ValidationError as exc:
         raise HTTPException(422, exc.errors(include_url=False, include_context=False)) from exc
     if len(opts.names) != len(opts.include):
-        raise HTTPException(400, "Each included attribute needs a name.")
+        raise HTTPException(400, "Each included column needs a name.")
     t = _read_upload(file, opts.sheet, opts.header, opts.skip_rows)
     try:
         ds = catalog.create_from_upload(t, opts.include, opts.names, opts.name, opts.table,
@@ -662,7 +662,7 @@ def dataset_detail(dataset_id: str, catalog: Catalog = Depends(get_catalog),
     try:
         ds = catalog.detail(dataset_id)
     except KeyError as exc:
-        raise HTTPException(404, "Dataset not found") from exc
+        raise HTTPException(404, "Data set not found") from exc
     catalog.store.record_view(dataset_id)
     system.record_dataset_view(user.id, dataset_id)
     return ds
@@ -685,20 +685,89 @@ def catalog_home(recent: int = Query(12, ge=1, le=100), popular: int = Query(48,
     return {"recent": recent_items, "popular": popular_items}
 
 
+# Pinned items and recent work, kept per user
+
+class PinIn(BaseModel):
+    kind: Literal["dataset", "project", "shared"]
+    ref: str = Field(min_length=1, max_length=500)
+    pinned: bool = True
+
+
+class WorkIn(BaseModel):
+    module: Literal["analyze", "wrangle", "project", "shared"]
+    ref: str = Field(min_length=1, max_length=500)
+    detail: str = Field("", max_length=200)
+    path: str = Field("", max_length=8000)
+
+
+def _item_names(store: MetaStore, user: User, items: list[dict[str, Any]],
+                kind: str) -> dict[tuple[str, str], str]:
+    """Names of the data sets, dashboards and shared dashboards in ``items``. Missing ones are left out."""
+    names: dict[tuple[str, str], str] = {}
+    kinds = {i[kind] for i in items}
+    for i in items:
+        if i[kind] in ("dataset", "analyze", "wrangle"):
+            ds = store.get_dataset(i["ref"])
+            if ds:
+                names[(i[kind], i["ref"])] = ds["name"]
+    if "project" in kinds:
+        names.update({("project", str(p["id"])): p["name"] for p in store.list_projects()})
+    if "shared" in kinds and get_settings().multi_user:
+        names.update({("shared", str(s["share_id"])): s["name"] for s in shared_with_me(user)})
+    return names
+
+
+def _own_store(catalog: Catalog = Depends(get_catalog)) -> MetaStore:
+    if isinstance(catalog.store, SharedStore):
+        raise HTTPException(400, "Pins and recent work are kept in your own workspace")
+    return catalog.store
+
+
+@app.get("/api/pins")
+def list_pins(store: MetaStore = Depends(_own_store), user: User = Depends(current_user)) -> list[dict[str, str]]:
+    pins = store.list_pins()
+    names = _item_names(store, user, pins, "kind")
+    return [{**p, "name": names[(p["kind"], p["ref"])]} for p in pins if (p["kind"], p["ref"]) in names]
+
+
+@app.put("/api/pins")
+def set_pin(body: PinIn, store: MetaStore = Depends(_own_store),
+            user: User = Depends(current_user)) -> list[dict[str, str]]:
+    store.set_pin(body.kind, body.ref, body.pinned)
+    return list_pins(store, user)
+
+
+@app.get("/api/recent")
+def list_recent(limit: int = Query(6, ge=1, le=50), store: MetaStore = Depends(_own_store),
+                user: User = Depends(current_user)) -> list[dict[str, str]]:
+    work = store.list_work()
+    names = _item_names(store, user, work, "module")
+    return [{**w, "name": names[(w["module"], w["ref"])]} for w in work
+            if (w["module"], w["ref"]) in names][:limit]
+
+
+@app.post("/api/recent")
+def record_recent(body: WorkIn, store: MetaStore = Depends(_own_store)) -> dict[str, str]:
+    if body.path and not re.match(r"^/(?!/)", body.path):
+        raise HTTPException(400, "The path must start with /")
+    store.record_work(body.module, body.ref, body.detail, body.path)
+    return {"status": "saved"}
+
+
 @app.get("/api/datasets/{dataset_id}/preview")
 def dataset_preview(dataset_id: str, limit: int = Query(10, le=500),
                     catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
     try:
         return catalog.preview(dataset_id, limit)
     except KeyError as exc:
-        raise HTTPException(404, "Dataset not found") from exc
+        raise HTTPException(404, "Data set not found") from exc
 
 
 @app.post("/api/datasets/{dataset_id}/profile")
 def reprofile(dataset_id: str, tasks: BackgroundTasks,
               catalog: Catalog = Depends(get_catalog)) -> dict[str, str]:
     if not catalog.store.get_dataset(dataset_id):
-        raise HTTPException(404, "Dataset not found")
+        raise HTTPException(404, "Data set not found")
     tasks.add_task(_run_profile, catalog, dataset_id)
     return {"status": "profiling"}
 
@@ -706,7 +775,7 @@ def reprofile(dataset_id: str, tasks: BackgroundTasks,
 @app.put("/api/datasets/{dataset_id}/tags")
 def set_tags(dataset_id: str, body: Tags, catalog: Catalog = Depends(get_catalog)) -> list[str]:
     if not catalog.store.get_dataset(dataset_id):
-        raise HTTPException(404, "Dataset not found")
+        raise HTTPException(404, "Data set not found")
     catalog.store.set_tags(dataset_id, body.tags)
     return catalog.store.get_tags(dataset_id)
 
@@ -719,7 +788,7 @@ class DatasetPatch(BaseModel):
 def patch_dataset(dataset_id: str, body: DatasetPatch,
                   catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
     if not catalog.store.get_dataset(dataset_id):
-        raise HTTPException(404, "Dataset not found")
+        raise HTTPException(404, "Data set not found")
     if body.description is not None:
         catalog.store.update_dataset(dataset_id, description=body.description.strip())
     return catalog.store.get_dataset(dataset_id) or {}
@@ -756,7 +825,7 @@ def ask(body: AskIn, catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
 def suggest_description(dataset_id: str, catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
     ds = catalog.store.get_dataset(dataset_id)
     if not ds:
-        raise HTTPException(404, "Dataset not found")
+        raise HTTPException(404, "Data set not found")
     client = _llm_client()
     ds = {**ds, "tags": catalog.store.get_tags(dataset_id)}
     return _llm_call(lambda: assist.describe(client, catalog.store, ds))
@@ -844,7 +913,7 @@ def _explore_call(fn: Any) -> Any:
     try:
         return fn()
     except KeyError as exc:
-        raise HTTPException(404, "Dataset not found") from exc
+        raise HTTPException(404, "Data set not found") from exc
     except ExploreError as exc:
         raise HTTPException(400, str(exc)) from exc
 
@@ -854,6 +923,13 @@ def explore(dataset_id: str, body: ExploreQuery,
             explorer: Explorer = Depends(get_explorer)) -> dict[str, Any]:
     result = _explore_call(lambda: explorer.attributes(dataset_id, _refinements(body)))
     return {**result, "prefs": explorer.store.get_prefs(dataset_id)}
+
+
+@app.post("/api/datasets/{dataset_id}/trail")
+def trail(dataset_id: str, body: ExploreQuery,
+          explorer: Explorer = Depends(get_explorer)) -> dict[str, Any]:
+    """Rows left after each filter, applied in order."""
+    return _explore_call(lambda: explorer.trail(dataset_id, _refinements(body)))
 
 
 @app.post("/api/datasets/{dataset_id}/relationships")
@@ -963,7 +1039,7 @@ def list_charts(dataset_id: str, catalog: Catalog = Depends(get_catalog)) -> lis
 def save_chart(dataset_id: str, body: SavedChartIn,
                catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
     if not catalog.store.get_dataset(dataset_id):
-        raise HTTPException(404, "Dataset not found")
+        raise HTTPException(404, "Data set not found")
     chart_id = catalog.store.save_chart(dataset_id, body.title, body.config)
     return {"id": chart_id}
 
@@ -1040,6 +1116,17 @@ def preview_script(dataset_id: str, body: PreviewIn,
     return _transform_call(lambda: t.preview(dataset_id, _steps(body), refs,
                                              limit=min(body.limit, 500),
                                              measure_last=body.measure_last))
+
+
+class TrailIn(ScriptIn):
+    refinements: list[RefinementIn] = []
+
+
+@app.post("/api/datasets/{dataset_id}/transform/trail")
+def script_trail(dataset_id: str, body: TrailIn,
+                 t: Transformer = Depends(get_transformer)) -> dict[str, Any]:
+    return _transform_call(lambda: t.trail(dataset_id, _steps(body),
+                                           [to_refinement(r) for r in body.refinements]))
 
 
 class ValuesIn(ScriptIn):
@@ -1124,7 +1211,7 @@ class ScheduleTable(BaseModel):
 def _own_output(ws: Workspace, table: str) -> None:
     """Only the owner may schedule a table, and only one they created in Transform."""
     if ws.share:
-        raise HTTPException(403, "Schedules are not available in a project shared with you")
+        raise HTTPException(403, "Schedules are not available in a dashboard shared with you")
     if not ws.transformer.store.latest_run(table):
         raise HTTPException(404, "This table was not created in Transform")
 
@@ -1250,7 +1337,7 @@ def schedules_tick(request: Request) -> dict[str, int]:
     return run_schedules(wait=1500 if get_settings().multi_user else 0)
 
 
-# Discover: projects and pages
+# Dashboards: called projects in the API and the store
 
 CONTAINER_STYLES = ("tabs", "stack")
 MAX_CONTAINER_TABS = 12
@@ -1318,7 +1405,7 @@ class PagePatch(BaseModel):
 def _project(store: MetaStore, project_id: int) -> dict[str, Any]:
     p = store.get_project(project_id)
     if not p:
-        raise HTTPException(404, "Project not found")
+        raise HTTPException(404, "Dashboard not found")
     return p
 
 
@@ -1329,11 +1416,11 @@ def _dataset_summary(store: MetaStore, dataset_id: str) -> dict[str, Any]:
 
 
 def starter_components(dataset_id: str) -> list[dict[str, Any]]:
-    """Components on a new project's first page: record count and a results table."""
+    """Components on a new dashboard's first page: row count and a results table."""
     return [
         {"id": uuid.uuid4().hex[:12], "type": "summary", "title": "Summary", "dataset_id": dataset_id,
          "span": 3, "config": {"metrics": [{"agg": "count", "attribute": None}]}},
-        {"id": uuid.uuid4().hex[:12], "type": "table", "title": "Records", "dataset_id": dataset_id,
+        {"id": uuid.uuid4().hex[:12], "type": "table", "title": "Rows", "dataset_id": dataset_id,
          "span": 3, "config": {"columns": [], "page_size": 25}},
     ]
 
@@ -1348,7 +1435,7 @@ def _check_components(store: MetaStore, project_id: int, components: list[Compon
         ids.add(c.id)
         if c.type != "container":
             if c.dataset_id not in allowed:
-                raise HTTPException(400, f"Data set {c.dataset_id} is not in this project")
+                raise HTTPException(400, f"Data set {c.dataset_id} is not in this dashboard")
             return
         if inside:
             raise HTTPException(400, "A container cannot hold another container")
@@ -1516,7 +1603,7 @@ def _owner_project(catalog: Catalog, project_id: int) -> dict[str, Any]:
     if not get_settings().multi_user:
         raise HTTPException(400, "Sharing needs Google sign-in (WAYFINDER_AUTH=google)")
     if isinstance(catalog.store, SharedStore):
-        raise ShareDenied("Only the project's owner can share it")
+        raise ShareDenied("Only the dashboard's owner can share it")
     return _project(catalog.store, project_id)
 
 
@@ -1535,7 +1622,7 @@ def share_project(project_id: int, body: ShareIn, catalog: Catalog = Depends(get
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         raise HTTPException(400, "Enter an email address")
     if email == user.email.lower():
-        raise HTTPException(400, "This is your own project")
+        raise HTTPException(400, "This is your own dashboard")
     settings = effective_settings()
     domain = email.rsplit("@", 1)[1]
     if settings.allowed_domains and domain not in settings.allowed_domains:
@@ -1550,7 +1637,7 @@ def share_project(project_id: int, body: ShareIn, catalog: Catalog = Depends(get
     warnings: list[str] = []
     note = ""
     if recipient is None:
-        note = f"{email} has not signed in to Wayfinder yet. The project appears under Shared with me when they do."
+        note = f"{email} has not signed in to Wayfinder yet. The dashboard appears under Shared with me when they do."
     else:
         try:
             wh = _warehouse(dataclasses.replace(settings, user_suffix=user.suffix), recipient)
@@ -1573,7 +1660,7 @@ def delete_share(share_id: int, user: User = Depends(current_user)) -> dict[str,
 
 @app.get("/api/shared")
 def shared_with_me(user: User = Depends(current_user)) -> list[dict[str, Any]]:
-    """Projects other users have shared with this user."""
+    """Dashboards other users have shared with this user."""
     if not get_settings().multi_user:
         return []
     out = []
@@ -1587,6 +1674,7 @@ def shared_with_me(user: User = Depends(current_user)) -> list[dict[str, Any]]:
         out.append({"share_id": sh["id"], "role": sh["role"], "owner_name": sh["owner_name"],
                     "owner_email": sh["owner_email"], "project_id": p["id"], "name": p["name"],
                     "description": p["description"], "page_count": len(p["pages"]),
+                    "preview": page_preview(p["pages"][0]["components"] if p["pages"] else []),
                     "dataset_count": len(p["dataset_ids"]), "updated_at": p["updated_at"]})
     return out
 
@@ -1599,7 +1687,7 @@ def shared_project(share_id: int, ws: Workspace = Depends(get_workspace),
         share = get_system().get_share(share_id) if get_settings().multi_user else None
         if share and share["owner_id"] == user.id:
             return {"id": share_id, "project_id": share["project_id"], "role": "owner"}
-        raise HTTPException(404, "This shared project is not available to you")
+        raise HTTPException(404, "This shared dashboard is not available to you")
     return ws.share
 
 
@@ -1654,13 +1742,13 @@ def set_project_links(project_id: int, body: LinksIn,
         locations = set()
         for d, a in ((k.left_dataset, k.left_attribute), (k.right_dataset, k.right_attribute)):
             if d not in p["dataset_ids"]:
-                raise HTTPException(400, f"Data set {d} is not in this project")
+                raise HTTPException(400, f"Data set {d} is not in this dashboard")
             ds = store.get_dataset(d)
             profiles = {x["name"]: x for x in store.get_profiles(d)} if ds else {}
             if a not in profiles:
-                raise HTTPException(400, f"Unknown attribute {a} in {ds['name'] if ds else d}")
+                raise HTTPException(400, f"Unknown column {a} in {ds['name'] if ds else d}")
             if profiles[a]["bq_type"].endswith("[]"):
-                raise HTTPException(400, f"{a} is a list attribute and cannot be a link key")
+                raise HTTPException(400, f"{a} is a list column and cannot be a link key")
             locations.add((ds.get("location") or "").upper())
         if len(locations) > 1:
             raise HTTPException(400, "Linked data sets must be in the same location")
@@ -1793,7 +1881,7 @@ def add_bookmark(project_id: int, body: BookmarkIn,
                  catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
     p = _project(catalog.store, project_id)
     if body.page_id is not None and body.page_id not in {pg["id"] for pg in p["pages"]}:
-        raise HTTPException(400, "That page is not in this project")
+        raise HTTPException(400, "That page is not in this dashboard")
     bid = catalog.store.add_bookmark(project_id, body.page_id, body.name.strip(), body.description,
                                      _refs_json(body.refinements))
     return catalog.store.get_bookmark(bid) or {}
@@ -1853,7 +1941,7 @@ def _check_items(store: MetaStore, project_id: int, items: list[GalleryItem]) ->
     ids = {s["id"] for s in store.list_snapshots(project_id)}
     for i in items:
         if i.snapshot_id not in ids:
-            raise HTTPException(400, f"Snapshot {i.snapshot_id} is not in this project")
+            raise HTTPException(400, f"Snapshot {i.snapshot_id} is not in this dashboard")
     return [i.model_dump() for i in items]
 
 
