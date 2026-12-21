@@ -9,6 +9,7 @@ import Icon from "../components/Icon";
 import { Dialog, MenuItem, PageHead, Popover } from "../components/ui";
 import { DropTarget, flatComponents, placeInTab, takeComponent, updateComponent, updateTab } from "../dashboards/containers";
 import DataSection from "../dashboards/DataSection";
+import EmbedSection from "../dashboards/EmbedSection";
 import EditPanel, { AddItems, PageSettings } from "../dashboards/EditPanel";
 import ExportDialog from "../dashboards/ExportDialog";
 import Frame, { ItemData, TabsBody } from "../dashboards/Frame";
@@ -66,7 +67,8 @@ export default function DashboardPage({ shared }: { shared?: ShareInfo } = {}) {
 function Dashboard({ projectId, pageId, shared }: { projectId: number; pageId?: string; shared?: ShareInfo }) {
   const root = shared ? `/shared/${shared.id}` : `/dashboards/${projectId}`;
   const canEdit = !shared || shared.role === "edit";
-  const { auth, user } = useSession();
+  const { auth, user, embed_sites } = useSession();
+  const canEmbed = !shared && !!embed_sites;
   const canShare = !shared && auth === "google";
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -83,6 +85,7 @@ function Dashboard({ projectId, pageId, shared }: { projectId: number; pageId?: 
   const [large, setLarge] = useState<string | null>(null);
   const [name, setName] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
+  const [embedding, setEmbedding] = useState<string | undefined>();
   const [exporting, setExporting] = useState(false);
   const [taken, setTaken] = useState<{ image: string; title: string; id: string } | null>(null);
   const [people, setPeople] = useState<ProjectShare[]>([]);
@@ -274,6 +277,7 @@ function Dashboard({ projectId, pageId, shared }: { projectId: number; pageId?: 
         <MenuItem icon="expand" onClick={() => setLarge(c.id)}>Make larger</MenuItem>
         {canEdit && <MenuItem icon="camera" onClick={() => snapshot(document.querySelector(`[data-component-id="${c.id}"]`), c.title, c.id)}>Take a snapshot</MenuItem>}
         {!shared && c.dataset_id && <MenuItem icon="trend" to={`/datasets/${encodeURIComponent(c.dataset_id)}/analyze${f?.length ? `?r=${encodeURIComponent(JSON.stringify(f))}` : ""}`}>Open in Analyze</MenuItem>}
+        {canEmbed && <MenuItem icon="code" onClick={() => { setEmbedding(c.id); setSharing(true); }}>Embed</MenuItem>}
         {canEdit && <MenuItem icon="edit" onClick={() => { setSelected(c.id); setParam("edit", "1"); }}>Edit</MenuItem>}
       </Popover>
     );
@@ -448,7 +452,8 @@ function Dashboard({ projectId, pageId, shared }: { projectId: number; pageId?: 
       )}
       {sharing && (
         <ShareDrawer projectId={projectId} projectName={project.name} root={root} share={shared} people={canShare ? people : null} bookmarks={bookmarks}
-          snapshots={snapshots ?? []} galleries={galleries ?? []} filters={filters} names={names} canEdit={canEdit} onShares={setPeople} onClose={() => setSharing(false)}
+          snapshots={snapshots ?? []} galleries={galleries ?? []} filters={filters} names={names} canEdit={canEdit} onShares={setPeople} onClose={() => { setSharing(false); setEmbedding(undefined); }}
+          embed={canEmbed && <EmbedSection projectId={projectId} items={pages.flatMap((p) => flatComponents(p.components))} sites={embed_sites!} filters={filters} names={names} start={embedding} />}
           onBookmarks={async (b) => {
             if (b) await api.addBookmark(projectId, { ...b, page_id: page?.id ?? null, refinements: filters });
             setBookmarks(await api.bookmarks(projectId));

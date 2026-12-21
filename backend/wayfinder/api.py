@@ -29,7 +29,7 @@ from . import profiling as prof
 from . import assist, llm, uploads
 from .analytics import Analyst
 from .catalog import Catalog, CatalogError
-from .config import (ADMIN_SETTINGS, EMPTY_ALLOWED, Settings, apply_overrides, clean_origins,
+from .config import (ADMIN_SETTINGS, EMPTY_ALLOWED, ORIGIN, Settings, apply_overrides, clean_origins,
                      get_settings)
 from .db import Database, is_postgres
 from .explore import Dimension, Explorer, ExploreError, Measure, Refinement
@@ -66,6 +66,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def frame_policy(request: Request, call_next: Any) -> Response:
+    """Only the embed page can be shown inside another site, and only on the sites the administrator listed."""
+    response = await call_next(request)
+    allowed = ["'self'"]
+    if request.url.path.rstrip("/") == "/embed":
+        settings = effective_settings()
+        if settings.embedding == "on":
+            allowed += [o for o in settings.embed_origins if ORIGIN.match(o)]
+    response.headers["Content-Security-Policy"] = f"frame-ancestors {' '.join(allowed)}"
+    return response
 
 
 @app.exception_handler(google_exceptions.GoogleAPICallError)
@@ -249,6 +262,11 @@ def get_workspace(request: Request, user: User = Depends(current_user)) -> Works
                 if ws is None:
                     ws = _shared_workspaces[key] = _shared_workspace(user, share, owner)
                 return ws
+    return workspace_for(user)
+
+
+def workspace_for(user: User) -> Workspace:
+    """A user's own workspace, with their Google access."""
     with _workspace_lock:
         ws = _workspaces.get(user.id)
         if ws is None:
@@ -330,7 +348,9 @@ def me(request: Request) -> dict[str, Any]:
         user = None
     return {"auth": settings.auth, "warehouse": settings.warehouse,
             "user": user.public() if user else None,
-            "llm": bool(user) and llm.status(effective_settings())["enabled"]}
+            "llm": bool(user) and llm.status(effective_settings())["enabled"],
+            # Sites that can show an embedded dashboard. None when embedding is off.
+            "embed_sites": effective_settings().embed_origins if user and effective_settings().embedding == "on" else None}
 
 
 @app.get("/api/auth/login")
@@ -1533,6 +1553,7 @@ def delete_project(project_id: int, catalog: Catalog = Depends(get_catalog),
         for sh in get_system().project_shares(user.id, project_id):
             _unshare(user, sh)
     catalog.store.delete_project(project_id)
+    get_embeds().delete_project(user.id, project_id)
     return {"status": "deleted"}
 
 
@@ -1809,15 +1830,12 @@ def _mount_frontend() -> None:
 
     @app.get("/{path:path}", include_in_schema=False)
     def frontend(path: str) -> FileResponse:
-        if path.startswith("api/"):
+        if path.startswith(("api/", ".well-known/", "oauth/")) or path == "mcp":
             raise HTTPException(404, "Not found")
         file = (root / path).resolve()
         if path and file.is_file() and root in file.parents:
             return FileResponse(file)
         return FileResponse(root / "index.html")
-
-
-_mount_frontend()
 
 
 # Share: bookmarks, snapshots, galleries and export
@@ -2045,3 +2063,10 @@ def export_dataset(dataset_id: str, body: ExportIn,
         options += ", header=true"
     explorer.wh.query(f"EXPORT DATA OPTIONS({options}) AS\n{sql}", location=location)
     return {"destination": "gcs", "uri": files}
+
+
+# Features with their own modules. They use this one, so they load last.
+from .embed_api import get_embeds, router as embed_router  # noqa: E402
+
+app.include_router(embed_router)
+_mount_frontend()  # answers every other address, so it comes after the API

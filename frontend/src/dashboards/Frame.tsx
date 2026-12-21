@@ -15,7 +15,7 @@ export interface ItemData {
   baseAttrs: Attribute[] | null;
   filters: Refinement[];
   linked: Refinement[];
-  onFilter: (r: Refinement[]) => void;
+  onFilter?: (r: Refinement[]) => void;
 }
 
 export interface EditActions {

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, Attribute, ChartResult, ChartSpec, PageComponent, RecordsResult, Refinement } from "../api";
+import { Attribute, ChartResult, ChartSpec, PageComponent, RecordsResult, Refinement } from "../api";
 import ChartView from "../analyze/ChartView";
 import { capital, ChartType, Measure, measureText, ROWS, stacks } from "../analyze/charts";
 import Icon from "../components/Icon";
 import { formatNumber, formatValue, percent } from "../analyze/format";
 import { MapChart, PointBaseMap } from "../analyze/maps";
 import { applyPick, refinementForGroup, selectedValues, setRefinement, toggleContains, toggleValue } from "../filters/filters";
+import { useSource } from "./source";
 
 export interface BodyProps {
   component: PageComponent;
@@ -16,7 +17,8 @@ export interface BodyProps {
   linked?: Refinement[];
   width: number;
   height: number;
-  onRefine: (refs: Refinement[]) => void;
+  /** Absent where people look but cannot filter. */
+  onRefine?: (refs: Refinement[]) => void;
 }
 
 export const metricLabel = (m: Measure) => capital(measureText(m));
@@ -49,11 +51,12 @@ function Status({ error, loading, empty }: { error: string; loading: boolean; em
 // Chart
 
 function ChartBody({ component, baseAttrs, refinements, linked = [], width, height, onRefine }: BodyProps) {
+  const source = useSource();
   const spec = component.config.spec as ChartSpec | undefined;
   const type = (component.config.chart_type as ChartType) ?? "column";
   const q = [...refinements, ...linked];
   const key = JSON.stringify([component.dataset_id, spec, q]);
-  const { data, error, loading } = useQuery<ChartResult>(key, () => api.chart(component.dataset_id, spec!, q));
+  const { data, error, loading } = useQuery<ChartResult>(key, () => source.chart(component, spec!, q));
   if (!spec) return <div className="chart-empty">Choose what this chart shows.</div>;
   const dims = type === "scatter" ? 0 : spec.dimensions.length;
   const first = baseAttrs.find((a) => a.name === spec.dimensions[0]?.attribute);
@@ -63,8 +66,8 @@ function ChartBody({ component, baseAttrs, refinements, linked = [], width, heig
       {data && (
         <ChartView result={data} type={type} dims={dims} width={width} height={height}
           stacked={stacks(spec)} ordered={first?.kind === "date" || first?.kind === "number"}
-          onPick={type === "scatter" ? undefined : (values) => onRefine(applyPick(refinements, data.dimensions ?? [], values))}
-          onPickRange={(firstValue, lastValue) => {
+          onPick={type === "scatter" || !onRefine ? undefined : (values) => onRefine(applyPick(refinements, data.dimensions ?? [], values))}
+          onPickRange={!onRefine ? undefined : (firstValue, lastValue) => {
             const info = data.dimensions?.[0];
             const a = info && refinementForGroup(info, firstValue);
             const b = info && refinementForGroup(info, lastValue);
@@ -78,13 +81,14 @@ function ChartBody({ component, baseAttrs, refinements, linked = [], width, heig
 // Numbers
 
 function SummaryBody({ component, refinements, linked = [] }: BodyProps) {
+  const source = useSource();
   const metrics = (component.config.metrics as Measure[] | undefined) ?? [ROWS];
   const spec: ChartSpec = { type: "grouped", dimensions: [], measures: metrics };
   const q = [...refinements, ...linked];
   const key = JSON.stringify([component.dataset_id, metrics, q]);
-  const refined = useQuery<ChartResult>(key, () => api.chart(component.dataset_id, spec, q));
+  const refined = useQuery<ChartResult>(key, () => source.chart(component, spec, q));
   const baseKey = JSON.stringify([component.dataset_id, metrics, q.length > 0]);
-  const base = useQuery<ChartResult | null>(baseKey, () => (q.length ? api.chart(component.dataset_id, spec, []) : Promise.resolve(null)));
+  const base = useQuery<ChartResult | null>(baseKey, () => (q.length ? source.chart(component, spec, []) : Promise.resolve(null)));
   const row = refined.data?.rows[0] ?? [];
   const baseRow = q.length ? base.data?.rows[0] : undefined;
   return (
@@ -110,6 +114,7 @@ function SummaryBody({ component, refinements, linked = [] }: BodyProps) {
 // Table
 
 function TableBody({ component, baseAttrs, refinements, linked = [], height, onRefine }: BodyProps) {
+  const source = useSource();
   const columns = (component.config.columns as string[] | undefined) ?? [];
   const pageSize = Number(component.config.page_size ?? 25);
   const [sort, setSort] = useState<{ attribute: string; descending: boolean } | null>(null);
@@ -119,9 +124,9 @@ function TableBody({ component, baseAttrs, refinements, linked = [], height, onR
   useEffect(() => setOffset(0), [refKey]);
   const key = JSON.stringify([component.dataset_id, columns, sort, offset, pageSize, q]);
   const { data, error, loading } = useQuery<RecordsResult>(key, () =>
-    api.records(component.dataset_id, { columns, sort: sort?.attribute, descending: sort?.descending, limit: pageSize, offset }, q));
+    source.records(component, { columns, sort: sort?.attribute, descending: sort?.descending, limit: pageSize, offset }, q));
   const kinds = useMemo(() => new Map(baseAttrs.map((a) => [a.name, a.kind])), [baseAttrs]);
-  const canPick = (name: string) => ["string", "boolean", "number"].includes(kinds.get(name) ?? "");
+  const canPick = (name: string) => !!onRefine && ["string", "boolean", "number"].includes(kinds.get(name) ?? "");
   const selected = (name: string) => new Set(selectedValues(refinements, name).map(String));
   return (
     <div className={`records${loading && data ? " loading-fade" : ""}`}>
@@ -153,7 +158,7 @@ function TableBody({ component, baseAttrs, refinements, linked = [], height, onR
                       const sel = pick && selected(name).has(String(v));
                       return (
                         <td key={j} className={[typeof v === "number" ? "num" : "", pick ? "pickable-cell" : "", sel ? "picked" : ""].join(" ").trim()}
-                          onClick={pick ? () => onRefine(toggleValue(refinements, name, v)) : undefined}
+                          onClick={pick ? () => onRefine!(toggleValue(refinements, name, v)) : undefined}
                           title={typeof v === "string" && v.length > 40 ? v : undefined}>
                           {typeof v === "object" && v !== null ? JSON.stringify(v) : formatValue(v)}
                         </td>
@@ -186,6 +191,7 @@ const PIVOT_MAX_COLUMNS = 12;
 const PIVOT_MAX_ROWS = 60;
 
 function PivotBody({ component, refinements, linked = [], height, onRefine }: BodyProps) {
+  const source = useSource();
   const rowsAttr = component.config.rows as string | undefined;
   const colsAttr = (component.config.columns as string | undefined) || undefined;
   const measure = (component.config.measure as Measure | undefined) ?? ROWS;
@@ -194,7 +200,7 @@ function PivotBody({ component, refinements, linked = [], height, onRefine }: Bo
     : null;
   const q = [...refinements, ...linked];
   const key = JSON.stringify([component.dataset_id, spec, q]);
-  const { data, error, loading } = useQuery<ChartResult | null>(key, () => (spec ? api.chart(component.dataset_id, spec, q) : Promise.resolve(null)));
+  const { data, error, loading } = useQuery<ChartResult | null>(key, () => (spec ? source.chart(component, spec, q) : Promise.resolve(null)));
   const table = useMemo(() => {
     if (!data) return null;
     const k = (v: unknown) => (v === null || v === undefined ? "(missing)" : String(v));
@@ -227,10 +233,10 @@ function PivotBody({ component, refinements, linked = [], height, onRefine }: Bo
   }, [data, colsAttr]);
   if (!rowsAttr) return <div className="chart-empty">Choose the column to list down the side.</div>;
   const additive = ["count", "sum"].includes(measure.agg);
-  const pickRow = (rk: string) => data && onRefine(applyPick(refinements, data.dimensions ?? [], [table!.raw.get(`r:${rk}`)]));
-  const pickCol = (ck: string) => data && onRefine(applyPick(refinements, data.dimensions ?? [], [undefined, table!.raw.get(`c:${ck}`)]));
+  const pickRow = (rk: string) => data && onRefine?.(applyPick(refinements, data.dimensions ?? [], [table!.raw.get(`r:${rk}`)]));
+  const pickCol = (ck: string) => data && onRefine?.(applyPick(refinements, data.dimensions ?? [], [undefined, table!.raw.get(`c:${ck}`)]));
   const pickCell = (rk: string, ck: string) =>
-    data && onRefine(applyPick(refinements, data.dimensions ?? [], [table!.raw.get(`r:${rk}`), colsAttr ? table!.raw.get(`c:${ck}`) : undefined]));
+    data && onRefine?.(applyPick(refinements, data.dimensions ?? [], [table!.raw.get(`r:${rk}`), colsAttr ? table!.raw.get(`c:${ck}`) : undefined]));
   return (
     <div className={loading && data ? "loading-fade" : ""}>
       <Status error={error} loading={loading} empty={!data} />
@@ -241,7 +247,7 @@ function PivotBody({ component, refinements, linked = [], height, onRefine }: Bo
               <tr>
                 <th>{rowsAttr}{colsAttr ? ` / ${colsAttr}` : ""}</th>
                 {table.cols.map((c) => (
-                  <th key={c} className="num"><button className="link-cell" onClick={() => pickCol(c)}>{colsAttr ? formatValue(c) : metricLabel(measure)}</button></th>
+                  <th key={c} className="num"><button className="link-cell" disabled={!onRefine} onClick={() => pickCol(c)}>{colsAttr ? formatValue(c) : metricLabel(measure)}</button></th>
                 ))}
                 {colsAttr && additive && <th className="num">Total</th>}
               </tr>
@@ -249,12 +255,12 @@ function PivotBody({ component, refinements, linked = [], height, onRefine }: Bo
             <tbody>
               {table.rows.map((r) => (
                 <tr key={r}>
-                  <th><button className="link-cell" onClick={() => pickRow(r)}>{formatValue(r)}</button></th>
+                  <th><button className="link-cell" disabled={!onRefine} onClick={() => pickRow(r)}>{formatValue(r)}</button></th>
                   {table.cols.map((c) => {
                     const v = table.cells.get(`${r}\u0000${c}`);
                     const step = v === undefined ? -1 : Math.min(PIVOT_RAMP.length - 1, Math.floor((v / table.max) * PIVOT_RAMP.length));
                     return (
-                      <td key={c} className="num pickable-cell" onClick={() => v !== undefined && pickCell(r, c)}
+                      <td key={c} className={onRefine ? "num pickable-cell" : "num"} onClick={() => v !== undefined && pickCell(r, c)}
                         style={step >= 0 ? { background: PIVOT_RAMP[step], color: step >= 4 ? "#fff" : undefined } : undefined}>
                         {v === undefined ? "" : formatNumber(v)}
                       </td>
@@ -299,13 +305,13 @@ function WordsBody({ component, attrs, refinements, onRefine }: BodyProps) {
         return (
           <button key={v} className={`word${sel.has(v) ? " picked" : ""}`}
             style={{ fontSize: `${12 + w * 18}px`, fontWeight: w > 0.6 ? 600 : 400, opacity: 0.6 + w * 0.4 }}
-            title={`${v}: ${t.count.toLocaleString()} rows`}
-            onClick={() => onRefine(text ? toggleContains(refinements, attr.name, v) : toggleValue(refinements, attr.name, t.value))}>
+            title={`${v}: ${t.count.toLocaleString()} rows`} disabled={!onRefine}
+            onClick={() => onRefine?.(text ? toggleContains(refinements, attr.name, v) : toggleValue(refinements, attr.name, t.value))}>
             {formatValue(t.value)}
           </button>
         );
       })}
-      {text && <p className="muted small words-note">Most common words in {attr.name}. Click one to keep the rows that contain it.</p>}
+      {text && <p className="muted small words-note">Most common words in {attr.name}.{onRefine && " Click one to keep the rows that contain it."}</p>}
     </div>
   );
 }
@@ -313,6 +319,7 @@ function WordsBody({ component, attrs, refinements, onRefine }: BodyProps) {
 // Map
 
 function MapBody({ component, attrs, refinements, linked = [], width, height, onRefine }: BodyProps) {
+  const source = useSource();
   const name = component.config.attribute as string | undefined;
   const measure = (component.config.measure as Measure | undefined) ?? ROWS;
   const attr = attrs.find((a) => a.name === name);
@@ -320,7 +327,7 @@ function MapBody({ component, attrs, refinements, linked = [], width, height, on
   const spec: ChartSpec | null = name && !points ? { type: "grouped", dimensions: [{ attribute: name }], measures: [measure] } : null;
   const q = [...refinements, ...linked];
   const key = JSON.stringify([component.dataset_id, spec, q]);
-  const { data, error, loading } = useQuery<ChartResult | null>(key, () => (spec ? api.chart(component.dataset_id, spec, q) : Promise.resolve(null)));
+  const { data, error, loading } = useQuery<ChartResult | null>(key, () => (spec ? source.chart(component, spec, q) : Promise.resolve(null)));
   if (!attr) return <div className="chart-empty">Choose a column with places or locations for this map.</div>;
   if (points) return <PointBaseMap points={attr.points ?? []} width={width} height={Math.min(height, Math.round(width * 0.55))} />;
   return (
@@ -329,7 +336,7 @@ function MapBody({ component, attrs, refinements, linked = [], width, height, on
       {data && (
         <MapChart rows={data.rows} measure={metricLabel(measure)} width={width} height={height}
           selected={selectedValues(refinements, attr.name)}
-          onPick={(v) => onRefine(toggleValue(refinements, attr.name, v))} />
+          onPick={onRefine && ((v) => onRefine(toggleValue(refinements, attr.name, v)))} />
       )}
     </div>
   );

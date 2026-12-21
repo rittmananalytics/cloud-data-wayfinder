@@ -105,7 +105,7 @@ function SaveView({ text, onSave, onDone }: { text: string; onSave: (name: strin
 }
 
 /** Everything about passing a dashboard on: people, bookmarks, snapshots, galleries and files. */
-export default function ShareDrawer({ projectId, projectName, root, share, people, bookmarks, snapshots, galleries, filters, names, canEdit, onShares, onBookmarks, onOpenBookmark, onSnapshotPage, onOpenSnapshot, onOpenGallery, onNewGallery, onExport, onPrint, onClose }: {
+export default function ShareDrawer({ projectId, projectName, root, share, people, bookmarks, snapshots, galleries, filters, names, canEdit, onShares, onBookmarks, onOpenBookmark, onSnapshotPage, onOpenSnapshot, onOpenGallery, onNewGallery, onExport, onPrint, onClose, embed }: {
   projectId: number; projectName: string;
   /** Path of the dashboard, for links. */
   root: string;
@@ -121,6 +121,8 @@ export default function ShareDrawer({ projectId, projectName, root, share, peopl
   onSnapshotPage: () => void; onOpenSnapshot: (s: Snapshot) => void; onOpenGallery: (g: Gallery) => void;
   onNewGallery: (title: string, ids: number[]) => Promise<void>;
   onExport?: () => void; onPrint: () => void; onClose: () => void;
+  /** The section for embedding, when it is on and this is the owner. */
+  embed?: ReactNode;
 }) {
   const { auth } = useSession();
   const [saving, setSaving] = useState(false);
@@ -165,6 +167,8 @@ export default function ShareDrawer({ projectId, projectName, root, share, peopl
           {people && <People projectId={projectId} projectName={projectName} shares={people} onShares={onShares} />}
           {share && <p className="drawer-note"><Icon name="users" size={16} />{share.owner_name || share.owner_email} shared this dashboard with you. You can {share.role === "edit" ? "edit" : "view"} it.</p>}
           {!people && !share && auth !== "google" && <p className="drawer-note"><Icon name="users" size={16} />To share with other people, turn on Google sign-in.</p>}
+
+          {embed}
 
           <Section title="Bookmarks" action={canEdit && !saving && (
             <button type="button" className="btn small ghost" onClick={() => setSaving(true)}><Icon name="bookmark" size={15} />Save this view</button>

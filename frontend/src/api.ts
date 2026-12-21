@@ -384,7 +384,28 @@ export interface Me {
   user: User | null;
   /** Language-model features (Ask, suggested steps and descriptions) are on. */
   llm?: boolean;
+  /** Sites that can show an embedded dashboard. Null when embedding is off. */
+  embed_sites?: string[] | null;
 }
+
+/** A dashboard, or one item from it, that another application can show. */
+export interface Embed {
+  id: string;
+  /** Empty for the whole dashboard. */
+  component_id: string;
+  name: string;
+  access: "link" | "signed";
+  interactive: boolean;
+  filters: RefinementMap;
+  created_at: string;
+  last_used: string;
+  /** The key in the address, for "link". */
+  token?: string;
+  /** Signs viewers' tokens, for "signed". Sent once, when the embed is made. */
+  secret?: string;
+}
+
+export interface NewEmbed { component_id: string; access: Embed["access"]; interactive: boolean; filters: RefinementMap }
 
 export interface AskAnswer {
   dataset: { id: string; name: string } | null;
@@ -736,6 +757,9 @@ export const api = {
     }),
   health: () => call<{ status: string; version: string; warehouse: string }>("/health"),
   me: () => call<Me>("/me"),
+  embeds: (pid: number) => call<Embed[]>(`/projects/${pid}/embeds`),
+  addEmbed: (pid: number, e: NewEmbed) => call<Embed>(`/projects/${pid}/embeds`, { method: "POST", body: JSON.stringify(e) }),
+  deleteEmbed: (id: string) => call<{ status: string }>(`/embeds/${enc(id)}`, { method: "DELETE" }),
   bookmarks: (pid: number) => call<Bookmark[]>(`/projects/${pid}/bookmarks`),
   addBookmark: (pid: number, b: { name: string; description: string; page_id: number | null; refinements: RefinementMap }) =>
     call<Bookmark>(`/projects/${pid}/bookmarks`, { method: "POST", body: JSON.stringify(b) }),
