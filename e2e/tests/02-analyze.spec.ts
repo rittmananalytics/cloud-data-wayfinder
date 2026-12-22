@@ -98,9 +98,14 @@ test.describe("Analyze", () => {
 
   test("EXP-08 the chart builds, changes and saves a chart", async ({ page }) => {
     await open(page, url);
-    await tile(page, "city").getByTitle("Add to chart").click();
-    await tile(page, "price").getByTitle("Add to chart").click();
+    // Two clicks with no pause: the second must not undo the first.
+    const second = await tile(page, "price").getByTitle("Add to chart").elementHandle();
+    await tile(page, "city").getByTitle("Add to chart").evaluate((first: HTMLElement, next) => {
+      first.click();
+      (next as HTMLElement).click();
+    }, second);
     const pad = page.locator(".scratchpad");
+    await expect(pad.locator(".scratch-attrs .chip")).toHaveCount(2);
     await expect(pad.locator(".scratch-body svg").first()).toBeVisible();
     await pad.getByRole("combobox", { name: "Aggregate for price" }).selectOption("avg");
     await pad.getByRole("button", { name: "Show SQL" }).click();
