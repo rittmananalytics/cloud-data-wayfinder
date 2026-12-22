@@ -93,7 +93,7 @@ test.describe("Add data", () => {
     expect(ds.num_rows).toBe(seed.talks);
 
     // The header names are read, and quoted line breaks stay inside one value.
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.getByRole("button", { name: "Preview Podcast talks" }).click();
     const preview = page.getByRole("dialog", { name: "Preview of Podcast talks" });
     for (const col of seed.talksColumns) await expect(preview.locator("thead")).toContainText(col);

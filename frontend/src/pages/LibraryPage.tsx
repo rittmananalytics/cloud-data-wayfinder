@@ -9,18 +9,22 @@ import LibraryFilters, { FILTER_KEYS, Filters, SortMenu } from "../library/filte
 import RowsPreview from "../library/RowsPreview";
 import RecentWork from "../library/RecentWork";
 
-type View = "all" | "recent" | "popular";
+type View = "home" | "all";
+type Group = "recent" | "popular";
+const GROUPS: { id: Group; title: string }[] = [{ id: "recent", title: "Recently viewed" }, { id: "popular", title: "Most popular" }];
+const GROUP_SIZE = 8;
 const TYPING_DELAY_MS = 200;
 
 export default function LibraryPage() {
   const [params, setParams] = useSearchParams();
   const filters: Filters = useMemo(() => Object.fromEntries(
     FILTER_KEYS.map((k) => [k, params.get(k) ?? ""]).filter(([, v]) => v)), [params]);
-  const view = (["recent", "popular"].includes(params.get("view") ?? "") ? params.get("view") : "all") as View;
   const selected = params.get("ds");
 
   const [result, setResult] = useState<SearchResult | null>(null);
-  const [lists, setLists] = useState<{ recent: Dataset[]; popular: Dataset[] } | null>(null);
+  const [lists, setLists] = useState<Record<Group, Dataset[]> | null>(null);
+  // A data set can be in both groups; its details open in the one where it was chosen.
+  const [chosenIn, setChosenIn] = useState<Group>("recent");
   const [error, setError] = useState("");
   const [text, setText] = useState(filters.q ?? "");
   const [picked, setPicked] = useState<Set<string> | null>(null);
@@ -36,10 +40,11 @@ export default function LibraryPage() {
   }, [filterKey]);
   useEffect(load, [load]);
 
-  // Views change both lists, so read them again each time one is shown.
+  // Opening a data set changes both groups, so read them again each time they are shown.
+  const wantsAll = params.get("view") === "all";
   useEffect(() => {
-    if (view !== "all") api.catalogHome().then(setLists).catch((e) => setError(String(e.message ?? e)));
-  }, [view]);
+    if (!wantsAll) api.catalogHome().then(setLists).catch((e) => { setLists({ recent: [], popular: [] }); setError(String(e.message ?? e)); });
+  }, [wantsAll]);
 
   const update = useCallback((patch: Filters, replace = false) => {
     setParams((old) => {
@@ -64,16 +69,21 @@ export default function LibraryPage() {
     return () => window.clearTimeout(t);
   }, [result, load]);
 
-  // Recent and Popular keep their own order; the filters narrow them too.
-  const items = useMemo(() => {
-    if (!result) return [];
-    if (view === "all") return result.items;
-    const kept = new Set(result.items.map((d) => d.id));
-    return (lists?.[view] ?? []).filter((d) => kept.has(d.id));
-  }, [result, lists, view]);
-
+  const items = useMemo(() => result?.items ?? [], [result]);
   const filtered = Object.keys(filters).some((k) => k !== "sort");
-  const at = items.findIndex((d) => d.id === selected);
+  // A filter searches every data set, and a link can open one that is in neither group.
+  const listed = (g: Group) => !!lists?.[g].slice(0, GROUP_SIZE).some((d) => d.id === selected);
+  const view: View = wantsAll || filtered || (!!selected && !!lists && !listed("recent") && !listed("popular")) ? "all" : "home";
+  // The groups keep their own order, with each data set as it is now.
+  const groups = useMemo(() => {
+    const now = new Map(items.map((d) => [d.id, d]));
+    return GROUPS.map((g) => ({
+      ...g,
+      items: (lists?.[g.id] ?? []).slice(0, GROUP_SIZE).filter((d) => now.has(d.id))
+        .map((d) => ({ ...now.get(d.id)!, popularity: d.popularity, viewers: d.viewers })),
+    })).filter((g) => g.items.length > 0);
+  }, [items, lists]);
+  const openGroup = groups.find((g) => g.id === chosenIn && g.items.some((d) => d.id === selected)) ?? groups.find((g) => g.items.some((d) => d.id === selected));
   const allPicked = !!picked && items.every((d) => picked.has(d.id));
   const select = (id: string) => update({ ds: id });
 
@@ -86,6 +96,26 @@ export default function LibraryPage() {
     });
   }
   function stopPicking() { setPicked(null); setConfirming(false); }
+
+  function show(v: View) {
+    stopPicking();
+    if (v === "all") update({ view: "all", ds: "" });
+    else update({ ...Object.fromEntries(FILTER_KEYS.map((k) => [k, ""])), view: "", ds: "" });
+  }
+
+  function cards(label: string, list: Dataset[], open: string | null, group?: Group) {
+    const at = list.findIndex((d) => d.id === open);
+    const choose = (id: string) => { if (group) setChosenIn(group); select(id); };
+    return (
+      <DatasetCards label={label} items={list} selected={open} onPreview={setPreviewing}
+        onSelect={(id) => (id === open ? update({ ds: "" }) : choose(id))} picked={picked ?? undefined} onPick={pick}
+        details={open && (
+          <DatasetPanel id={open} onClose={() => update({ ds: "" })} onChanged={load}
+            onPrev={at > 0 ? () => choose(list[at - 1].id) : undefined}
+            onNext={at >= 0 && at < list.length - 1 ? () => choose(list[at + 1].id) : undefined} />
+        )} />
+    );
+  }
 
   async function removePicked() {
     if (!picked) return;
@@ -112,11 +142,10 @@ export default function LibraryPage() {
           <LibraryFilters facets={result?.facets ?? {}} filters={filters} onChange={(p) => update({ ...p, ds: "" })} />
           <span className="spacer" />
           {view === "all" && <SortMenu value={filters.sort ?? "name"} onChange={(s) => update({ sort: s === "name" ? "" : s })} />}
-          <Seg<View> label="Show" value={view} onChange={(v) => update({ view: v === "all" ? "" : v, ds: "" })}
-            items={[{ id: "all", label: "All" }, { id: "recent", label: "Recent" }, { id: "popular", label: "Popular" }]} />
+          <Seg<View> label="Show" value={view} onChange={show} items={[{ id: "home", label: "Recent and popular" }, { id: "all", label: "All" }]} />
         </div>
       }>
-        {!picked && items.length > 0 && <button type="button" className="btn" onClick={() => { update({ ds: "" }); setPicked(new Set()); }}><Icon name="check" size={16} />Select</button>}
+        {!picked && items.length > 0 && <button type="button" className="btn" onClick={() => { update({ ds: "", view: "all" }); setPicked(new Set()); }}><Icon name="check" size={16} />Select</button>}
         <Link className="btn primary" to="/add"><Icon name="plus" size={16} />Add data</Link>
       </PageHead>
       <div className="page-body">
@@ -141,26 +170,23 @@ export default function LibraryPage() {
             )}
           </div>
         )}
-        {view === "all" && !filtered && !picked && <RecentWork />}
-        {result && items.length === 0 && (view === "all" || lists) && (
+        {view === "home" && <RecentWork />}
+        {result && items.length === 0 && (
           <div className="empty panel">
             {filtered ? <p>No data sets match these filters.</p>
-              : view === "recent" ? <p>Data sets you open are listed here.</p>
-                : <>
-                  <p>There are no data sets yet. Add a BigQuery table, files from Cloud Storage or a file from your computer.</p>
-                  <Link className="btn primary" to="/add">Add your first data set</Link>
-                </>}
+              : <>
+                <p>There are no data sets yet. Add a BigQuery table, files from Cloud Storage or a file from your computer.</p>
+                <Link className="btn primary" to="/add">Add your first data set</Link>
+              </>}
           </div>
         )}
-        {items.length > 0 && (
-          <DatasetCards label="Data sets" items={items} selected={selected} onPreview={setPreviewing}
-            onSelect={(id) => (id === selected ? update({ ds: "" }) : select(id))} picked={picked ?? undefined} onPick={pick}
-            details={selected && (
-              <DatasetPanel id={selected} onClose={() => update({ ds: "" })} onChanged={load}
-                onPrev={at > 0 ? () => select(items[at - 1].id) : undefined}
-                onNext={at >= 0 && at < items.length - 1 ? () => select(items[at + 1].id) : undefined} />
-            )} />
-        )}
+        {items.length > 0 && (view === "all" || (lists && groups.length === 0)) && cards("Data sets", items, selected)}
+        {view === "home" && groups.map((g) => (
+          <section key={g.id} aria-labelledby={`library-${g.id}`}>
+            <h2 className="section-title" id={`library-${g.id}`}>{g.title}</h2>
+            {cards(g.title, g.items, g === openGroup ? selected : null, g.id)}
+          </section>
+        ))}
       </div>
       {previewing && <RowsPreview ds={previewing} onClose={() => setPreviewing(null)} />}
     </>

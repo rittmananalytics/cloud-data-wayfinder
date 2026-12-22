@@ -39,7 +39,9 @@ export default function AddDataPage() {
   }, [project, projects.items]);
 
   const back = () => navigate("/");
-  const source = { projects: { ...projects, error: projects.error || note }, project, onProject: setProject, onAdded: back, onCancel: back };
+  // Nobody has opened new data yet, so it is not in the groups the Library opens on.
+  const added = () => navigate("/?view=all&sort=updated");
+  const source = { projects: { ...projects, error: projects.error || note }, project, onProject: setProject, onAdded: added, onCancel: back };
 
   return (
     <>
@@ -59,7 +61,7 @@ export default function AddDataPage() {
         </div>
         {from === "bigquery" && <AddBigQuery {...source} />}
         {from === "storage" && <AddStorage {...source} />}
-        {from === "computer" && <AddUpload onAdded={back} onCancel={back} />}
+        {from === "computer" && <AddUpload onAdded={added} onCancel={back} />}
       </div>
     </>
   );

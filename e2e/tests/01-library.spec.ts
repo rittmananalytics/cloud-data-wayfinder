@@ -10,7 +10,7 @@ const n = (v: number) => v.toLocaleString("en-GB");
 
 test.describe("Library", () => {
   test("LIB-01 shows a card for each data set, with description, source, rows and columns", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await expect(page.getByRole("heading", { level: 1, name: "Library" })).toBeVisible();
     const rides = row(page, "rides");
     await expect(rides).toContainText("1,200 made-up taxi rides");
@@ -25,7 +25,7 @@ test.describe("Library", () => {
   });
 
   test("LIB-02 the Source filter keeps one kind of source and shows its choice", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await menu(page, "Source", /^BigQuery view/);
     await expect(rows(page)).toHaveCount(1);
     await expect(row(page, "london rides")).toBeVisible();
@@ -35,7 +35,7 @@ test.describe("Library", () => {
   });
 
   test("LIB-03 the filter box finds data sets by column name", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.getByRole("textbox", { name: "Filter the Library" }).fill("rider_note");
     await expect(row(page, "cities")).toHaveCount(0);
     await expect(row(page, "rides")).toBeVisible();
@@ -45,7 +45,7 @@ test.describe("Library", () => {
   });
 
   test("LIB-04 Preview shows the first rows in the middle of the page, with a choice of how many", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.getByRole("button", { name: "Preview rides", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Preview of rides" });
     await expect(dialog.getByRole("status")).toHaveText(`First 50 of ${n(seed.rides)} rows, ${seed.ridesAttributes} columns`);
@@ -66,7 +66,7 @@ test.describe("Library", () => {
   });
 
   test("LIB-05 the details open under the card and show facts, columns, first rows and related data sets", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await row(page, "rides").click();
     const panel = details(page);
     await expect(panel.getByRole("heading", { name: "rides", exact: true })).toBeVisible();
@@ -94,13 +94,13 @@ test.describe("Library", () => {
   });
 
   test("LIB-06 tags can be added, used as a filter and removed", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await row(page, "rides").click();
     await details(page).getByRole("button", { name: "Add tag" }).click();
     await details(page).getByRole("textbox", { name: "Tag name" }).fill("e2e-tag");
     await details(page).getByRole("textbox", { name: "Tag name" }).press("Enter");
     await expect(details(page).locator(".chip", { hasText: "e2e-tag" })).toBeVisible();
-    await open(page, "/");
+    await open(page, "/?view=all");
     await menu(page, "Tags", /^e2e-tag/);
     await expect(rows(page)).toHaveCount(1);
     await row(page, "rides").click();
@@ -109,7 +109,7 @@ test.describe("Library", () => {
   });
 
   test("LIB-07 the size filter and Sort narrow and order the cards", async ({ page }) => {
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.getByRole("button", { name: "Rows and columns" }).click();
     const sizes = page.getByRole("dialog", { name: "Rows and columns" });
     await sizes.getByLabel("Rows from").fill("1000");
@@ -123,7 +123,7 @@ test.describe("Library", () => {
     await expect(page.getByRole("button", { name: "Sort: Most rows" })).toBeVisible();
   });
 
-  test("LIB-08 Recent and Popular list the data sets opened, and recent work can be picked up again", async ({ page, api }) => {
+  test("LIB-08 the Library opens on recent work, recently viewed and most popular data sets, and All shows the rest", async ({ page, api }) => {
     // Opening a data set's details counts as a view.
     for (const id of [ridesId, citiesId]) expect((await api.get(`/api/datasets/${enc(id)}`)).ok()).toBeTruthy();
     await open(page, `/datasets/${enc(ridesId)}/analyze`);
@@ -131,13 +131,26 @@ test.describe("Library", () => {
     await open(page, "/");
     const work = page.getByRole("region", { name: "Pick up where you left off" });
     await expect(work.getByRole("link", { name: /rides/ }).first()).toBeVisible();
-    await page.getByRole("tab", { name: "Recent" }).click();
-    await expect(rows(page).first().locator(".ds-name")).toHaveText("rides");
-    await expect(rows(page).nth(1).locator(".ds-name")).toHaveText("cities");
-    await expect(work).toHaveCount(0);
-    await page.getByRole("tab", { name: "Popular" }).click();
+    const group = (name: string) => page.getByRole("region", { name }).locator(".ds-card");
+    await expect(group("Recently viewed").first().locator(".ds-name")).toHaveText("rides");
+    await expect(group("Recently viewed").nth(1).locator(".ds-name")).toHaveText("cities");
+    await expect(group("Most popular").filter({ has: page.getByRole("button", { name: "rides", exact: true }) })).toHaveCount(1);
+    // A data set in both groups opens where it was chosen, once.
+    await group("Most popular").getByRole("button", { name: "rides", exact: true }).click();
+    await expect(details(page)).toHaveCount(1);
+    await expect(page.getByRole("region", { name: "Most popular" }).getByRole("complementary", { name: "Data set details" })).toBeVisible();
+    await details(page).getByRole("button", { name: "Close details" }).click();
+    // Text in the filter box searches every data set.
+    await page.getByRole("textbox", { name: "Filter the Library" }).fill("cities");
+    await expect(row(page, "cities")).toBeVisible();
+    await expect(group("Recently viewed")).toHaveCount(0);
+    await page.getByRole("tab", { name: "Recent and popular" }).click();
+    await expect(group("Recently viewed").first()).toBeVisible();
+    await page.getByRole("tab", { name: "All", exact: true }).click();
+    await expect(page).toHaveURL(/view=all/);
     await expect(row(page, "rides")).toBeVisible();
-    await page.getByRole("tab", { name: "All" }).click();
+    await expect(work).toHaveCount(0);
+    await page.getByRole("tab", { name: "Recent and popular" }).click();
     await work.getByRole("link", { name: /rides/ }).first().click();
     await expect(page).toHaveURL(/\/analyze/);
   });
@@ -168,7 +181,7 @@ test.describe("Library", () => {
     });
     for (const width of [1024, 1288, 1440, 2000]) {
       await page.setViewportSize({ width, height: 900 });
-      await open(page, "/");
+      await open(page, "/?view=all");
       expect(await overflow(), `list at ${width}`).toEqual({ page: 0, main: 0 });
       await row(page, name).click();
       await expect(details(page).getByRole("link", { name: "Analyze" })).toBeInViewport();
