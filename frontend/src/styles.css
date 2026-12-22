@@ -542,7 +542,8 @@ td.picked { background: var(--highlight-soft); }
 .project-ds-actions { display: flex; gap: 10px; flex-shrink: 0; }
 .modal .row select { flex: 1; min-width: 0; }
 .project-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
-.project-card .card-link { text-decoration: none; }
+.project-card a { text-decoration: none; }
+.project-card a:hover { text-decoration: underline; }
 .modal-actions a.btn { text-decoration: none; }
 
 /* Shape-changing steps and suggestions */
@@ -910,9 +911,8 @@ td.picked { background: var(--highlight-soft); }
 .embed-tabs .page-tab.active { color: var(--ink); font-weight: 600; }
 
 /* Flows */
-.flow-page { padding: 14px 24px 32px; min-width: 0; background: #fff; flex: 1; }
+.flow-page { padding: 0 24px 32px; min-width: 0; background: #fff; flex: 1; }
 .flow-page > p { margin: 0; }
-.flow-back { font-size: 12px; }
 .flow-head { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; flex-wrap: wrap; }
 .flow-head h1 { font-size: 20px; font-weight: 500; margin-right: 10px; min-width: 0; }
 .flow-head .btn { display: inline-flex; align-items: center; gap: 5px; }
@@ -976,3 +976,10 @@ td.picked { background: var(--highlight-soft); }
 .modal .flow-pick label.check { font-size: 13px; gap: 8px; padding: 6px 0; }
 .flow-pick-name { overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 60%; }
 .flow-pick-from { font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+
+/* The Wrangles tab, and the filters of the tabs after the Library */
+.facet-name { width: 100%; padding: 3px 6px; }
+.wrangle-pick { list-style: none; margin: 0; padding: 4px 10px; max-height: 46vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; }
+.wrangle-pick li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 13px; }
+.wrangle-pick a, .wrangle-pick .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wrangle-pick a { flex: none; max-width: 60%; }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import {
   api, ApiError, DatasetDetail, Refinement, TransformColumn, TransformPreview, TransformRun, TransformStep,
   TransformSuggestion,
@@ -85,6 +85,8 @@ function editorFor(s: TransformStep): EditorKind | ShapeKind | null {
 export default function WranglePage() {
   const { id = "" } = useParams();
   const [params, setParams] = useSearchParams();
+  const { state } = useLocation();
+  const [fromList] = useState((state as { from?: string } | null)?.from === "wrangles");
   const refinements = useMemo(() => parse<Refinement[]>(params.get("r"), []), [params]);
 
   const [ds, setDs] = useState<DatasetDetail | null>(null);
@@ -367,7 +369,7 @@ export default function WranglePage() {
   return (
     <div className="transform">
       <div className="explore-header">
-        <Link to="/" className="back-link"><Icon name="back" size={16} /> Library</Link>
+        <Link to={fromList ? "/wrangles" : "/"} className="back-link"><Icon name="back" size={16} /> {fromList ? "Wrangles" : "Library"}</Link>
         <h1>{ds.name}</h1>
         <div className="explore-counts">
           <span><strong>{total.toLocaleString()}</strong> of {(ds.sample_rows ?? 0).toLocaleString()} sampled rows</span>

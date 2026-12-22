@@ -60,6 +60,8 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | TRN-08 | Use in Analyze only applies the steps to the sample used by Analyze | `03-wrangle.spec.ts` |
 | TRN-09 | Publish data set runs the steps on the full table and adds it to the Library | `03-wrangle.spec.ts` |
 | TRN-10 | A published data set can be refreshed now or on a schedule | `03-wrangle.spec.ts` |
+| WRG-01 | The Wrangles tab starts a wrangle from a data set, and lists it before it is published | `23-wrangles.spec.ts` |
+| WRG-02 | A published wrangle shows its last run, and can be refreshed, scheduled and opened | `23-wrangles.spec.ts` |
 
 ## Wrangle: shape and suggestions
 
@@ -126,10 +128,14 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | SHR-04 | Filtered rows download as CSV | `08-share.spec.ts` |
 | SHR-05 | Filtered rows export to a new BigQuery table | `08-share.spec.ts` |
 
-## Flows
+## Flows, and filters on the tabs
 
 | ID | Criterion | Test file |
 |---|---|---|
+| FLT-01 | Wrangles are filtered by name, status, source, last run, schedule, flow and number of steps | `24-list-filters.spec.ts` |
+| FLT-02 | Dashboards are filtered by data set, when they changed and number of pages | `24-list-filters.spec.ts` |
+| FLT-03 | Flows are filtered by last run, schedule and wrangle | `24-list-filters.spec.ts` |
+| FLT-04 | The page of a flow keeps the tabs, with their counts | `24-list-filters.spec.ts` |
 | FLW-01 | The Flows tab makes a flow and adds published wrangles, in the order of their data | `21-flows.spec.ts` |
 | FLW-02 | A wrangle can wait for others, by a line or by ticking them | `21-flows.spec.ts` |
 | FLW-03 | Run now runs the wrangles in order and records the run | `21-flows.spec.ts` |

@@ -1,23 +1,19 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, Project, SharedProject } from "../api";
-import { useSession } from "../auth/session";
 import Icon from "../components/Icon";
 import { ago } from "../components/dates";
 
-export default function DashboardList({ projects, onChanged, onNew, columns }: {
-  projects: Project[] | null; onChanged: () => void; onNew: () => void;
+export default function DashboardList({ projects, shared, filtered, onChanged, onNew, columns }: {
+  projects: Project[] | null; shared: SharedProject[]; onChanged: () => void; onNew: () => void;
+  /** Some are left out by a filter, so an empty list does not mean there are none. */
+  filtered: boolean;
   /** Cards per row, as on the data sets tab. Without it the grid fits as many as there is room for. */
   columns?: number;
 }) {
   const gridStyle = columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined;
   const [error, setError] = useState("");
-  const [shared, setShared] = useState<SharedProject[]>([]);
-  const session = useSession();
   useEffect(() => setError(""), [projects]);
-  useEffect(() => {
-    if (session.auth === "google") api.sharedWithMe().then(setShared).catch(() => {});
-  }, [session.auth]);
 
   const sharedList = shared.length > 0 && (
     <section className="shared-projects" aria-label="Shared with me">
@@ -47,7 +43,7 @@ export default function DashboardList({ projects, onChanged, onNew, columns }: {
   }
 
   if (!projects) return <p className="muted">Loading…</p>;
-  if (!projects.length) {
+  if (!projects.length && !filtered) {
     return (
       <>
         <div className="empty">

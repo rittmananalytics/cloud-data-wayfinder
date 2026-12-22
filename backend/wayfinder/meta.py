@@ -366,6 +366,19 @@ class MetaStore:
              int(merged["committed_steps"]), _now()),
         )
 
+    def scripts(self) -> dict[str, dict[str, Any]]:
+        """Every saved list of steps, by data set."""
+        return {r["dataset_id"]: {"steps": json.loads(r["steps"]), "updated_at": r["updated_at"]}
+                for r in self._exec("SELECT dataset_id, steps, updated_at FROM transform_scripts")}
+
+    def newest_runs(self) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+        """For each table written: its newest run, and its newest successful run."""
+        newest, good = ({r["target_table"]: dict(r) for r in self._exec(
+            f"SELECT * FROM transform_runs WHERE id IN "
+            f"(SELECT MAX(id) FROM transform_runs {where} GROUP BY target_table)")}
+            for where in ("", "WHERE state = 'succeeded'"))
+        return newest, good
+
     def add_run(self, **fields: Any) -> int:
         fields.setdefault("created_at", _now())
         cols = ", ".join(fields)

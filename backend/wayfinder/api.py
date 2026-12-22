@@ -2116,10 +2116,13 @@ from .embed_api import get_embeds, router as embed_router  # noqa: E402
 
 from .flows_api import router as flows_router  # noqa: E402
 
+from .wrangles_api import router as wrangles_router  # noqa: E402
+
 from . import mcp_auth, mcp_server  # noqa: E402
 
 app.include_router(embed_router)
 app.include_router(flows_router)
+app.include_router(wrangles_router)
 app.include_router(mcp_auth.router)
 app.router.routes.extend([*mcp_auth.ROUTES, *mcp_server.ROUTES])
 _mount_frontend()  # answers every other address, so it comes after the API

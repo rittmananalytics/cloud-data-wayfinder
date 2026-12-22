@@ -4,7 +4,7 @@ Open-source data discovery for BigQuery and Google Cloud Storage, inspired by da
 
 Cloud Data Wayfinder ("Wayfinder" for short) lets you find, analyze, prepare and present data held in BigQuery tables and views, and in CSV, JSON, Parquet, ORC, Avro and Iceberg files on Cloud Storage. It works fully without a language model.
 
-**Version 2.3.** Reads tables partitioned by time, with an option to use only the latest partition. See [docs/release-notes.md](docs/release-notes.md).
+**Version 2.4.** A Wrangles tab, and a filter panel on Wrangles, Dashboards and Flows. See [docs/release-notes.md](docs/release-notes.md).
 
 ![A dashboard, filtered to London rides](docs/images/dashboard.png)
 

@@ -10,7 +10,7 @@ A flow runs wrangles that you have published, in the order you set, to refresh t
 2. Give it a name and choose **Create flow**.
 3. Choose **Add wrangles**, tick the ones you want and choose **Add**.
 
-The list holds wrangles you have [published](wrangle.md#saving-the-result) at least once. A flow runs the steps as they were last published, so publish again after you change them. Each wrangle can be in a flow once, and a flow can hold up to 50.
+The list holds the wrangles from the [Wrangles tab](wrangle.md#the-wrangles-tab) that you have [published](wrangle.md#saving-the-result) at least once. A flow runs the steps as they were last published, so publish again after you change them. Each wrangle can be in a flow once, and a flow can hold up to 50.
 
 Click the name or description to change it. **…**, then **Delete flow**, deletes the flow and its history. The wrangles and data sets stay.
 
