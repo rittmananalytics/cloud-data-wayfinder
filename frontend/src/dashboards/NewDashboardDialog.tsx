@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, Dataset } from "../api";
-import { Dialog } from "../components/ui";
+import Icon from "../components/Icon";
 
 export default function NewDashboardDialog({ onClose, initialDataset = "" }: { onClose: () => void; initialDataset?: string }) {
   const navigate = useNavigate();
@@ -17,9 +17,10 @@ export default function NewDashboardDialog({ onClose, initialDataset = "" }: { o
       const ready = r.items.filter((d) => d.status === "ready");
       setDatasets(ready);
       const first = ready.find((d) => d.id === initialDataset);
-      if (first) setName((n) => n || first.name);
+      if (first && !name) setName(first.name);
     }).catch((e) => setError(String(e.message ?? e)));
-  }, [initialDataset]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -27,35 +28,36 @@ export default function NewDashboardDialog({ onClose, initialDataset = "" }: { o
     setError("");
     try {
       const p = await api.createProject(name.trim(), description.trim(), datasetId ? [datasetId] : []);
-      navigate(`/dashboards/${p.id}?edit=1`);
+      navigate(`/dashboards/${p.id}`);
     } catch (err) {
       setError(String((err as Error).message ?? err));
       setBusy(false);
     }
   }
+
   return (
-    <Dialog title="New dashboard" onClose={onClose} actions={
-      <>
-        <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        <button type="submit" form="new-dashboard" className="btn primary" disabled={busy || !name.trim()}>Create dashboard</button>
-      </>
-    }>
-      <form id="new-dashboard" className="stack" onSubmit={submit}>
-        <label className="field">Data set
-          <select value={datasetId} onChange={(e) => {
-            const old = datasets.find((d) => d.id === datasetId)?.name ?? "";
-            setDatasetId(e.target.value);
-            if (!name || name === old) setName(datasets.find((d) => d.id === e.target.value)?.name ?? "");
-          }}>
+    <div className="modal-backdrop" onClick={onClose}>
+      <form className="modal" role="dialog" aria-label="New dashboard" onClick={(e) => e.stopPropagation()} onSubmit={submit}>
+        <div className="modal-head">
+          <h3>New dashboard</h3>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
+        </div>
+        <label>Name<input value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} autoFocus /></label>
+        <label>Description<input value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+        <label>
+          First data set
+          <select value={datasetId} onChange={(e) => { setDatasetId(e.target.value); if (!name) setName(datasets.find((d) => d.id === e.target.value)?.name ?? ""); }}>
             <option value="">None for now</option>
-            {datasets.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            {datasets.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.id})</option>)}
           </select>
         </label>
-        <label className="field">Name<input value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} autoFocus /></label>
-        <label className="field">Description<input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Optional" /></label>
-        <p className="muted small">The first page starts with a row count and a table. You can add other data sets later.</p>
-        {error && <p className="inline-error">{error}</p>}
+        <p className="muted small">The first page starts with a row count and a table. Add charts and other items from there.</p>
+        {error && <p className="error small">{error}</p>}
+        <div className="modal-actions">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn primary" disabled={busy || !name.trim()}>Create dashboard</button>
+        </div>
       </form>
-    </Dialog>
+    </div>
   );
 }

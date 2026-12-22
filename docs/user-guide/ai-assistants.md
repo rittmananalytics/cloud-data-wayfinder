@@ -8,7 +8,7 @@ This uses the Model Context Protocol (MCP), a standard way for assistants to use
 
 ## Connecting
 
-Open your account menu at the top right and choose **AI assistants**. Copy the address, which ends in `/mcp`.
+Open the person menu at the top right and choose **AI assistants**. Copy the address, which ends in `/mcp`.
 
 ### Claude
 
@@ -63,7 +63,7 @@ The assistant sends you links, and what it makes is in Wayfinder for you to chan
 | Library | Search, describe a data set, read rows, work out totals and averages, browse BigQuery and Cloud Storage, add tables and files, change a description or tags |
 | Wrangle | List, suggest, try, add, change and remove steps, and see a column's values |
 | Publish | Publish a data set, and check how it is going |
-| Dashboards | List, read, create and rename dashboards, add and join data, add pages, and add, change or remove items |
+| Dashboards | List, read, create and rename dashboards, add and link data, add pages, and add, change or remove items |
 
 It cannot delete data sets or dashboards, share or embed anything, or change settings.
 

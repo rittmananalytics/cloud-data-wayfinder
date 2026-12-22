@@ -1,6 +1,6 @@
 """Dashboard items as an assistant describes them, turned into what the dashboard page draws.
 
-The chart rules match ``frontend/src/analyze/charts.ts``, so an item made here can be edited there.
+The chart rules match ``frontend/src/analyze/chartPick.ts``, so an item made here can be edited there.
 """
 
 from __future__ import annotations

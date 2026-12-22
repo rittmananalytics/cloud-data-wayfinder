@@ -9,7 +9,7 @@ Most messages come straight from BigQuery or Cloud Storage. This page lists the 
 | Accounts from *domain* cannot sign in to this Wayfinder | Use an account from an allowed domain, or ask an administrator to add yours |
 | Allow Wayfinder to use BigQuery and Cloud Storage when you sign in | Sign in again, and tick every permission that Google asks for |
 | Sign in again so Wayfinder can use your Google access | Your Google access has ended. Sign out and in again |
-| Your Wayfinder account is disabled. Ask an administrator. | See [People](administration.md#people) |
+| Your Wayfinder account is disabled. Ask an administrator. | See [Users](administration.md#users) |
 | Google sign-in is not set up | The installation has no OAuth client. See the [install guide](https://github.com/rittmananalytics/cloud-data-wayfinder/blob/main/docs/install.md) |
 
 ## Access denied
@@ -40,7 +40,7 @@ Formulas in an Excel file are read as their last saved values.
 BigQuery cannot join or copy data between locations, such as `EU` and `europe-west2`.
 
 - For Cloud Storage files, choose the **BigQuery location** that matches the bucket.
-- Data sets that you join must be in the same location.
+- Data sets that you join or link must be in the same location.
 - Export to a BigQuery dataset in the same location as the data.
 
 ## Google Sheets
@@ -55,7 +55,7 @@ Without Google sign-in, share the sheet with the account that Wayfinder runs as.
 
 ## A histogram without its first bar
 
-Before version 2.0, histograms of some number and date columns left out the first bar. Choose **Profile again** in the data set's details to correct data sets that you added before then.
+Before version 2.0, histograms of some number and date columns left out the first bar. Choose **Re-profile** in the data set's Quick Look to correct data sets that you added before then.
 
 ## Insights
 
@@ -79,7 +79,7 @@ Publishing runs in Dataform, as the service account that your administrator set.
 
 | What you see | What to do |
 |---|---|
-| **Get embed code** does not show | An administrator must turn on [embedding](administration.md#embedding) |
+| **Embed** does not show on a dashboard | An administrator must turn on [embedding](administration.md#embedding) |
 | The browser refuses to show the frame | Add the site to **Sites that may show them**. Give `https://` and the port, if it has one |
 | This dashboard is no longer available here | The embed was turned off, or the dashboard was deleted |
 | The token for this dashboard is not valid | Check the signing secret, that the token is signed with HS256, and that it has `exp` |
@@ -90,11 +90,11 @@ Publishing runs in Dataform, as the service account that your administrator set.
 | What you see | What to do |
 |---|---|
 | The assistant cannot reach the address | Check that Wayfinder is open to the internet over HTTPS, and that the address ends in `/mcp` |
-| **AI assistants** is not in your account menu | An administrator must turn on the [MCP server](administration.md#ai-assistants) |
+| **AI assistants** is not in the person menu | An administrator must turn on the [MCP server](administration.md#ai-assistants) |
 | The person's Google sign-in has expired | Sign in to Wayfinder again in your browser, then ask again |
 
 ## Something else
 
 - A page that keeps updating: reload it. Filters are kept in the address.
-- A data set that stays unfinished or shows an error: open its details and choose **Profile again**.
+- A data set that stays unfinished or shows an error: open its Quick Look and choose **Re-profile**.
 - Report a problem on [GitHub](https://github.com/rittmananalytics/cloud-data-wayfinder/issues).

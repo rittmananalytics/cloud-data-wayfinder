@@ -1,71 +1,95 @@
 # Analyze
 
-Analyze shows one data set. It has three views: **Columns**, **Chart** and **Insights**. The [filters](filters.md) above them apply to all three.
+Analyze shows one data set column by column. Each column has a tile with a chart chosen for its type. Click values to filter the data set to the rows you care about.
 
-Open it from the Library, from search, or from the **Analyze** tab. The name at the top changes data set. **Wrangle** opens the same data set in [Wrangle](wrangle.md) with the same filters.
+Open Analyze from a data set card, from **Analyze** in Quick Look, or by choosing a data set in the search suggestions.
 
-## Columns
+![Analyze, filtered to London](../images/analyze.png)
 
-![The columns of a data set](../images/analyze.png)
+## The page
 
-Each row is one column of the data.
-
-| Heading | What it shows |
+| Part | What it shows |
 |---|---|
-| **Type** | Text, number, date, yes or no, list or record. "Place" marks names of countries and regions |
-| **Distribution** | A small chart of the values. With filters, the dark part is the rows that are left |
-| **Filled** | The share of rows with a value |
-| **Different values** | How many different values there are |
-| **Typical** | The most common value, the median, or the range of dates |
+| Title | The data set name, then "N of M sampled rows", the row count in the source if it is larger, and the number of columns |
+| **Analyze** / **Wrangle** | Switch between Analyze and Wrangle for this data set. Filters carry over |
+| **Filtered by** | Your filters, the share of sampled rows left, and **Clear all** |
+| **Chart** | A chart of the columns you add to it. See [The chart panel](#the-chart-panel) |
+| Toolbar | Insights, Favourites, data type, name filter, Show hidden, Sort, and Tiles or Table view |
+| Tiles | One tile per column |
 
-- **Find a column** and the type menu narrow the list.
-- The star marks a favourite. **Favourites** shows only those.
-- **Hidden** shows the columns that you have hidden.
-- **Sort by** puts the most informative columns first, or sorts by name or table order. Choose a column under **Sort by** to see how much each of the others explains it.
-- The chart button starts a chart of that column.
+Analyze works on a sample of each data set. See [Samples](getting-started.md#samples).
 
-## One column
+## Filtering
 
-Click a row to see the column in full.
+Click a value or a bar in any tile. The data set is filtered to the matching rows and every tile updates. Each filter shows as a chip under **Filtered by**. Remove one with its ×.
 
-![One column](../images/analyze-column.png)
+- Click more values in the same column to keep rows that match any of them.
+- Filters on different columns combine: a row must match all of them.
+- For numbers and dates, click a histogram bar to filter to that range.
+- Filters are kept in the page address, so you can bookmark or send the link. See [Filters](filters.md).
 
-- Figures such as the lowest, median, average and highest value.
-- A chart of the values. Click a bar to filter to it, or drag across a histogram for a range. **Show as a table** lists the values.
-- For a number, a box that marks the middle half of the values.
-- For a place, a map.
-- **What moves with** the column: the other columns that explain it best, with a small chart of each.
+## Column tiles
 
-**Favourite**, **Hide** and **Make a chart** are at the top. The list on the left opens another column.
+Each tile shows the column name, its type, how many rows have a value, and a chart:
 
-## Chart
-
-A chart is a sentence. Change any highlighted word to change the chart.
-
-![A chart](../images/analyze-chart.png)
-
-1. Choose what to show: the number of rows, or the total, average, median, lowest, highest or number of different values of a column. **Add a measure** adds another.
-2. Choose what to group by. For a date, choose the period, such as month.
-3. **Split** divides each group by a second column. **Swap** exchanges the two.
-4. Choose a chart type. Types that do not suit the sentence are off, and say what they need when you point at them.
-
-| Type | Needs |
+| Type | Chart |
 |---|---|
-| Columns, Bars | One or two groups |
-| Line, Area | A date or number to group by |
-| Timeline | One measure, by one date |
-| Scatter | Two number columns |
-| Box plot | One number, with an optional group |
-| Donut | A count or total, by one text column |
-| Map | Countries, US states or UK nations |
-| Table | Anything |
+| Text with few values | Bar chart of the most common values |
+| Text with many values | Most common values and the number of unique values |
+| Number | Histogram, with minimum and maximum |
+| Date and time | Histogram over time |
+| Place (country, region, location) | Map, if the values match known places |
+| True or false | Bar chart of the two values |
 
-Click part of a chart to filter to it. Then:
+Buttons on each tile:
 
-- **Save chart** keeps the chart with this data set. **Saved** lists your charts.
-- **Add to dashboard** puts it on a new or existing [dashboard](dashboards.md).
-- **Show SQL** shows the query.
+| Button | What it does |
+|---|---|
+| Star | **Add to favourites**. Use **Favourites** in the toolbar to show only favourites |
+| Arrows | **Sort other columns by their relationship to this one**. The tiles reorder by how much of this column's variation each one explains |
+| Eye | **Hide** the tile. **Show hidden** in the toolbar brings hidden tiles back |
+| Chart | **Add to chart** |
 
-## Insights
+Click the tile name to open its detail.
 
-Forecasts, anomalies, outliers and key drivers. See [Insights](insights.md).
+## Toolbar
+
+| Control | What it does |
+|---|---|
+| **Insights** | Finds forecasts, anomalies, outliers and key drivers. See [Insights](insights.md) |
+| **Favourites** | Shows only favourite columns |
+| **All data types** | Shows only text, number, date, place or other types |
+| **Filter by name** | Shows columns whose name contains the text |
+| **Show hidden** | Shows hidden tiles, with a count |
+| **Sort** | **Information potential** (columns with the most to tell first), **Name**, or **Relationship** to a chosen column |
+| Tiles / Table | Tiles, or a table with type, values present, unique values, most common value, minimum and maximum |
+
+## Column detail
+
+![Column detail](../images/analyze-column.png)
+
+The detail panel has two tabs:
+
+- **Overview**: a larger chart. Numbers have **Histogram** and **Box plot** views. Places have a map.
+- **Details**: statistics such as valid and missing values, unique values, information potential, mean, median, quartiles, minimum and maximum, and the most common values.
+
+The panel also has **Add to chart**, **Favourite**, **Sort by relationship** and **Hide**.
+
+## The chart panel
+
+The chart panel builds a chart from up to four columns. Add columns with the chart button on a tile or in the detail panel.
+
+![The chart panel with city and price](../images/analyze-chart.png)
+
+1. Add one or more columns. Wayfinder suggests a chart type.
+2. Change the chart type if you want. The list shows the types that fit the columns, such as **Column**, **Bar**, **Line**, **Area**, **Scatter**, **Pie**, **Box plot**, **Timeline**, **Map** or **Table**. The first is marked **(suggested)**.
+3. For a number, choose how to combine it: sum, average, median, minimum, maximum or count of distinct values.
+4. For a date, choose the period: day, week, month, quarter or year. **Automatic period** picks one that suits the range.
+5. Give the chart a title.
+
+Then:
+
+- **Save chart** keeps the chart with this data set. Open it again from **Open a saved chart**.
+- **Add to dashboard** puts the chart on a page of a new or existing dashboard. Choose **Open the page** or **Stay in Analyze**.
+- **Show SQL** shows the query behind the chart.
+- **Clear** empties the chart panel.

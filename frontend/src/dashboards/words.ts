@@ -1,5 +1,5 @@
-import type { Attribute, Bookmark, RefinementMap } from "../api";
-import { filterText } from "../filters/filters";
+import type { Attribute, Refinement, RefinementMap } from "../api";
+import { filterLabel } from "../analyze/format";
 
 /** What the page needs to put saved filters in words. */
 export interface Names {
@@ -7,14 +7,19 @@ export interface Names {
   attrs: (datasetId: string) => Attribute[] | null;
 }
 
-/** Saved filters in words: "rides: city is London, price is 10 to 20". The data set is named when there is more than one. */
-export function filtersText(refs: RefinementMap, names: Names): string {
+/** "city: London, Leeds · price: 10 to 20", for lists of bookmarks, snapshots and embeds. */
+export function filterText(refs: RefinementMap, names: Names): string {
   const sets = Object.entries(refs).filter(([, list]) => list.length);
-  return sets.map(([id, list]) => {
-    const columns = new Map((names.attrs(id) ?? []).map((a) => [a.name, a]));
-    const text = list.map((r) => filterText(r, columns.get(r.attribute))).join(", ");
-    return sets.length > 1 ? `${names.name(id)}: ${text}` : text;
-  }).join("; ");
+  return sets.flatMap(([id, list]) => list.map((r) => {
+    const column = names.attrs(id)?.find((a) => a.name === r.attribute);
+    return `${sets.length > 1 ? `${names.name(id)} · ` : ""}${r.attribute}: ${r.op === "linked" ? linkedText(r, names) : filterLabel(r, column)}`;
+  })).join(" · ");
+}
+
+function linkedText(r: Refinement, names: Names): string {
+  const columns = names.attrs(r.link_dataset ?? "");
+  return `matches ${names.name(r.link_dataset ?? "")} where ${(r.link_refinements ?? [])
+    .map((x) => `${x.attribute}: ${filterLabel(x, columns?.find((a) => a.name === x.attribute))}`).join(", ")}`;
 }
 
 export const shortDate = (iso: string) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
@@ -25,13 +30,7 @@ export async function copyText(text: string): Promise<boolean> {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
-    window.prompt("Copy this link", text);
+    window.prompt("Copy this", text);
     return false;
   }
-}
-
-/** The address of a bookmark: its page with its filters. `root` is the path of the dashboard. */
-export function bookmarkPath(b: Bookmark, root: string): string {
-  const r = Object.keys(b.refinements).length ? `?r=${encodeURIComponent(JSON.stringify(b.refinements))}` : "";
-  return `${root}${b.page_id ? `/pages/${b.page_id}` : ""}${r}`;
 }

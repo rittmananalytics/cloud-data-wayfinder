@@ -1,5 +1,32 @@
 # Cloud Data Wayfinder release notes
 
+## v2.1 (2026-12-22)
+
+The screens go back to the version 1 layout. The version 2 names and features stay.
+
+### Changed
+
+- **Look.** The dark bar at the top, panels, cards and tiles from version 1. The sign-in page is unchanged.
+- **Library.** **Filter by** panel on the left, with **Library** and **Dashboards** tabs. Opens on the data sets you viewed last and the most popular. A card opens its Quick Look, and **Preview** shows up to 500 rows with the row count.
+- **Analyze.** One tile for each column, a chart panel, and **Insights** in the toolbar.
+- **Wrangle.** A menu on each column heading, buttons above the grid for steps that change rows, and the steps on the right.
+- **Dashboards.** Page tabs at the bottom, a side panel for filters, bookmarks and snapshots, and buttons on each item. **Embed** is in the toolbar and on each item.
+- **User guide.** Text and screenshots match these screens.
+
+### Kept from version 2.0
+
+Names, the MCP server for AI assistants, embedding, the Administration settings, and every fix. Data sets, steps, dashboards, bookmarks, embeds and connected assistants carry over. Old addresses open the right pages.
+
+### Fixed
+
+- Charts now draw negative values below the axis, leave a gap in a line where a period has no value, and show averages of a split side by side.
+
+### After upgrading
+
+Run `deploy/install.sh` again with the same options. There are no database changes.
+
+**Tests.** Playwright: 103 criteria.
+
 ## v2.0 (2026-12-21)
 
 A new design for every screen, clearer names, and two new optional features: embedding and an MCP server for AI assistants.

@@ -6,17 +6,17 @@ To use Wayfinder from an assistant such as Claude or ChatGPT, see [AI assistants
 
 ## Ask
 
-Open search (Ctrl+K, or Cmd+K on a Mac) and type a question, such as "which London rides got the lowest ratings last summer?". Choose **Ask**.
+The **Ask** box shows above the cards in the Library. Type a question, such as "which London rides got the lowest ratings last summer?", and choose **Ask**. A search with more than one word is also offered to Ask.
 
-The answer names a data set, explains the choice, and lists the filters it would use and the columns to look at. **Open in Analyze** opens the data set with those filters. Check them before you rely on the result.
+The answer names a data set, explains the choice, and lists the filters it would use and the columns to look at. **Analyze**, with the data set's name, opens the data set with those filters. Check them before you rely on the result.
 
-## Suggest a description
+## Suggest description
 
-In a data set's details, choose **Suggest a description** from the menu. It drafts a description, tags and notes on unclear columns. Edit the description, then choose **Save description**. **Add tags** adds the tags. The notes are for you to read and are not saved.
+In a data set's Quick Look, choose **Suggest description**. It drafts a description, tags and notes on unclear columns. Edit the description, then choose **Save description**. **Add tags** adds the tags. The notes are for you to read and are not saved.
 
 ## Describe a change
 
-In Wrangle, choose **Describe a change** and type what you want, such as "split name into first and last name". Choose **Suggest steps**. **Preview** shows a step in the grid. **Add** adds it, and **Add all** adds every one.
+In Wrangle, type what you want in **Describe a change**, such as "split name into first and last name". Choose **Suggest steps**. **Preview** shows a step in the grid. **Add** adds it, and **Add all N steps** adds every one.
 
 ## What is sent to the model
 

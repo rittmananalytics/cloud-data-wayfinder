@@ -1,10 +1,9 @@
-import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { api, AdminSetting, AdminSettings, AdminUser } from "../api";
 import { useSession } from "../auth/session";
-import Avatar from "../components/Avatar";
 import CopyBox from "../components/CopyBox";
 import Icon from "../components/Icon";
-import { PageHead, Seg } from "../components/ui";
+import Seg from "../components/Seg";
 
 type Values = Record<string, string>;
 
@@ -107,8 +106,6 @@ export default function AdminPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [section, setSection] = useState(SECTIONS[0].id);
-  const body = useRef<HTMLFormElement>(null);
 
   function load(d: AdminSettings) {
     setData(d);
@@ -122,7 +119,7 @@ export default function AdminPage() {
   }, [user]);
 
   if (user?.role !== "admin") {
-    return <div className="empty"><p>Only administrators can see this page.</p></div>;
+    return <p className="page-error">Only administrators can see this page.</p>;
   }
 
   const byKey = new Map((data?.settings ?? []).map((s) => [s.key, s]));
@@ -146,7 +143,7 @@ export default function AdminPage() {
     e.preventDefault();
     if (!changed.length) return;
     run(async () => load(await api.saveAdminSettings(Object.fromEntries(changed.map((s) => [s.key, values[s.key]])))),
-      "Changes saved. They apply to everyone from now on.");
+      "Settings saved. They apply to everyone from now on.");
   }
 
   function reset(s: AdminSetting) {
@@ -155,16 +152,11 @@ export default function AdminPage() {
       // Keep the other unsaved edits on the page.
       setData(d);
       setValues((v) => ({ ...v, [s.key]: d.settings.find((x) => x.key === s.key)?.value ?? "" }));
-    }, "Set back to the installation's value.");
+    }, "Setting reset to the default.");
   }
 
   function update(u: AdminUser, patch: { role?: "admin" | "user"; disabled?: boolean }) {
     run(async () => setUsers(await api.updateUser(u.id, patch)), `Changes to ${u.name || u.email} saved.`);
-  }
-
-  function go(id: string) {
-    setSection(id);
-    body.current?.querySelector(`#${id}`)?.scrollIntoView({ block: "start" });
   }
 
   const control = (f: Field, s: AdminSetting): ReactNode => f.choices ? (
@@ -196,108 +188,91 @@ export default function AdminPage() {
 
   const other = (data?.settings ?? []).filter((s) => !KNOWN.has(s.key));
   const sections = SECTIONS.filter((s) => s.id !== "sign-in" || auth === "google");
-  const nav = [...sections.map((s) => ({ id: s.id, title: s.title })), { id: "people", title: "People" }, { id: "installation", title: "Installation" }];
 
   return (
-    <>
-      <PageHead title="Administration">
-        {changed.length > 0 && <span className="small muted">{changed.length} unsaved {changed.length === 1 ? "change" : "changes"}</span>}
-        <button type="submit" form="admin-settings" className="btn primary" disabled={!changed.length || saving}>Save changes</button>
-      </PageHead>
-      <div className="side-page">
-        <nav className="side-nav" aria-label="Administration sections">
-          {nav.map((n) => (
-            <button key={n.id} type="button" className={n.id === section ? "active" : ""} aria-current={n.id === section ? "true" : undefined}
-              onClick={() => go(n.id)}>{n.title}</button>
-          ))}
-        </nav>
-        <form id="admin-settings" ref={body} className="admin-body" onSubmit={save} aria-label="Settings">
-          {error && <p className="inline-error" role="alert">{error}</p>}
-          {message && <p className="notice" role="status">{message}</p>}
-          {data && sections.map((sec) => (
-            <section key={sec.id} id={sec.id} className="panel admin-section" aria-label={sec.title}>
-              <h2>{sec.title}</h2>
-              <p className="muted">{sec.note}</p>
+    <div className="admin">
+      <h1>Administration</h1>
+      {data && (
+        <section aria-label="Installation">
+          <dl className="admin-info">
+            <dt>Sign-in</dt><dd>{data.info.auth === "google" ? "Google accounts" : "Off (one local user)"}</dd>
+            <dt>Warehouse</dt><dd>{data.info.warehouse === "local" ? "DuckDB, on this computer" : "BigQuery"}</dd>
+            <dt>Wayfinder's own database</dt><dd>{data.info.database}</dd>
+            {data.info.public_url && <><dt>Address</dt><dd>{data.info.public_url}</dd></>}
+            {data.info.admin_emails.length > 0 && <><dt>Fixed administrators</dt><dd>{data.info.admin_emails.join(", ")}</dd></>}
+          </dl>
+        </section>
+      )}
+      <form onSubmit={save} aria-label="Settings">
+        {data && sections.map((sec) => (
+          <section key={sec.id} id={sec.id} className="admin-section" aria-label={sec.title}>
+            <h2>{sec.title}</h2>
+            <p className="muted">{sec.note}</p>
+            <div className="admin-form">
               {[...sec.fields, ...(sec.id === "google-cloud" ? other.map((s): Field => ({ key: s.key, label: s.label, hint: "" })) : [])].map((f) => {
                 const s = byKey.get(f.key);
                 if (!s || (f.when && !f.when(values))) return null;
                 return (
                   <div key={f.key} className="admin-row">
                     <div>
-                      <strong>{f.label}</strong>
+                      <span>{f.label}</span>
                       <span className="small muted">{f.hint}</span>
                     </div>
-                    <div className="admin-control">
-                      {control(f, s)}
-                      {s.saved && (
-                        <button type="button" className="link small" onClick={() => reset(s)} aria-label={`Use the installation's value for ${f.label}`}
-                          title={`Installation value: ${s.default || "not set"}`}>Use the installation's value</button>
-                      )}
-                    </div>
+                    {control(f, s)}
+                    {s.saved ? (
+                      <button type="button" className="link small-link" onClick={() => reset(s)} aria-label={`Use the default for ${f.label}`}
+                        title={`Default: ${s.default || "not set"}`}>Use default</button>
+                    ) : <span className="muted small-link">Default</span>}
                   </div>
                 );
               })}
-              {note(sec.id)}
-            </section>
-          ))}
-          <section id="people" className="panel admin-section" aria-label="People">
-            <h2>People</h2>
-            {auth !== "google" && (
-              <p className="muted">Sign-in is off, so there is one local user. Set <code>WAYFINDER_AUTH=google</code> to let
-                people sign in with their Google accounts.</p>
-            )}
-            <div className="table-scroll">
-              <table className="list">
-                <thead><tr><th>Person</th><th>Role</th><th>Last sign-in</th><th>Status</th></tr></thead>
-                <tbody>
-                  {users.map((u) => {
-                    const me = u.id === user.id;
-                    return (
-                      <tr key={u.id}>
-                        <td>
-                          <div className="person">
-                            <Avatar name={u.name || u.email} picture={u.picture} me={me} />
-                            <div><strong>{u.name || u.email}</strong><span className="small muted">{me ? "You" : u.email}</span></div>
-                          </div>
-                        </td>
-                        <td>
-                          <select aria-label={`Role for ${u.email}`} value={u.role} disabled={auth !== "google" || saving}
-                            onChange={(e) => update(u, { role: e.target.value as "admin" | "user" })}>
-                            <option value="admin">Administrator</option>
-                            <option value="user">User</option>
-                          </select>
-                        </td>
-                        <td>{auth === "google" ? when(u.last_login) : ""}</td>
-                        <td>
-                          <span className={u.disabled ? "muted" : "ok"}>{u.disabled ? "Disabled" : "Active"}</span>
-                          {!me && (
-                            <button type="button" className="link small person-toggle" disabled={saving}
-                              aria-label={`${u.disabled ? "Enable" : "Disable"} ${u.email}`}
-                              onClick={() => update(u, { disabled: !u.disabled })}>{u.disabled ? "Enable" : "Disable"}</button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
             </div>
+            {note(sec.id)}
           </section>
-          {data && (
-            <section id="installation" className="panel admin-section" aria-label="Installation">
-              <h2>Installation</h2>
-              <p className="muted">Set when Wayfinder was installed.</p>
-              <dl className="facts wide-facts">
-                <dt>Sign-in</dt><dd>{data.info.auth === "google" ? "Google accounts" : "Off (one local user)"}</dd>
-                <dt>Warehouse</dt><dd>{data.info.warehouse === "local" ? "DuckDB, on this computer" : "BigQuery"}</dd>
-                <dt>Wayfinder's own database</dt><dd>{data.info.database}</dd>
-                {data.info.public_url && <><dt>Address</dt><dd>{data.info.public_url}</dd></>}
-                {data.info.admin_emails.length > 0 && <><dt>Fixed administrators</dt><dd>{data.info.admin_emails.join(", ")}</dd></>}
-              </dl>
-            </section>
-          )}
-        </form>
-      </div>
-    </>
+        ))}
+        <div className="admin-save">
+          <button className="btn primary" type="submit" disabled={!changed.length || saving}>Save settings</button>
+          {changed.length > 0 && <span className="small muted">{changed.length} unsaved {changed.length === 1 ? "change" : "changes"}</span>}
+          {error && <p className="inline-error" role="alert">{error}</p>}
+          {message && <p className="notice" role="status">{message}</p>}
+        </div>
+      </form>
+
+      <section className="admin-section" aria-label="Users">
+        <h2>Users</h2>
+        {auth !== "google" && (
+          <p className="muted">Sign-in is off, so there is one local user. Set WAYFINDER_AUTH=google
+            to let people sign in with their Google accounts.</p>
+        )}
+        <table className="grid admin-users">
+          <thead>
+            <tr><th>Email</th><th>Name</th><th>Role</th><th>Last sign-in</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            {users.map((u) => (
+              <tr key={u.id}>
+                <td>{u.email}</td>
+                <td>{u.name}</td>
+                <td>
+                  <select aria-label={`Role for ${u.email}`} value={u.role} disabled={auth !== "google" || saving}
+                    onChange={(e) => update(u, { role: e.target.value as "admin" | "user" })}>
+                    <option value="admin">Administrator</option>
+                    <option value="user">User</option>
+                  </select>
+                </td>
+                <td>{auth === "google" ? when(u.last_login) : ""}</td>
+                <td>
+                  {u.id === user.id ? <span className="muted">You</span> : (
+                    <button type="button" className="btn small" disabled={saving} aria-label={`${u.disabled ? "Enable" : "Disable"} ${u.email}`}
+                      onClick={() => update(u, { disabled: !u.disabled })}>{u.disabled ? "Enable" : "Disable"}</button>
+                  )}
+                  {u.disabled && <span className="muted"> Disabled</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </div>
   );
 }

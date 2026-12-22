@@ -8,7 +8,7 @@ Embedding is off until an administrator turns it on and lists the sites that may
 
 ## Getting the code
 
-1. Open the dashboard and choose **Share**, then **Get embed code**. For one item, choose **Embed** in its menu.
+1. Open the dashboard and choose **Embed** in the toolbar, then **Get embed code**. For one item, choose the embed button on its title bar.
 2. Choose what to embed: the whole dashboard, or one item.
 3. Choose who can see it.
 4. Choose whether viewers can filter. If you have filters on now, tick **Always filter by** to keep them on for every viewer.
@@ -23,7 +23,7 @@ Embedding is off until an administrator turns it on and lists the sites that may
 
 Viewers see the data through **your** access, because they have not signed in. Embed only what every viewer may see, or use signed tokens to limit the rows.
 
-An embed shows later changes to the dashboard. It never shows the SQL, other dashboards, or columns that are not on the dashboard. The list under **Embed** shows each one and when it was last shown. The bin turns one off, everywhere, at once.
+An embed shows later changes to the dashboard. It never shows the SQL, other dashboards, or columns that are not on the dashboard. The **Embed** dialog lists each one and when it was last shown. The bin turns one off, everywhere, at once.
 
 ## Signed tokens
 
@@ -47,7 +47,7 @@ This token shows only the rows for London and Leeds in the rides data set:
 }
 ```
 
-The viewer cannot see or remove these filters. If a filter names a data set or a column that does not exist, nothing is shown. A filter applies to other data sets on the dashboard only if they are [joined](dashboards.md#joining-data-sets), so name each data set that needs a limit.
+The viewer cannot see or remove these filters. If a filter names a data set or a column that does not exist, nothing is shown. A filter applies to other data sets on the dashboard only if they are [linked](dashboards.md#data-sets-and-links), so name each data set that needs a limit.
 
 In Node.js, with the `jsonwebtoken` package:
 

@@ -4,13 +4,13 @@ The gear in the top bar opens the Administration page. Only administrators see i
 
 ![The Administration page](../images/admin.png)
 
-Change settings, then choose **Save changes**. They apply to everyone from then on. **Use the installation's value** goes back to what was set when Wayfinder was installed.
+Change settings, then choose **Save settings**. They apply to everyone from then on. **Use default** goes back to what was set when Wayfinder was installed.
 
 ## Who is an administrator
 
 - Accounts listed when Wayfinder was installed are always administrators.
 - If none were listed, the first person to sign in is one.
-- An administrator can make other people administrators, under **People**.
+- An administrator can make other people administrators, under **Users**.
 - Without sign-in, the one local user is the administrator.
 
 ## Google Cloud
@@ -67,7 +67,7 @@ Viewers of an embedded dashboard do not sign in. They see the data through the a
 
 **Email domains allowed** limits who can sign in, such as `example.com`. Leave it empty to allow any Google account. Shown only when Google sign-in is on.
 
-## People
+## Users
 
 Everyone who has signed in, with their role and last sign-in.
 

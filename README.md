@@ -4,7 +4,7 @@ Open-source data discovery for BigQuery and Google Cloud Storage, inspired by da
 
 Cloud Data Wayfinder ("Wayfinder" for short) lets you find, analyze, prepare and present data held in BigQuery tables and views, and in CSV, JSON, Parquet, ORC, Avro and Iceberg files on Cloud Storage. It works fully without a language model.
 
-**Version 2.0.** New look, new names for the four areas, embedding, and an MCP server for AI assistants. See [docs/release-notes.md](docs/release-notes.md).
+**Version 2.1.** New names for the four areas, embedding, and an MCP server for AI assistants. See [docs/release-notes.md](docs/release-notes.md).
 
 ![A dashboard, filtered to London rides](docs/images/dashboard.png)
 
@@ -23,15 +23,15 @@ Cloud Data Wayfinder ("Wayfinder" for short) lets you find, analyze, prepare and
 
 ![The Library](docs/images/library.png)
 
-Search looks across data sets, columns, tags and dashboards. Choose a card to see its description, columns and related data sets. **Preview** shows its first rows:
+The Library opens on the data sets you viewed last and the most popular ones. **View all data sets** lists every one, with filters on the left. Search looks across data sets, columns, tags and dashboards. Click a card to see its description, columns and related data sets. **Preview** shows its first rows:
 
 ![Previewing rows](docs/images/library-preview.png)
 
 ## Analyze
 
-![Analyze, with one row per column](docs/images/analyze.png)
+![Analyze, with one tile per column](docs/images/analyze.png)
 
-Each column has a row with a small chart that suits its type. Choose a value or a bar to filter; every column updates. The filters show as a trail above the page, with the number of rows left after each one. **Chart** builds a chart you can add to a dashboard.
+Each column has a tile with a chart that suits its type. Click a value or a bar to filter; every tile updates. The filters show above the page, with the share of rows left. **Chart** builds a chart from up to four columns, which you can add to a dashboard.
 
 **Insights** finds patterns in the filtered rows. Forecast, anomalies over time and key drivers use the BigQuery functions `AI.FORECAST`, `AI.DETECT_ANOMALIES` and `AI.KEY_DRIVERS`, with no model to train first. Outliers by group is plain SQL.
 
@@ -43,7 +43,7 @@ Analyze runs on the sample made when the data set was added.
 
 ![Wrangle, with the steps and the data](docs/images/wrangle.png)
 
-Click a column heading for a menu of steps that suit it, or **Add a step** for steps that change the rows. Wayfinder checks the sample and suggests steps, such as turning text into dates, with no AI.
+Open the menu on a column heading for the steps that suit it. The buttons above the grid add steps that change the rows. Your steps are listed on the right. Wayfinder checks the sample and suggests steps, such as turning text into dates, with no AI.
 
 | Step | What it does |
 |---|---|
@@ -51,11 +51,11 @@ Click a column heading for a menu of steps that suit it, or **Add a step** for s
 | Add a column | Any BigQuery SQL expression |
 | Flatten, or one row per item | Turns records, JSON and lists into columns or rows |
 | Join | Adds columns from another data set, matched on up to four columns |
-| Group | One row per group, with counts, totals and averages |
+| Aggregate | One row per group, with counts, totals and averages |
 | Remove duplicates | Keeps one row per key |
-| Check rows | Keeps rows that pass a rule. Publishing writes the others to a table ending in `_errors` |
+| Validation rule | Keeps rows that pass a rule. Publishing writes the others to a table ending in `_errors` |
 | Predict | Fills missing values with `AI.PREDICT` (BigQuery only) |
-| Extract text | Pulls a value out of text, described in words, with `AI.GENERATE` (BigQuery only) |
+| Extract from text | Pulls a value out of text, described in words, with `AI.GENERATE` (BigQuery only) |
 | Enrich text | Key terms in plain SQL. Language, sentiment and places with `AI.GENERATE` (BigQuery only) |
 
 Each step is compiled to BigQuery SQL, which you can read. **Publish data set** writes the steps as a Dataform SQLX file, runs it on the whole source table, and adds the new table to the Library. It can then refresh every hour, day or week. **Use in Analyze only** changes the sample and nothing else. The source table is never changed.
@@ -64,9 +64,9 @@ Each step is compiled to BigQuery SQL, which you can read. **Publish data set** 
 
 ![Editing a dashboard](docs/images/dashboard-edit.png)
 
-A dashboard has one or more pages of items: charts, key numbers, tables, pivot tables, word clouds, maps and groups. Drag items to arrange them. Choose a bar, a point, a region or a cell to filter everything on the page. Data sets that are joined on a column filter each other.
+A dashboard has one or more pages of items: charts, key numbers, tables, pivot tables, word clouds, maps and containers. Drag items to arrange them. Choose a bar, a point, a region or a cell to filter everything on the page. Data sets that are linked on a column filter each other.
 
-[Sharing](docs/user-guide/sharing.md) covers view and edit access for other people, bookmarks, snapshots, galleries, printing, and export to CSV, BigQuery or Cloud Storage.
+[Sharing](docs/user-guide/sharing.md) covers view and edit access for other people, bookmarks, snapshots, galleries, and export to CSV, BigQuery or Cloud Storage.
 
 ## Optional features
 
@@ -123,7 +123,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173, choose **Add data**, and pick a BigQuery table, a Cloud Storage file or a file from your computer.
+Open http://localhost:5173, choose **+ Data set**, and pick a BigQuery table, a Cloud Storage file or a file from your computer.
 
 ## Users and sign-in
 

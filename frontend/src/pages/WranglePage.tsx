@@ -1,87 +1,91 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
-  api, ApiError, DatasetDetail, plural, Refinement, TransformColumn, TransformPreview, TransformRun, TransformStep, TransformSuggestion,
+  api, ApiError, DatasetDetail, Refinement, TransformColumn, TransformPreview, TransformRun, TransformStep,
+  TransformSuggestion,
 } from "../api";
-import { useSession } from "../auth/session";
-import DatasetSwitcher from "../components/DatasetSwitcher";
 import Icon from "../components/Icon";
-import { MenuItem, PageHead, Popover } from "../components/ui";
-import FilterTrail, { useTrail } from "../filters/FilterTrail";
-import { replaceFilter } from "../filters/filters";
-import { sourceLabel } from "../library/source";
-import { useRecordWork } from "../workspace";
+import { formatNumber, formatValue, KIND_LABELS, percent, filterLabel } from "../analyze/format";
+import { useSession } from "../auth/session";
 import AssistPanel from "../wrangle/AssistPanel";
 import ColumnMenu from "../wrangle/ColumnMenu";
-import { asAttribute, loadColumn } from "../wrangle/columnValues";
-import Grid, { ColumnTable } from "../wrangle/Grid";
-import PublishPanel, { RunState } from "../wrangle/PublishPanel";
-import ShapeEditor, { SHAPE_KINDS, ShapeKind } from "../wrangle/ShapeEditor";
+import ScheduleBox from "../wrangle/ScheduleBox";
+import ShapeEditor, { enrichOutputs, SHAPE_KINDS, ShapeKind } from "../wrangle/ShapeEditor";
 import StepEditor, { EditorKind } from "../wrangle/StepEditor";
-import Steps from "../wrangle/Steps";
-import { effectText, touched } from "../wrangle/words";
 
+const TYPE_BADGE: Record<string, string> = { string: "abc", number: "#", date: "date", boolean: "t/f", geo: "geo", list: "[ ]", other: "?" };
 const RUN_POLL_MS = 4000;
-const PREVIEW_DELAY_MS = 150;
-const SUGGEST_DELAY_MS = 400;
-
-type Kind = EditorKind | ShapeKind;
-const isShape = (k: Kind): k is ShapeKind => SHAPE_KINDS.includes(k as ShapeKind);
 
 interface EditorState {
-  kind: Kind;
+  kind: EditorKind | ShapeKind;
   attribute: string;
-  /** Position of the step being changed. Absent for a new step. */
+  // Index of the step being changed, when editing an existing step.
   index?: number;
 }
 
-interface Tool {
-  kind: Kind;
-  label: string;
-  icon: string;
-  bigquery?: boolean;
-}
-
-const TOOLS: Tool[] = [
-  { kind: "custom", label: "Add column", icon: "plus" },
-  { kind: "join", label: "Join", icon: "link" },
-  { kind: "aggregate", label: "Group", icon: "layout" },
-  { kind: "dedupe", label: "Remove duplicates", icon: "table" },
-  { kind: "validate", label: "Check rows", icon: "check" },
-  { kind: "enrich", label: "Enrich text", icon: "tag" },
-  { kind: "extract", label: "Extract text", icon: "text", bigquery: true },
-  { kind: "predict", label: "Predict", icon: "trend", bigquery: true },
-];
-
-const EDITABLE: Kind[] = ["custom", "group", "bin", "split", "replace", "rename", "fill_null", ...SHAPE_KINDS];
-
-function editorFor(s: TransformStep): Kind | null {
-  if (s.kind === "convert") return s.params?.format ? "convert" : null;
-  return EDITABLE.find((k) => k === s.kind) ?? null;
-}
-
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-function parseFilters(raw: string | null): Refinement[] {
+function parse<T>(raw: string | null, fallback: T): T {
+  if (!raw) return fallback;
   try {
-    return raw ? JSON.parse(raw) as Refinement[] : [];
+    return JSON.parse(raw) as T;
   } catch {
-    return [];
+    return fallback;
   }
 }
 
-/** Changes to one data set, as an ordered list of steps shown against its first rows. */
-export default function WranglePage() {
-  const { id = "" } = useParams();
-  // A new data set starts the page again.
-  return <Wrangle key={id} id={id} />;
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
 }
 
-function Wrangle({ id }: { id: string }) {
+/** Attributes a step writes, for highlighting grid columns. */
+function touched(step: TransformStep | null | undefined): string[] {
+  if (!step) return [];
+  if (["filter", "validate", "dedupe", "aggregate"].includes(step.kind)) return [];
+  if (step.kind === "flatten") return ((step.params?.fields as { name: string }[]) ?? []).map((f) => f.name);
+  if (step.kind === "predict") {
+    const label = String(step.params?.label ?? "");
+    return [step.params?.mode === "fill" ? label : step.new_attribute || `predicted_${label}`];
+  }
+  if (step.kind === "join") {
+    return ((step.params?.columns as string[]) ?? []).map((c) => `${step.params?.prefix ?? ""}${c}`);
+  }
+  if (step.kind === "enrich") {
+    const p = step.params ?? {};
+    return enrichOutputs(String(p.method ?? ""), String(p.name || p.source || ""));
+  }
+  if (step.kind === "extract") {
+    return [step.params?.mode === "fill" ? String(step.params?.target ?? "") : step.new_attribute || ""].filter(Boolean);
+  }
+  return [step.new_attribute || step.attribute || ""].filter(Boolean);
+}
+
+function effectText(step: TransformStep | undefined, effect: TransformPreview["effect"]): string {
+  if (!step || !effect) return "";
+  const records = (n: number) => `${n.toLocaleString()} row${n === 1 ? "" : "s"}`;
+  if (effect.removed !== undefined && step.kind === "validate") return `${records(effect.removed)} fail the rule`;
+  if (effect.removed !== undefined && step.kind === "dedupe") return `${records(effect.removed)} removed as duplicates`;
+  if (effect.records_after !== undefined) return `${records(effect.records_before ?? 0)} became ${records(effect.records_after)}`;
+  if (effect.removed !== undefined) return `${effect.removed.toLocaleString()} row${effect.removed === 1 ? "" : "s"} removed`;
+  if (effect.filled !== undefined) return `${effect.filled.toLocaleString()} values filled`;
+  if (effect.changed !== undefined) return `${effect.changed.toLocaleString()} value${effect.changed === 1 ? "" : "s"} changed`;
+  return "";
+}
+
+function showSpaces(s: string): string {
+  return s.replace(/ /g, "·").replace(/\t/g, "→");
+}
+
+const EDITED = new Set<string>(["custom", "group", "bin", "split", "replace", "rename", "fill_null", ...SHAPE_KINDS]);
+
+/** The form that a step opens in, or null for a step with nothing to fill in. */
+function editorFor(s: TransformStep): EditorKind | ShapeKind | null {
+  if (s.kind === "convert") return s.params?.format ? "convert" : null;
+  return EDITED.has(s.kind) ? (s.kind as EditorKind | ShapeKind) : null;
+}
+
+export default function WranglePage() {
+  const { id = "" } = useParams();
   const [params, setParams] = useSearchParams();
-  const rawFilters = params.get("r");
-  const refinements = useMemo(() => parseFilters(rawFilters), [rawFilters]);
-  const { llm } = useSession();
+  const refinements = useMemo(() => parse<Refinement[]>(params.get("r"), []), [params]);
 
   const [ds, setDs] = useState<DatasetDetail | null>(null);
   const [steps, setSteps] = useState<TransformStep[]>([]);
@@ -91,11 +95,10 @@ function Wrangle({ id }: { id: string }) {
   const [effects, setEffects] = useState<Record<number, string>>({});
   const [runs, setRuns] = useState<TransformRun[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [bigquery, setBigquery] = useState(false);
 
   const [preview, setPreview] = useState<TransformPreview | null>(null);
-  // Columns after the saved steps, without the step being previewed.
-  const [stepColumns, setStepColumns] = useState<TransformColumn[]>([]);
+  // Columns after the saved script, without the step being previewed.
+  const [scriptColumns, setScriptColumns] = useState<TransformColumn[]>([]);
   const [pending, setPending] = useState<TransformStep | null>(null);
   const [pendingEffect, setPendingEffect] = useState("");
   const [editor, setEditor] = useState<EditorState | null>(null);
@@ -106,29 +109,62 @@ function Wrangle({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  const [menu, setMenu] = useState<string | null>(null);
   const [view, setView] = useState<"grid" | "list">("grid");
-  const [spaces, setSpaces] = useState(false);
+  const [whitespace, setWhitespace] = useState(false);
   const [showSql, setShowSql] = useState(false);
-  const [publishing, setPublishing] = useState(false);
-  const [describing, setDescribing] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newDesc, setNewDesc] = useState("");
+  const [sqlxRun, setSqlxRun] = useState<TransformRun | null>(null);
+  const [bigquery, setBigquery] = useState(false);
   const [suggestions, setSuggestions] = useState<TransformSuggestion[]>([]);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
-  const [allSuggestions, setAllSuggestions] = useState(false);
-  // Steps whose last step has been added but not measured yet. A preview that was already on its
-  // way for other steps must not clear this.
-  const toMeasure = useRef<string | null>(null);
+  const [showSuggestions, setShowSuggestions] = useState(true);
+  const { llm } = useSession();
+  const lastAdded = useRef<number | null>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  // Bring the attribute a preview or a new step changes into view.
+  useEffect(() => {
+    const wrap = gridRef.current;
+    const th = wrap?.querySelector<HTMLElement>("th.preview, th.changed");
+    if (!wrap || !th) return;
+    const left = th.offsetLeft;
+    if (left < wrap.scrollLeft || left + th.offsetWidth > wrap.scrollLeft + wrap.clientWidth) {
+      wrap.scrollTo({ left: Math.max(0, left - wrap.clientWidth / 3), behavior: "smooth" });
+    }
+  }, [preview]);
 
   const setRefinements = useCallback((r: Refinement[]) => {
-    setParams((now) => {
-      const next = new URLSearchParams(now);
-      if (r.length) next.set("r", JSON.stringify(r)); else next.delete("r");
-      return next;
-    });
-  }, [setParams]);
+    const next = new URLSearchParams(params);
+    if (r.length) next.set("r", JSON.stringify(r)); else next.delete("r");
+    setParams(next);
+  }, [params, setParams]);
 
   useEffect(() => {
     api.health().then((h) => setBigquery(h.warehouse !== "local")).catch(() => setBigquery(false));
-    api.detail(id).then(setDs).catch((e) => setError(errorText(e)));
+  }, []);
+
+  // Suggested steps for the data after the saved script.
+  const stepsKey = JSON.stringify(steps);
+  useEffect(() => {
+    if (!loaded) return;
+    let live = true;
+    const t = window.setTimeout(() => {
+      api.scriptSuggestions(id, steps)
+        .then((s) => live && setSuggestions(s))
+        .catch(() => live && setSuggestions([]));
+    }, 400);
+    return () => { live = false; window.clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, stepsKey, loaded]);
+
+  useEffect(() => {
+    api.detail(id).then((d) => {
+      setDs(d);
+      setNewName(`${d.id.split(".").pop() ?? "data"}_clean`.replace(/[^A-Za-z0-9_]/g, "_"));
+    }).catch((e) => setError(errorText(e)));
     api.script(id).then((s) => {
       setSteps(s.steps);
       setLabels(s.labels);
@@ -138,97 +174,64 @@ function Wrangle({ id }: { id: string }) {
     }).catch((e) => setError(errorText(e)));
   }, [id]);
 
-  const stepsKey = JSON.stringify(steps);
-  useEffect(() => {
-    if (!loaded) return;
-    let live = true;
-    const t = window.setTimeout(() => {
-      api.scriptSuggestions(id, steps).then((s) => live && setSuggestions(s)).catch(() => live && setSuggestions([]));
-    }, SUGGEST_DELAY_MS);
-    return () => { live = false; window.clearTimeout(t); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, stepsKey, loaded]);
-
-  // Preview: the saved steps and the one being written, with the filters applied to the result.
-  const runSteps = useMemo(() => {
-    if (!pending) return steps;
-    return editor?.index === undefined ? [...steps, pending] : steps.map((s, i) => (i === editor.index ? pending : s));
-  }, [steps, pending, editor?.index]);
+  // Preview: the saved script plus the step being edited, with refinements applied to the output.
+  const runSteps = useMemo(() => (pending ? [...steps, pending] : steps), [steps, pending]);
   const previewKey = JSON.stringify([runSteps, refinements]);
   useEffect(() => {
     if (!loaded) return;
     let live = true;
-    const adding = !!pending && editor?.index === undefined;
-    const measured = toMeasure.current === stepsKey && !pending;
+    const measure = !!pending || lastAdded.current !== null;
     setLoading(true);
     const t = window.setTimeout(() => {
-      api.previewScript(id, runSteps, refinements, adding || measured)
+      api.previewScript(id, runSteps, refinements, measure)
         .then((p) => {
           if (!live) return;
           setPreview(p);
+          if (!pending) setScriptColumns(p.columns);
           setError("");
           setEditorError("");
           setBadStep(null);
-          if (pending) setPendingEffect(adding ? effectText(pending, p.effect) : "");
-          else setStepColumns(p.columns);
-          if (measured) {
-            const i = steps.length - 1;
+          if (pending) setPendingEffect(effectText(pending, p.effect));
+          else if (lastAdded.current !== null) {
+            const i = lastAdded.current;
             const text = effectText(steps[i], p.effect);
             if (text) setEffects((e) => ({ ...e, [i]: text }));
-            toMeasure.current = null;
+            lastAdded.current = null;
           }
         })
         .catch((e) => {
           if (!live) return;
+          const msg = errorText(e);
           const step = e instanceof ApiError ? e.step : undefined;
-          if (pending && (step === undefined || step === (editor?.index ?? steps.length))) setEditorError(errorText(e));
-          else { setError(errorText(e)); setBadStep(step ?? null); }
+          if (pending && (step === undefined || step === steps.length)) setEditorError(msg);
+          else { setError(msg); if (step !== undefined) setBadStep(step); }
         })
         .finally(() => live && setLoading(false));
-    }, PREVIEW_DELAY_MS);
+    }, 150);
     return () => { live = false; window.clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, previewKey, loaded]);
 
-  const { trail, loading: counting } = useTrail(loaded ? JSON.stringify([id, stepsKey, refinements]) : "", () =>
-    (loaded ? api.scriptTrail(id, steps, refinements) : Promise.reject(new Error("not loaded"))));
-
-  // Follow Dataform runs that are still going.
+  // Poll Dataform runs that are still going.
   useEffect(() => {
-    const going = runs.filter((r) => r.state === "running" || r.state === "starting");
-    if (!going.length) return;
+    const running = runs.filter((r) => r.state === "running");
+    if (!running.length) return;
     const t = window.setTimeout(async () => {
-      const now = await Promise.all(going.map((r) => api.transformRun(r.id).catch(() => r)));
-      setRuns((all) => all.map((r) => now.find((u) => u.id === r.id) ?? r));
+      const updated = await Promise.all(running.map((r) => api.transformRun(r.id).catch(() => r)));
+      setRuns((all) => all.map((r) => updated.find((u) => u.id === r.id) ?? r));
     }, RUN_POLL_MS);
     return () => window.clearTimeout(t);
   }, [runs]);
 
-  const attrs = useMemo(() => stepColumns.map(asAttribute), [stepColumns]);
-  const search = params.toString();
-  useRecordWork(ds && loaded ? {
-    module: "wrangle", ref: id, detail: steps.length ? plural(steps.length, "step") : "No steps yet",
-    path: `/datasets/${encodeURIComponent(id)}/wrangle${search ? `?${search}` : ""}`,
-  } : null);
-
-  function closeEditor() {
-    setEditor(null);
-    setPending(null);
-    setPendingEffect("");
-    setEditorError("");
-  }
-
   async function apply(next: TransformStep[], opts: { added?: boolean } = {}) {
     setBusy(true);
-    setNotice("");
     try {
       const saved = await api.saveScript(id, next);
       setHistory((h) => [...h, steps]);
-      if (opts.added) toMeasure.current = JSON.stringify(saved.steps);
-      // Effects are kept by position, so drop those from the first change on.
-      const from = next.findIndex((s, i) => JSON.stringify(s) !== JSON.stringify(steps[i]));
-      const keep = from < 0 ? next.length : from;
-      setEffects((e) => Object.fromEntries(Object.entries(e).filter(([k]) => Number(k) < keep)));
+      if (opts.added) lastAdded.current = next.length - 1;
+      // Effects are kept by index, so drop those after the first change.
+      const firstChange = next.findIndex((s, i) => JSON.stringify(s) !== JSON.stringify(steps[i]));
+      if (firstChange >= 0) setEffects((e) => Object.fromEntries(Object.entries(e).filter(([k]) => Number(k) < firstChange)));
       setSteps(saved.steps);
       setLabels(saved.labels);
       setCommitted(saved.committed_steps);
@@ -244,45 +247,53 @@ function Wrangle({ id }: { id: string }) {
     }
   }
 
-  const add = (step: TransformStep) => {
-    closeEditor();
-    return apply([...steps, step], { added: true });
-  };
+  async function addQuick(step: TransformStep) {
+    setNotice("");
+    await apply([...steps, step], { added: true });
+  }
 
-  function open(kind: Kind, attribute = "", index?: number) {
-    closeEditor();
-    setPublishing(false);
-    setDescribing(false);
+  function openEditor(kind: EditorKind | ShapeKind, attribute: string, index?: number) {
     setEditor({ kind, attribute, index });
+    setPending(null);
+    setPendingEffect("");
+    setEditorError("");
+    setMenu(null);
+  }
+
+  function closeEditor() {
+    setEditor(null);
+    setPending(null);
+    setPendingEffect("");
+    setEditorError("");
+  }
+
+  async function addFromEditor(step: TransformStep) {
+    const next = editor?.index !== undefined
+      ? steps.map((s, i) => (i === editor.index ? step : s))
+      : [...steps, step];
+    setPending(null);
+    if (await apply(next, { added: editor?.index === undefined })) closeEditor();
   }
 
   function editStep(i: number) {
     const s = steps[i];
     const kind = editorFor(s);
-    if (kind) open(kind, s.attribute || s.new_attribute || String(s.params?.label ?? s.params?.source ?? ""), i);
-  }
-
-  async function addFromEditor(step: TransformStep) {
-    const i = editor?.index;
-    const next = i === undefined ? [...steps, step] : steps.map((s, j) => (j === i ? step : s));
+    if (!kind) return;
+    setEditor({ kind, attribute: s.attribute || s.new_attribute || String(s.params?.label ?? s.params?.source ?? ""), index: i });
     setPending(null);
-    if (await apply(next, { added: i === undefined })) closeEditor();
   }
 
   async function undo() {
-    const before = history[history.length - 1];
-    if (!before) return;
+    const prev = history[history.length - 1];
+    if (!prev) return;
     setBusy(true);
-    closeEditor();
     try {
-      const saved = await api.saveScript(id, before);
+      const saved = await api.saveScript(id, prev);
       setHistory((h) => h.slice(0, -1));
       setSteps(saved.steps);
       setLabels(saved.labels);
       setCommitted(saved.committed_steps);
       setEffects({});
-      setError("");
-      setBadStep(null);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -290,20 +301,23 @@ function Wrangle({ id }: { id: string }) {
     }
   }
 
-  function move(i: number, by: -1 | 1) {
+  function move(i: number, dir: -1 | 1) {
+    const j = i + dir;
+    if (j < 0 || j >= steps.length) return;
     const next = [...steps];
-    [next[i], next[i + by]] = [next[i + by], next[i]];
-    closeEditor();
+    [next[i], next[j]] = [next[j], next[i]];
     apply(next);
   }
 
-  async function useInAnalyze() {
+  async function commit() {
     setBusy(true);
     setNotice("");
     try {
       const s = await api.commitScript(id, steps);
       setCommitted(s.committed_steps);
-      setNotice(steps.length ? `Analyze and dashboards now show this data set after ${plural(steps.length, "step")}.` : "Analyze and dashboards show the source data again.");
+      setNotice(steps.length
+        ? `Analyze and dashboards now show this data set after ${steps.length} step${steps.length > 1 ? "s" : ""}.`
+        : "Analyze and dashboards show the source data again.");
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -311,12 +325,12 @@ function Wrangle({ id }: { id: string }) {
     }
   }
 
-  async function publish(name: string, description: string) {
+  async function createDataset() {
     setBusy(true);
     try {
-      const run = await api.createFromScript(id, steps, name, description);
+      const run = await api.createFromScript(id, steps, newName.trim(), newDesc.trim());
       setRuns((r) => [run, ...r]);
-      setError("");
+      setCreating(false);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -324,145 +338,318 @@ function Wrangle({ id }: { id: string }) {
     }
   }
 
-  async function filterRows(mode: "delete" | "keep") {
-    if (await add({ kind: "filter", params: { mode }, condition: refinements })) setRefinements([]);
+  function filterRecords(mode: "delete" | "keep") {
+    if (!refinements.length) return;
+    const step: TransformStep = { kind: "filter", params: { mode }, condition: refinements };
+    apply([...steps, step], { added: true }).then((ok) => ok && setRefinements([]));
   }
 
-  function filterTo(c: TransformColumn, value: unknown) {
-    const r: Refinement = value === null || value === undefined
-      ? { attribute: c.name, op: "null" } : { attribute: c.name, op: "in", values: [value as string | number | boolean] };
-    setRefinements(replaceFilter(refinements, c.name, r));
+  function refineOn(col: TransformColumn, value: unknown) {
+    if (col.kind === "list" || col.kind === "geo") return;
+    let r: Refinement;
+    if (value === null || value === undefined) r = { attribute: col.name, op: "null" };
+    else if (col.kind === "date") return;
+    else r = { attribute: col.name, op: "in", values: [value as string | number | boolean] };
+    setRefinements([...refinements.filter((x) => x.attribute !== col.name), r]);
   }
 
-  if (!ds || !preview) {
-    return <div className={`page-message${error ? " error" : ""}`}>{error || "Loading…"}</div>;
-  }
+  if (error && !preview && !ds) return <div className="page-message error">{error}</div>;
+  if (!ds) return <div className="page-message">Loading…</div>;
 
-  const last = steps.length - 1;
-  const previewed = new Set(touched(pending));
-  const changed = new Set(!pending && last >= 0 ? touched(steps[last]) : []);
-  const tools = TOOLS.filter((t) => bigquery || !t.bigquery);
-  const tips = suggestions.filter((s) => !dismissed.has(s.id));
-  const latest = runs[0] as TransformRun | undefined;
-  const analyze = `/datasets/${encodeURIComponent(id)}/analyze${refinements.length ? `?r=${encodeURIComponent(JSON.stringify(refinements))}` : ""}`;
-
-  const form = editor && {
-    key: `${editor.kind}:${editor.attribute}:${editor.index ?? "new"}`,
-    props: {
-      datasetId: id, attribute: editor.attribute, columns: stepColumns, refinements,
-      steps: editor.index === undefined ? steps : steps.slice(0, editor.index),
-      initial: editor.index === undefined ? undefined : steps[editor.index],
-      busy: busy || loading, error: editorError,
-      effect: !pending ? "" : loading ? "Previewing…" : pendingEffect ? `Preview: ${pendingEffect}` : "Preview shown in the grid",
-      onPreview: (s: TransformStep) => { setEditorError(""); setPending(s); },
-      onAdd: addFromEditor, onCancel: closeEditor,
-    },
-  };
-  const table = { preview, previewed, changed, editing: editor?.attribute || null, menu: (name: string) => {
-    const column = stepColumns.find((c) => c.name === name);
-    return column && <ColumnMenu column={column} total={preview.total} bigquery={bigquery} busy={busy} onStep={add} onEditor={(kind) => open(kind, name)} />;
-  } };
-  const suggestion = (s: TransformSuggestion) => (
-    <li key={s.id} className="tip">
-      <Icon name="bolt" size={16} />
-      <span className="tip-text"><strong>{s.title}</strong> <span className="muted">{s.detail}</span></span>
-      {s.step
-        ? <button type="button" className="btn small soft" disabled={busy} aria-label={`Apply: ${s.title}`} onClick={() => s.step && add(s.step)}>Apply</button>
-        : <button type="button" className="btn small soft" aria-label={`Open: ${s.title}`} onClick={() => open(s.editor as Kind, s.attribute)}>Open</button>}
-      <button type="button" className="btn small ghost" aria-label={`Dismiss: ${s.title}`} onClick={() => setDismissed(new Set([...dismissed, s.id]))}>Dismiss</button>
-    </li>
-  );
+  const columns = preview?.columns ?? [];
+  const highlightPending = new Set(touched(pending));
+  const lastIndex = steps.length - 1;
+  const highlightLast = new Set(!pending && lastIndex >= 0 && effects[lastIndex] !== undefined ? touched(steps[lastIndex]) : []);
+  const latestRun = runs[0];
+  const total = preview?.total ?? 0;
+  const exploreLink = `/datasets/${encodeURIComponent(id)}/analyze${refinements.length ? `?r=${encodeURIComponent(JSON.stringify(refinements))}` : ""}`;
 
   return (
-    <div className="wrangle">
-      <PageHead title={<DatasetSwitcher id={id} name={ds.name} module="wrangle" />}
-        below={
-          <FilterTrail start={steps.length ? `All rows after ${plural(steps.length, "step")}` : "All rows"} attrs={attrs} refinements={refinements}
-            load={(name) => loadColumn(id, steps, stepColumns.find((c) => c.name === name)!)} trail={trail} loading={counting} onChange={setRefinements}>
-            {refinements.length > 0 && (
-              <div className="row-actions">
-                <button type="button" className="btn small" disabled={busy} onClick={() => filterRows("keep")}>Keep these rows</button>
-                <button type="button" className="btn small" disabled={busy} onClick={() => filterRows("delete")}>Remove these rows</button>
-              </div>
-            )}
-          </FilterTrail>
-        }>
-        <Link className="btn" to={analyze}><Icon name="trend" size={16} />Open in Analyze</Link>
-      </PageHead>
+    <div className="transform">
+      <div className="explore-header">
+        <Link to="/" className="back-link"><Icon name="back" size={16} /> Library</Link>
+        <h1>{ds.name}</h1>
+        <div className="explore-counts">
+          <span><strong>{total.toLocaleString()}</strong> of {(ds.sample_rows ?? 0).toLocaleString()} sampled rows</span>
+          {ds.num_rows !== null && ds.num_rows !== ds.sample_rows && <span className="muted">({formatNumber(ds.num_rows ?? 0)} in source)</span>}
+          <span className="muted">{columns.length} columns</span>
+          {loading && <span className="muted">Updating…</span>}
+        </div>
+        <div className="mode-tabs">
+          <Link to={exploreLink} className="mode-tab"><Icon name="grid" size={15} /> Analyze</Link>
+          <span className="active"><Icon name="wrench" size={15} /> Wrangle</span>
+        </div>
+      </div>
 
-      <div className="wrangle-body">
-        <Steps source={ds.name} sourceNote={`${sourceLabel(ds)}, sample of ${plural(ds.sample_rows ?? 0, "row")}`}
-          steps={steps} labels={labels} effects={effects} bad={badStep} editing={editor?.index} previewing={!!pending && editor?.index === undefined}
-          busy={busy} canUndo={history.length > 0} sqlShown={showSql} onUndo={undo} onSql={() => setShowSql(!showSql)}
-          onEdit={editStep} canEdit={(s) => !!editorFor(s)} onMove={move}
-          onDelete={(i) => { closeEditor(); apply(steps.filter((_, j) => j !== i)); }}
-          add={
-            <Popover className="link" role="menu" panelLabel="Add a step" button="Add a step">
-              {tools.map((t) => <MenuItem key={t.kind} icon={t.icon} onClick={() => open(t.kind)}>{t.label}</MenuItem>)}
-              {llm && <MenuItem icon="sparkle" onClick={() => { closeEditor(); setPublishing(false); setDescribing(true); }}>Describe a change</MenuItem>}
-              <p className="muted small panel-foot">Choose a column in the grid for steps that change that column.</p>
-            </Popover>
-          }>
-          <p className="muted small">Result: {plural(trail?.total ?? preview.total, "row")}, {plural(stepColumns.length, "column")}</p>
-          <button type="button" className="btn primary" disabled={!steps.length}
-            onClick={() => { closeEditor(); setPublishing(true); }}><Icon name="upload" size={16} />Publish data set</button>
-          <button type="button" className="btn ghost" onClick={useInAnalyze} disabled={busy || (!steps.length && !committed)}
-            title="Show these steps in Analyze and on dashboards, without making a new table"><Icon name="trend" size={16} />Use in Analyze only</button>
-          {committed > 0 && <p className="muted small">Analyze uses {committed === steps.length ? "all" : `the first ${committed} of`} {plural(steps.length, "step")}.</p>}
-          {latest && !publishing && <p className="small"><RunState run={latest} /></p>}
-        </Steps>
+      <div className="refine-bar">
+        <span className="refine-label">Filtered by</span>
+        {refinements.length === 0 && <span className="muted small">Nothing yet. Click a value in the grid to filter.</span>}
+        {refinements.map((r, i) => (
+          <span key={`${r.attribute}${i}`} className="chip refine-chip">
+            <strong>{r.attribute}:</strong> {filterLabel(r)}
+            <button onClick={() => setRefinements(refinements.filter((_, j) => j !== i))} aria-label={`Remove filter on ${r.attribute}`}>×</button>
+          </span>
+        ))}
+        {refinements.length > 0 && <button className="link small" onClick={() => setRefinements([])}>Clear all</button>}
+        {refinements.length > 0 && preview && <span className="muted small refine-share">{percent(total, ds.sample_rows ?? total)} of sampled rows</span>}
+      </div>
 
-        <main className="panel wrangle-main">
-          {publishing ? (
-            <>
-              {error && <p className="inline-error" role="alert">{error}</p>}
-              <PublishPanel steps={steps.length} rows={ds.num_rows} runs={runs} busy={busy} onPublish={publish}
-                suggestedName={`${id.split(".").pop() ?? "data"}_clean`.replace(/\W/g, "_")}
-                onRun={(run) => setRuns((r) => [run, ...r])} onClose={() => setPublishing(false)} />
-            </>
-          ) : (
-            <>
-              {editor && form ? (isShape(editor.kind)
-                ? <ShapeEditor key={form.key} kind={editor.kind} bigquery={bigquery} {...form.props} />
-                : <StepEditor key={form.key} kind={editor.kind} {...form.props} />
-              ) : (
-                <div className="wrangle-tools" role="toolbar" aria-label="Add a step">
-                  {tools.map((t, i) => (
-                    <button key={t.kind} type="button" className={`btn small ${i ? "ghost" : "soft"}`} onClick={() => open(t.kind)}><Icon name={t.icon} size={15} />{t.label}</button>
-                  ))}
-                  {llm && <button type="button" className={`btn small ghost${describing ? " on" : ""}`} aria-pressed={describing} onClick={() => { setPending(null); setDescribing(!describing); }}><Icon name="sparkle" size={15} />Describe a change</button>}
-                  <span className="spacer" />
-                  <Popover className="icon-btn" role="menu" align="right" label="Grid options" button={<Icon name="more" size={18} />}>
-                    <MenuItem icon="text" onClick={() => setSpaces(!spaces)}>{spaces ? "Hide spaces" : "Show spaces in text"}</MenuItem>
-                    <MenuItem icon={view === "grid" ? "list" : "table"} onClick={() => setView(view === "grid" ? "list" : "grid")}>{view === "grid" ? "Show a list of columns" : "Show the rows"}</MenuItem>
-                  </Popover>
-                </div>
-              )}
-              {describing && !editor && (
-                <AssistPanel datasetId={id} steps={steps} busy={busy} onClose={() => setDescribing(false)} onPreview={setPending}
-                  onAdd={(list) => apply([...steps, ...list], { added: true })} />
-              )}
-              {error && <p className="inline-error" role="alert">{error}</p>}
-              {notice && <p className="notice" role="status">{notice}</p>}
-              {tips.length > 0 && !editor && (
-                <div className="tips">
-                  <ul aria-label="Suggestions">{(allSuggestions ? tips : tips.slice(0, 1)).map(suggestion)}</ul>
-                  {tips.length > 1 && (
-                    <button type="button" className="link small" aria-expanded={allSuggestions} onClick={() => setAllSuggestions(!allSuggestions)}>
-                      {allSuggestions ? "Show one" : plural(tips.length - 1, "more suggestion")}
-                    </button>
-                  )}
-                </div>
-              )}
-              {showSql && <pre className="sql-box" aria-label="SQL for these steps">{preview.sql}</pre>}
-              {view === "grid" ? <Grid {...table} spaces={spaces} onValue={filterTo} /> : <ColumnTable {...table} />}
-              <p className="grid-foot muted small" aria-live="polite">
-                {loading ? "Updating…" : pending ? "Preview. The columns that change are tinted."
-                  : `First ${plural(preview.rows.length, "row")} of the sample.${changed.size ? " Columns from the last step are tinted." : ""}`}
-              </p>
-            </>
+      <div className="transform-body">
+        <div className="transform-main">
+          {editor && SHAPE_KINDS.includes(editor.kind as ShapeKind) && (
+            <ShapeEditor
+              key={`${editor.kind}:${editor.attribute}:${editor.index ?? "new"}`}
+              datasetId={id}
+              kind={editor.kind as ShapeKind}
+              attribute={editor.attribute}
+              columns={scriptColumns}
+              steps={editor.index !== undefined ? steps.slice(0, editor.index) : steps}
+              refinements={refinements}
+              bigquery={bigquery}
+              initial={editor.index !== undefined ? steps[editor.index] : undefined}
+              busy={busy || loading}
+              error={editorError}
+              effect={pending ? (loading ? "Previewing…" : pendingEffect ? `Preview: ${pendingEffect}` : "Preview shown in the grid") : ""}
+              onPreview={(s) => { setEditorError(""); setPending(s); }}
+              onAdd={addFromEditor}
+              onCancel={closeEditor}
+            />
           )}
-        </main>
+          {editor && !SHAPE_KINDS.includes(editor.kind as ShapeKind) && (
+            <StepEditor
+              key={`${editor.kind}:${editor.attribute}:${editor.index ?? "new"}`}
+              datasetId={id}
+              kind={editor.kind as EditorKind}
+              attribute={editor.attribute}
+              columns={scriptColumns}
+              steps={editor.index !== undefined ? steps.slice(0, editor.index) : steps}
+              refinements={refinements}
+              initial={editor.index !== undefined ? steps[editor.index] : undefined}
+              busy={busy || loading}
+              error={editorError}
+              effect={pending ? (loading ? "Previewing…" : pendingEffect ? `Preview: ${pendingEffect}` : "Preview shown in the grid") : ""}
+              onPreview={(s) => { setEditorError(""); setPending(s); }}
+              onAdd={addFromEditor}
+              onCancel={closeEditor}
+            />
+          )}
+
+          {error && <div className="page-message error inline-error">{error}</div>}
+          {notice && <div className="notice">{notice}</div>}
+
+          {llm && !editor && (
+            <AssistPanel datasetId={id} steps={steps} busy={busy}
+              onPreview={(s) => setPending(s)}
+              onAdd={async (list) => {
+                setNotice("");
+                return apply([...steps, ...list], { added: true });
+              }} />
+          )}
+
+          {suggestions.filter((x) => !dismissed.has(x.id)).length > 0 && (
+            <div className="suggestions">
+              <button className="suggestions-head" onClick={() => setShowSuggestions(!showSuggestions)} aria-expanded={showSuggestions}>
+                <Icon name="wrench" size={14} /> Suggestions ({suggestions.filter((x) => !dismissed.has(x.id)).length})
+                <span className="muted small">Found by checking the sample. No AI is used.</span>
+              </button>
+              {showSuggestions && (
+                <ul className="suggestion-list">
+                  {suggestions.filter((x) => !dismissed.has(x.id)).map((x) => (
+                    <li key={x.id} className="suggestion-card">
+                      <div>
+                        <strong>{x.title}</strong>
+                        <span className="muted small">{x.detail}</span>
+                      </div>
+                      {x.step ? (
+                        <button className="btn small primary" disabled={busy} aria-label={`Apply: ${x.title}`}
+                          onClick={() => x.step && addQuick(x.step)}>Apply</button>
+                      ) : (
+                        <button className="btn small" aria-label={`Open: ${x.title}`}
+                          onClick={() => openEditor(x.editor as ShapeKind, x.attribute)}>Open…</button>
+                      )}
+                      <button className="icon-btn" aria-label={`Dismiss: ${x.title}`}
+                        onClick={() => setDismissed(new Set([...dismissed, x.id]))}><Icon name="close" size={14} /></button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          <div className="grid-toolbar">
+            <h2>Data grid</h2>
+            {pending ? <span className="muted small"><span className="swatch preview" /> Preview: highlighted columns change</span>
+              : <span className="muted small">First {preview?.rows.length ?? 0} rows of the sample after the steps</span>}
+            <div className="spacer" />
+            <button className={`toggle${whitespace ? " on" : ""}`} onClick={() => setWhitespace(!whitespace)}>Show whitespace</button>
+            <button className="toggle" onClick={() => openEditor("custom", "")}><Icon name="plus" size={14} /> Add column</button>
+            <button className="toggle" onClick={() => openEditor("dedupe", "")}>Remove duplicates</button>
+            <button className="toggle" onClick={() => openEditor("aggregate", "")}>Aggregate</button>
+            <button className="toggle" onClick={() => openEditor("validate", "")}>Validation rule</button>
+            <button className="toggle" onClick={() => openEditor("join", "")}>Join</button>
+            <button className="toggle" onClick={() => openEditor("enrich", "")}>Enrich text</button>
+            {bigquery && <button className="toggle" onClick={() => openEditor("predict", "")}>Predict</button>}
+            {bigquery && <button className="toggle" onClick={() => openEditor("extract", "")}>Extract from text</button>}
+            <button className="toggle" disabled={!refinements.length || busy} onClick={() => filterRecords("delete")}
+              title={refinements.length ? "Delete the rows that match the filters" : "Filter the data first"}>Delete rows</button>
+            <button className="toggle" disabled={!refinements.length || busy} onClick={() => filterRecords("keep")}
+              title={refinements.length ? "Keep only the rows that match the filters" : "Filter the data first"}>Keep rows</button>
+            <div className="view-switch">
+              <button className={view === "grid" ? "active" : ""} onClick={() => setView("grid")} title="Grid" aria-label="Grid"><Icon name="table" size={16} /></button>
+              <button className={view === "list" ? "active" : ""} onClick={() => setView("list")} title="Column list" aria-label="Column list"><Icon name="list" size={16} /></button>
+            </div>
+          </div>
+
+          {view === "grid" ? (
+            <div className="data-grid-wrap" ref={gridRef}>
+              <table className="data-grid">
+                <thead>
+                  <tr>
+                    {columns.map((c) => {
+                      const present = total ? (total - c.nulls) / total : 0;
+                      const cls = highlightPending.has(c.name) ? " preview" : highlightLast.has(c.name) ? " changed" : "";
+                      return (
+                        <th key={c.name} className={cls}>
+                          <div className="col-head">
+                            <span className="type-badge" title={c.bq_type}>{TYPE_BADGE[c.kind] ?? "?"}</span>
+                            <span className="col-name" title={c.name}>{c.name}</span>
+                            <button className="icon-btn col-menu-btn" onClick={() => setMenu(menu === c.name ? null : c.name)}
+                              aria-label={`Change ${c.name}`} aria-haspopup="menu" aria-expanded={menu === c.name}>
+                              <Icon name="chevron" size={14} />
+                            </button>
+                          </div>
+                          <div className="fill-bar" title={`${percent(total - c.nulls, total)} present`}>
+                            <span style={{ width: `${present * 100}%` }} />
+                          </div>
+                          {menu === c.name && (
+                            <ColumnMenu column={c} bigquery={bigquery} onClose={() => setMenu(null)}
+                              onQuick={addQuick} onEditor={(k) => openEditor(k, c.name)} />
+                          )}
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody>
+                  {(preview?.rows ?? []).map((row, i) => (
+                    <tr key={i}>
+                      {columns.map((c) => {
+                        const v = row[c.name];
+                        const cls = highlightPending.has(c.name) ? "preview" : highlightLast.has(c.name) ? "changed" : "";
+                        let text = v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : formatValue(v);
+                        if (c.kind === "number" && typeof v === "number") text = String(v);
+                        if (whitespace && typeof v === "string") text = showSpaces(v);
+                        return (
+                          <td key={c.name} className={`${cls}${c.kind === "number" ? " num" : ""}${v === null || v === undefined ? " missing" : ""}`}
+                            onClick={() => refineOn(c, v)} title={c.kind === "date" ? undefined : "Click to filter on this value"}>
+                            {text}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {preview && !preview.rows.length && <div className="page-message">No rows.</div>}
+            </div>
+          ) : (
+            <div className="attr-table-wrap">
+              <table className="attr-table">
+                <thead><tr><th>Column</th><th>Type</th><th>BigQuery type</th><th>Present</th><th>Unique values (approx.)</th><th /></tr></thead>
+                <tbody>
+                  {columns.map((c) => (
+                    <tr key={c.name} className={highlightPending.has(c.name) ? "preview" : ""}>
+                      <td className="attr-name">{c.name}</td>
+                      <td>{KIND_LABELS[c.kind] ?? c.kind}</td>
+                      <td className="muted">{c.bq_type}</td>
+                      <td className="num">{percent(total - c.nulls, total)}</td>
+                      <td className="num">{c.distinct?.toLocaleString() ?? ""}</td>
+                      <td style={{ position: "relative" }}>
+                        <button className="btn small" onClick={() => setMenu(menu === c.name ? null : c.name)} aria-label={`Change ${c.name}`}>Change <Icon name="chevron" size={12} /></button>
+                        {menu === c.name && <ColumnMenu column={c} bigquery={bigquery} onClose={() => setMenu(null)} onQuick={addQuick} onEditor={(k) => openEditor(k, c.name)} />}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <aside className="script-panel">
+          <h2>Steps</h2>
+          <p className="muted small">These run on the {(ds.sample_rows ?? 0).toLocaleString()}-row sample. Publish a data set to run them on all {formatNumber(ds.num_rows ?? 0)} rows.</p>
+          {steps.length === 0 && !pending && <p className="muted small script-empty">No steps yet. Open a column's menu to add one.</p>}
+          <ol className="script-steps">
+            {steps.map((s, i) => (
+              <li key={i} className={`${i === badStep ? "bad" : ""}${editor?.index === i ? " editing" : ""}`}>
+                <div className="step-line">
+                  <span className="step-label">{labels[i] ?? s.kind}</span>
+                  {i < committed && <span className="step-tag" title="Analyze and dashboards use this step">in use</span>}
+                </div>
+                {effects[i] && <div className="muted small">{effects[i]}</div>}
+                <div className="step-actions">
+                  <button className="icon-btn" onClick={() => move(i, -1)} disabled={i === 0 || busy} aria-label="Move up"><Icon name="up" size={13} /></button>
+                  <button className="icon-btn" onClick={() => move(i, 1)} disabled={i === steps.length - 1 || busy} aria-label="Move down"><Icon name="down" size={13} /></button>
+                  <button className="link small" onClick={() => editStep(i)} hidden={!editorFor(s)}>Edit</button>
+                  <button className="icon-btn" onClick={() => apply(steps.filter((_, j) => j !== i))} disabled={busy} aria-label="Delete step"><Icon name="trash" size={13} /></button>
+                </div>
+              </li>
+            ))}
+            {pending && (
+              <li className="pending">
+                <div className="step-line"><span className="step-label">New step</span><span className="step-tag preview">preview</span></div>
+              </li>
+            )}
+          </ol>
+          <div className="script-buttons">
+            <button className="btn small" onClick={undo} disabled={!history.length || busy}><Icon name="undo" size={13} /> Undo</button>
+            <button className="btn small" onClick={() => setShowSql(!showSql)}><Icon name="code" size={13} /> {showSql ? "Hide SQL" : "Show SQL"}</button>
+          </div>
+          {showSql && preview && <pre className="sql-box">{preview.sql}</pre>}
+
+          <div className="spacer" />
+          <button className="btn wide" onClick={commit} title="Show these steps in Analyze and on dashboards, without making a new table"
+            disabled={busy || (!steps.length && committed === 0)}>
+            Use in Analyze only
+          </button>
+          {committed > 0 && <p className="muted small">Analyze uses {committed === steps.length ? "all" : `the first ${committed} of`} {steps.length} {steps.length === 1 ? "step" : "steps"}.</p>}
+          <button className="btn primary wide" onClick={() => setCreating(true)} disabled={busy || !steps.length}>Publish data set…</button>
+
+          {creating && (
+            <div className="create-box">
+              <label>Name <input value={newName} onChange={(e) => setNewName(e.target.value)} /></label>
+              <label>Description <input value={newDesc} onChange={(e) => setNewDesc(e.target.value)} placeholder="Optional" /></label>
+              <p className="muted small">Runs the steps on the full source table with Dataform. The new data set is added to the Library when the run finishes.</p>
+              <div className="editor-buttons">
+                <button className="btn small" onClick={() => setCreating(false)}>Cancel</button>
+                <button className="btn small primary" onClick={createDataset} disabled={busy || !newName.trim()}>Publish</button>
+              </div>
+            </div>
+          )}
+
+          <div className="dataform-box">
+            <h3>Published data set</h3>
+            {latestRun ? (
+              <>
+                <code>{latestRun.sqlx_path}</code>
+                <div className={`run-state ${latestRun.state}`}>
+                  {latestRun.state === "running" && "Running…"}
+                  {latestRun.state === "starting" && "Starting…"}
+                  {latestRun.state === "succeeded" && <>Published. <Link to={`/datasets/${encodeURIComponent(latestRun.target_table)}/analyze`}>Analyze {latestRun.name}</Link></>}
+                  {latestRun.state === "failed" && <>Failed: {latestRun.error}</>}
+                  {latestRun.state === "cancelled" && "Cancelled"}
+                </div>
+                <button className="link small" onClick={() => setSqlxRun(sqlxRun ? null : latestRun)}>{sqlxRun ? "Hide SQLX" : "Show SQLX"}</button>
+                {sqlxRun && <pre className="sql-box">{sqlxRun.sqlx}</pre>}
+                {runs.length > 1 && <p className="muted small">{runs.length - 1} earlier run{runs.length > 2 ? "s" : ""}</p>}
+                {runs.some((r) => r.state === "succeeded" && r.target_table === latestRun.target_table) && (
+                  <ScheduleBox table={latestRun.target_table} onRun={(run) => setRuns((r) => [run, ...r])} />
+                )}
+              </>
+            ) : <p className="muted small">Not published yet.</p>}
+          </div>
+        </aside>
       </div>
     </div>
   );

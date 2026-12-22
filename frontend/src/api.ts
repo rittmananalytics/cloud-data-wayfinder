@@ -158,12 +158,6 @@ export interface PreviewBlock {
   beside: boolean | null;
 }
 
-/** Rows in the data set, then the rows left after each filter in turn. */
-export interface Trail {
-  total: number;
-  counts: number[];
-}
-
 export type PinKind = "dataset" | "project" | "shared";
 export interface Pin { kind: PinKind; ref: string; name: string }
 
@@ -673,10 +667,6 @@ export const workspace = {
 };
 
 export const api = {
-  trail: (id: string, refinements: Refinement[]) =>
-    call<Trail>(`/datasets/${enc(id)}/trail`, { method: "POST", body: JSON.stringify({ refinements }) }),
-  scriptTrail: (id: string, steps: TransformStep[], refinements: Refinement[]) =>
-    call<Trail>(`/datasets/${enc(id)}/transform/trail`, { method: "POST", body: JSON.stringify({ steps, refinements }) }),
   search: (params: Record<string, string>) =>
     call<SearchResult>(`/datasets?${new URLSearchParams(params)}`),
   detail: (id: string) => call<DatasetDetail>(`/datasets/${enc(id)}`),
@@ -864,11 +854,6 @@ export function formatCount(n: number | null | undefined): string {
   if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
   if (n >= 1e7) return `${(n / 1e6).toFixed(1)}M`;
   return n.toLocaleString();
-}
-
-/** "1 row", "12,000 rows". */
-export function plural(n: number | null | undefined, one: string, many = `${one}s`): string {
-  return `${formatCount(n)} ${n === 1 ? one : many}`;
 }
 
 export interface Paged<T> { items: T[]; next_page_token: string }
