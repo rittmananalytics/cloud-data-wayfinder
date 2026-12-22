@@ -1,10 +1,16 @@
 # Library
 
-The Library lists every data set you have added.
+The Library holds every data set you have added. It opens on the ones you are most likely to want.
 
 ![The Library](../images/library.png)
 
-**Pick up where you left off** shows your recent work. Choose a card to go back to it.
+| Part | What it shows |
+|---|---|
+| **Pick up where you left off** | Your recent work. Choose a card to go back to it |
+| **Recently viewed** | The last 8 data sets you opened |
+| **Most popular** | The 8 data sets that people open most |
+
+Choose **All** at the top right to see every data set. Choose **Recent and popular** to go back.
 
 Each data set has a card with its name, description, source, rows, columns, how many times it was opened and when it last changed. A calendar means it has dates, and a pin means it has places. **New** marks data sets added in the last 7 days.
 
@@ -12,13 +18,13 @@ Each data set has a card with its name, description, source, rows, columns, how 
 
 | Control | What it does |
 |---|---|
-| Filter box | Finds words in names, descriptions, tags and column names |
+| Filter box | Searches every data set. Finds words in names, descriptions, tags and column names |
 | **Source** | Kind of source, and the BigQuery dataset or bucket it is stored in |
 | **Contains** | Data sets with dates or places |
 | **Tags** | Tags that you have added |
 | **Rows and columns** | A smallest and largest size |
-| **All**, **Recent**, **Popular** | Every data set, the ones you opened last, or the ones that people open most |
-| **Sort** | By name, last updated, most rows or most viewed |
+| **Recent and popular**, **All** | The view the Library opens on, or every data set |
+| **Sort** | In **All**: by name, last updated, most rows or most viewed |
 
 ## Previewing rows
 
@@ -28,7 +34,7 @@ Choose **Preview** on a card to see the first rows of a data set in the middle o
 
 ## Details of a data set
 
-Choose a card to open its details under it, across the page. The arrows go to the data set before or after. Choose the card again to close them.
+Choose a card to open its details under it, across the page. **Analyze**, **Wrangle** and **Add to dashboard** are at the top right. The arrows go to the data set before or after. Choose the card again to close them.
 
 ![Details of a data set](../images/library-details.png)
 

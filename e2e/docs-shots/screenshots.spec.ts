@@ -176,7 +176,7 @@ test.describe.serial("Screenshots for the documentation", () => {
     await open(page, `/?ds=${enc(ridesId)}`);
     await settled(page);
     await shot(page, "library-details");
-    await open(page, "/");
+    await open(page, "/?view=all");
     await page.getByRole("button", { name: "Preview rides", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Preview of rides" }).locator("tbody tr").first()).toBeVisible();
     await settled(page);

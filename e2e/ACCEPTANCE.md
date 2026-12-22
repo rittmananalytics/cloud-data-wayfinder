@@ -15,7 +15,7 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | LIB-05 | The details open under the card and show facts, columns, first rows and related data sets | `01-library.spec.ts` |
 | LIB-06 | Tags can be added, used as a filter and removed | `01-library.spec.ts` |
 | LIB-07 | The size filter and Sort narrow and order the cards | `01-library.spec.ts` |
-| LIB-08 | Recent and Popular list the data sets opened, and recent work can be picked up again | `01-library.spec.ts` |
+| LIB-08 | The Library opens on recent work, recently viewed and most popular data sets, and All shows the rest | `01-library.spec.ts` |
 | LIB-09 | A pinned data set is in the menu on every page | `01-library.spec.ts` |
 | LIB-10 | The page fits the window, even with long names | `01-library.spec.ts` |
 

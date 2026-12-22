@@ -22,7 +22,7 @@ Old addresses and bookmarks open the new pages.
 ### Changed
 
 - **Look.** White work area, indigo accent, square corners, and the four areas as tabs along the top.
-- **Library.** Cards with filters above them. The details of the chosen data set open under its card, and **Preview** shows its first rows in the middle of the page.
+- **Library.** Opens on your recent work, recently viewed and most popular data sets; **All** shows every data set. Cards with filters above them. The details of the chosen data set open under its card, and **Preview** shows its first rows in the middle of the page.
 - **Filters.** One filter row on every page. It shows each filter in order, with the number of rows left after it.
 - **Analyze.** One row for each column, with its distribution, how full it is and a typical value. Charts and Insights are tabs on the same page.
 - **Wrangle.** The steps are listed on the left as a path. A column heading opens a menu of the steps that suit it, and their forms open above the grid.
