@@ -1,52 +1,29 @@
 # Insights
 
-Insights finds patterns in a data set. Open a data set in Analyze and choose **Insights**.
+Insights finds patterns in a data set. Open the data set in Analyze and choose **Insights** in the toolbar. The panel opens above the tiles.
 
 ![Outliers by group](../images/insights.png)
 
-1. Choose the kind of insight on the left.
-2. Change the highlighted words in the sentence.
-3. Choose **Run**.
+It works on the sample. Forecast, Anomalies over time and Key drivers use BigQuery AI functions and need BigQuery; in local mode only **Outliers by group** is available. Each tab runs on the rows left after your filters.
 
-It uses the rows left after your [filters](filters.md).
-
-| Kind | What it does | Needs |
+| Tab | What it does | Inputs |
 |---|---|---|
-| **Forecast** | Continues a measure into the future, with a range it should fall in | BigQuery, a date column |
-| **Anomalies over time** | Marks recent periods that do not fit the pattern before them | BigQuery, a date column |
-| **Outliers by group** | Finds groups, such as suppliers, that are far from the rest | Nothing more |
-| **Key drivers** | Finds the segments that explain a difference | BigQuery |
+| **Forecast** | Forecasts a measure forward with `AI.FORECAST`, with a prediction interval | Date column, measure, grain (day, week, month and so on), periods ahead |
+| **Anomalies over time** | Marks periods that fall outside the expected range, with `AI.DETECT_ANOMALIES` | Date column, measure, grain |
+| **Outliers by group** | Finds the values of a column (for example each supplier) whose measure is far from the others | Column to group by, measure, sensitivity, minimum rows per group |
+| **Key drivers** | Finds the segments that differ most between two groups, with `AI.KEY_DRIVERS` | Compare filtered rows with the rest, or after a date with before it; up to 6 columns to break down by; a measure |
 
-The first, second and fourth use the BigQuery functions `AI.FORECAST`, `AI.DETECT_ANOMALIES` and `AI.KEY_DRIVERS`. Google charges for them as queries. They are not available in local mode.
-
-## Forecast
-
-Choose a measure, a period (day, week, month, quarter or year), the date column and how far ahead to look. The chart shows the history, the forecast and the range that 90% of results should fall in. The table lists the values.
-
-## Anomalies over time
-
-This checks the latest quarter of the periods against the ones before. A period is marked when it is outside the range expected from the pattern.
-
-It works only on a series over time. To find a supplier, city or product that stands out, use Outliers by group.
+Choose **Run**. **Close** hides the panel. Point at the chart to see values. Missing values in a break-down column show as **(missing)**.
 
 ## Outliers by group
 
-Choose what to group by, a measure, and the sensitivity. Wayfinder works out the measure for each group and compares it with the median of them all. The score is the distance from the median in typical spreads. High sensitivity marks a score of 2.5 or more, normal 3.5 and low 5, above or below.
-
-The table lists the groups furthest from the median first, with the typical range shaded.
+`AI.DETECT_ANOMALIES` only works on a time series: it learns the pattern of a measure over time and checks the latest periods against it. To find a supplier, city or product that stands out, use **Outliers by group**. It works out the measure for each value of the column, such as the sum of spend per supplier, then compares each one with the median of all of them. The score is how far a value is from the median, in typical spreads (a robust z-score, based on the median absolute deviation, so one very large value does not hide the others). **Sensitivity** sets the score that counts as an outlier: High 2.5, Normal 3.5, Low 5. The table shows the values furthest from the median first, with the typical range shaded and outliers marked **High** or **Low**.
 
 Two tips:
 
-- With an average, set the fewest rows in a group, so that groups with one or two rows do not stand out by chance.
-- Totals and counts often mark the largest groups because they are large. To find unusual behaviour and not size, use an average, such as the average invoice for each supplier.
+- With **Average** of a measure, set **Min. rows** so that groups with only one or two rows do not show as outliers by chance.
+- Sums and counts per group are often skewed: a few large suppliers can look like outliers simply because they are large. To find unusual behaviour rather than size, use an average, such as the average invoice value per supplier.
 
-## Key drivers
+Outliers by group needs no model and no AI function, so it is quick, has no extra charge beyond the query, and also works in local mode.
 
-Choose a measure and what to compare:
-
-- the filtered rows with the rest, or
-- the rows after a date with the rows before it.
-
-Then choose up to 6 columns to break the difference down by. The result lists the segments that differ most. **Unexpected** is the part of a segment's difference that the larger segments around it do not explain. Missing values show as **(missing)**.
-
-The measure must be a count or a total.
+BigQuery charges for the `AI` functions. See [Fixing problems](fixing-problems.md#insights) if a run fails.

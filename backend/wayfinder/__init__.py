@@ -1,3 +1,3 @@
 """Wayfinder: open-source data discovery for BigQuery and Google Cloud Storage."""
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"

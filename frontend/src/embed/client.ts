@@ -1,4 +1,4 @@
-import type { ChartResult, ExploreResult, Page, ProjectLink, RecordsResult, RefinementMap, Trail } from "../api";
+import type { ChartResult, ExploreResult, Page, ProjectLink, RecordsResult, RefinementMap } from "../api";
 
 /** Data sets are named d1, d2 and so on here: the browser never learns the names of the tables. */
 export interface EmbedView {
@@ -65,7 +65,6 @@ async function call<T>(path: string, body?: unknown, again = true): Promise<T> {
 export const client = {
   view: () => call<EmbedView>("/view"),
   columns: (dataset: string, filters: RefinementMap) => call<ExploreResult>(`/datasets/${dataset}/columns`, { filters }),
-  trail: (dataset: string, filters: RefinementMap) => call<Trail>(`/datasets/${dataset}/trail`, { filters }),
   chart: (item: string, filters: RefinementMap) => call<ChartResult>(`/items/${encodeURIComponent(item)}`, { filters }),
   records: (item: string, filters: RefinementMap, page: { sort?: string | null; descending?: boolean; offset: number }) =>
     call<RecordsResult>(`/items/${encodeURIComponent(item)}`, { filters, ...page }),

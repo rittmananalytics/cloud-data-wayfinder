@@ -1,11 +1,11 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { APIRequestContext, Locator, Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { apiURL, citiesId, londonId, ridesId } from "../env";
-import { changeColumn, editPanel, enc, expect, filtered, menu, open, result, steps, test, tool, trail, waitReady } from "../fixtures";
+import { enc, expect, open, test, waitReady } from "../fixtures";
 
 const OUT = "../docs/images";
-const shot = (page: Page, name: string, part?: Locator) => (part ?? page).screenshot({ path: `${OUT}/${name}.png`, animations: "disabled" });
+const shot = (page: Page, name: string) => page.screenshot({ path: `${OUT}/${name}.png`, animations: "disabled" });
 const settled = async (page: Page) => {
   await page.waitForLoadState("networkidle");
   await page.mouse.move(700, 2);
@@ -23,6 +23,15 @@ const STEPS = [
   { kind: "custom", new_attribute: "price_per_km", params: { expression: "ROUND(price / NULLIF(distance_km, 0), 2)", type: "FLOAT64" } },
   { kind: "filter", params: { mode: "keep", expression: "NOT is_cancelled" } },
 ];
+
+const tile = (page: Page, name: string) =>
+  page.locator(".tile", { has: page.locator(".tile-title", { hasText: new RegExp(`^${name}$`) }) });
+const card = (page: Page, name: string) =>
+  page.locator("article.card", { has: page.locator("h3", { hasText: new RegExp(`^${name}$`) }) }).first();
+const columnMenu = (page: Page, name: string) => page.getByRole("button", { name: `Change ${name}`, exact: true });
+const menuItem = (page: Page, label: string) =>
+  page.getByRole("menu").getByRole("button", { name: new RegExp(`^${label}\\s*›?$`) });
+const filtered = (path: string) => `${path}?r=${enc(JSON.stringify({ [ridesId]: london }))}`;
 
 let dashboard = "";
 let host = "";
@@ -88,43 +97,77 @@ test.describe.serial("Screenshots for the documentation", () => {
   });
   test.afterAll(() => { server.close(); });
 
+  test("Library", async ({ page, api }) => {
+    for (const id of [ridesId, ridesId, ridesId, citiesId, citiesId, londonId]) await api.get(`/api/datasets/${enc(id)}`);
+    await open(page, "/");
+    await expect(page.getByRole("list", { name: "Most popular data sets" })).toBeVisible();
+    await settled(page);
+    await shot(page, "library");
+    await open(page, `/?ds=${enc(ridesId)}`);
+    await expect(page.getByRole("region", { name: "Quick look" })).toBeVisible();
+    await settled(page);
+    await shot(page, "library-details");
+    await open(page, "/?view=all");
+    await card(page, "rides").getByRole("button", { name: "Preview" }).click();
+    await expect(page.getByRole("dialog", { name: "Preview of rides" }).locator("tbody tr").first()).toBeVisible();
+    await settled(page);
+    await shot(page, "library-preview");
+    await open(page, "/");
+    await page.getByRole("combobox", { name: "Search" }).fill("cit");
+    await expect(page.getByRole("option", { name: /^cities/ }).first()).toBeVisible();
+    await settled(page);
+    await shot(page, "search");
+    await open(page, "/?view=all");
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    await page.getByRole("checkbox", { name: "Select london_rides" }).or(page.getByRole("checkbox", { name: /london/ })).first().check();
+    await settled(page);
+    await shot(page, "library-select");
+  });
+
+  test("Add data", async ({ page }) => {
+    await open(page, "/?add");
+    const dialog = page.getByRole("dialog", { name: "Add data" });
+    await dialog.getByLabel("Filter data sets").fill("wayfinder_e2e");
+    await dialog.getByRole("list", { name: "BigQuery data sets" }).getByRole("button", { name: /^wayfinder_e2e\b/ }).first().click();
+    await expect(dialog.getByRole("list", { name: "Tables and views" })).toBeVisible();
+    await settled(page);
+    await shot(page, "add-bigquery");
+    await dialog.getByRole("tab", { name: "File upload" }).click();
+    await dialog.getByLabel("File to upload").setInputFiles({ name: "regional_revenue.csv", mimeType: "text/csv", buffer: Buffer.from(CSV) });
+    await dialog.getByRole("button", { name: "Next" }).click();
+    await expect(dialog.getByLabel("Name of column 1")).toHaveValue("region");
+    await settled(page);
+    await shot(page, "add-upload");
+  });
+
   test("Analyze", async ({ page }) => {
     await open(page, `${analyze}?r=${enc(JSON.stringify(london))}`);
+    await expect(page.locator(".tile").first()).toBeVisible();
     await settled(page);
     await shot(page, "analyze");
-    await open(page, `${analyze}?col=price`);
+    await tile(page, "price").locator(".tile-title").click();
+    await expect(page.locator(".detail")).toBeVisible();
     await settled(page);
     await shot(page, "analyze-column");
     await open(page, analyze);
-    await page.getByRole("button", { name: "Make a chart of city" }).click();
-    await page.getByRole("group", { name: "What the chart shows" }).getByRole("button", { name: "number of rows" }).click();
-    const measure = page.getByRole("dialog", { name: "Measure" });
-    await measure.getByRole("button", { name: "Average" }).click();
-    await measure.getByRole("list", { name: "Columns to measure" }).getByRole("button", { name: "price" }).click();
-    await page.getByRole("button", { name: "Split", exact: true }).click();
-    await page.getByRole("list", { name: "Columns to group by" }).getByRole("button", { name: "car", exact: true }).click();
+    await tile(page, "city").getByTitle("Add to chart").click();
     await settled(page);
+    await tile(page, "price").getByTitle("Add to chart").click();
+    await expect(page.locator(".scratchpad svg").first()).toBeVisible();
+    await settled(page);
+    await page.evaluate(() => window.scrollTo(0, 0));
     await shot(page, "analyze-chart");
   });
 
-  test("Filters", async ({ page }) => {
-    await open(page, `${analyze}?r=${enc(JSON.stringify([...london, { attribute: "price", op: "range", lo: 10, hi: 30, inclusive: true }]))}`);
-    await trail(page).getByRole("button", { name: "Add filter" }).click();
-    await page.getByRole("list", { name: "Columns to filter by" }).getByRole("button", { name: "car", exact: true }).click();
-    await page.getByRole("dialog", { name: "Add a filter" }).getByRole("checkbox", { name: "Exec" }).click();
-    await settled(page);
-    await shot(page, "filters");
-  });
-
   test("Insights", async ({ page }) => {
-    await open(page, `${analyze}?tab=insights`);
-    await page.getByRole("tab", { name: /^Outliers by group/ }).click();
-    await page.getByTitle("Group by", { exact: true }).click();
-    await page.getByRole("dialog", { name: "Group by" }).getByRole("button", { name: /^city$/ }).or(page.getByRole("menuitem", { name: /^city$/ })).first().click();
-    await page.getByTitle("Sensitivity", { exact: true }).click();
-    await page.getByRole("dialog", { name: "Sensitivity" }).getByRole("menuitem", { name: "High" }).or(page.getByRole("dialog", { name: "Sensitivity" }).getByRole("button", { name: "High" })).first().click();
-    await page.getByRole("button", { name: "Run", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Result" })).toContainText("London");
+    await open(page, analyze);
+    await page.getByRole("button", { name: "Insights" }).click();
+    const panel = page.getByRole("region", { name: "Insights" });
+    await panel.getByRole("tab", { name: "Outliers by group" }).click();
+    await panel.getByLabel("Group by").selectOption("city");
+    await panel.getByLabel("Sensitivity").selectOption({ label: "High" }).catch(() => undefined);
+    await panel.getByRole("button", { name: "Run" }).click();
+    await expect(panel.locator("table")).toContainText("London");
     await settled(page);
     await shot(page, "insights");
   });
@@ -132,126 +175,76 @@ test.describe.serial("Screenshots for the documentation", () => {
   test("Wrangle", async ({ page, api }) => {
     await api.put(`/api/datasets/${enc(ridesId)}/transform`, { data: { steps: STEPS } });
     await open(page, wrangle);
-    await expect(result(page)).toContainText("rows");
+    await expect(page.locator(".data-grid tbody tr").first()).toBeVisible();
     await settled(page);
     await shot(page, "wrangle");
-    await (await changeColumn(page, "car")).getByRole("menuitem", { name: "Change case" }).click();
+    await columnMenu(page, "car").click();
+    await menuItem(page, "Upper, lower or title case").click();
     await settled(page);
     await shot(page, "wrangle-column");
-    await page.keyboard.press("Escape");
-    await (await changeColumn(page, "rider_note")).getByRole("menuitem", { name: "Find and replace" }).click();
-    await page.getByLabel("Find", { exact: true }).fill("Driver");
-    await page.getByLabel("Replace with").fill("Chauffeur");
-    await page.getByRole("button", { name: "Preview", exact: true }).click();
-    await expect(page.locator(".data-grid thead th.preview")).toContainText("rider_note");
-    await settled(page);
-    await shot(page, "wrangle-replace");
     await open(page, wrangle);
-    await tool(page, "Add column").click();
-    const form = page.getByRole("region", { name: "Formula" });
-    await form.getByRole("textbox", { name: "Formula" }).fill("CASE WHEN price > 30 THEN 'High' ELSE 'Normal' END");
-    await form.getByLabel("Column name").fill("price_band");
-    await form.getByRole("button", { name: "Preview" }).click();
+    await page.getByRole("button", { name: "Add column" }).click();
+    await page.getByLabel("Column name").fill("price_band");
+    await page.getByLabel("Expression").fill("CASE WHEN price > 30 THEN 'High' ELSE 'Normal' END");
+    await page.getByRole("button", { name: "Preview", exact: true }).click();
     await expect(page.locator(".data-grid thead th.preview")).toContainText("price_band");
     await settled(page);
     await shot(page, "wrangle-formula");
-    await form.getByRole("button", { name: "Cancel" }).click();
-    await expect(steps(page)).toHaveCount(3);
-    await page.getByRole("button", { name: "Publish data set" }).click();
-    const publish = page.getByRole("region", { name: "Publish data set" });
-    await publish.getByLabel("Name", { exact: true }).fill("rides_clean");
-    await publish.getByLabel("Description").fill("Completed rides, with the fare for each kilometre");
-    await publish.getByRole("button", { name: "Publish", exact: true }).click();
-    await expect(publish.locator(".run-state")).toContainText("Published.");
+    await open(page, wrangle);
+    await page.getByRole("button", { name: "Publish data set…" }).click();
+    const box = page.locator(".create-box");
+    await box.getByLabel("Name").fill("rides_clean");
+    await box.getByRole("button", { name: "Publish", exact: true }).click();
+    await expect(page.locator(".run-state")).toContainText("Published.");
     await settled(page);
     await shot(page, "wrangle-publish");
     await api.put(`/api/datasets/${enc(ridesId)}/transform`, { data: { steps: [] } });
-  });
-
-  test("Library", async ({ page, api }) => {
-    for (const id of [ridesId, ridesId, ridesId, citiesId, citiesId, londonId]) await api.get(`/api/datasets/${enc(id)}`);
-    await open(page, "/");
-    await settled(page);
-    await shot(page, "library");
-    await open(page, `/?ds=${enc(ridesId)}`);
-    await settled(page);
-    await shot(page, "library-details");
-    await open(page, "/?view=all");
-    await page.getByRole("button", { name: "Preview rides", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Preview of rides" }).locator("tbody tr").first()).toBeVisible();
-    await settled(page);
-    await shot(page, "library-preview");
-    await open(page, "/");
-    await page.getByRole("button", { name: "Search or ask" }).click();
-    await page.getByRole("combobox", { name: "Search" }).fill("cit");
-    await expect(page.getByRole("option", { name: /^cities/ }).first()).toBeVisible();
-    await settled(page);
-    await shot(page, "search");
-  });
-
-  test("Add data", async ({ page }) => {
-    await open(page, "/add");
-    const form = page.getByRole("region", { name: "BigQuery" });
-    await form.getByRole("list", { name: "BigQuery datasets" }).getByRole("button", { name: /^wayfinder_e2e\b(?!_)/ }).click();
-    await expect(form.getByRole("table", { name: "Tables and views" }).locator("tbody tr").first()).toBeVisible();
-    await settled(page);
-    await shot(page, "add-bigquery");
-    await open(page, "/add?from=computer");
-    const upload = page.getByRole("region", { name: "This computer" });
-    await upload.getByLabel("File to upload").setInputFiles({ name: "regional_revenue.csv", mimeType: "text/csv", buffer: Buffer.from(CSV) });
-    await upload.getByLabel("Data set name").fill("Regional revenue");
-    await settled(page);
-    await shot(page, "add-upload");
   });
 
   test("Dashboards", async ({ page }) => {
     await open(page, "/dashboards");
     await settled(page);
     await shot(page, "dashboards");
-    await open(page, filtered(dashboard, { [ridesId]: london }));
+    await open(page, dashboard);
+    await expect(page.locator(".frame svg").first()).toBeVisible();
     await settled(page);
     await shot(page, "dashboard");
-    await open(page, `${dashboard}?edit=1`);
+    await open(page, filtered(dashboard));
+    await expect(page.locator(".refine-chip")).toHaveCount(1);
+    await settled(page);
+    await shot(page, "dashboard-filtered");
     await page.getByRole("button", { name: "Edit Rides by city" }).click();
-    await expect(editPanel(page)).toBeVisible();
+    await expect(page.getByRole("dialog")).toBeVisible();
     await settled(page);
     await shot(page, "dashboard-edit");
   });
 
-  test("Sharing and embedding", async ({ page }) => {
-    await open(page, filtered(dashboard, { [ridesId]: london }));
-    await page.getByRole("button", { name: "Share", exact: true }).click();
-    const drawer = page.getByRole("dialog", { name: "Share Rides overview" });
-    await drawer.getByRole("button", { name: "Save this view" }).click();
-    await drawer.getByLabel("Name").fill("London rides");
-    await drawer.getByRole("button", { name: "Save bookmark" }).click();
-    for (const title of ["London in one page", "Fares in London"]) {
-      await drawer.getByRole("button", { name: "Take a snapshot" }).click();
-      const dialog = page.getByRole("dialog", { name: "Save snapshot" });
+  test("Sharing and embedding", async ({ page, promptAnswers }) => {
+    await open(page, filtered(dashboard));
+    await page.getByRole("tab", { name: /Snapshots/ }).click();
+    for (const [title, button] of [["London in one page", "Snapshot page"], ["Rides by month in London", "Snapshot Rides by month"]]) {
+      await page.getByRole("button", { name: button }).click();
+      const dialog = page.getByRole("dialog", { name: "New snapshot" });
       await dialog.getByLabel("Title").fill(title);
       await dialog.getByLabel("Comment").fill("480 of the 1,200 rides start in London, and the average fare is 29.85.");
       await dialog.getByRole("button", { name: "Save snapshot" }).click();
       await expect(dialog).toHaveCount(0);
     }
-    await settled(page);
-    await shot(page, "share");
-    await drawer.getByRole("button", { name: "Make a gallery" }).click();
-    await drawer.getByLabel("Gallery name").fill("Monday review");
-    await drawer.getByRole("button", { name: "Make gallery" }).click();
-    await expect(page.locator(".slide")).toBeVisible();
+    promptAnswers.push("Monday review");
+    await page.getByRole("button", { name: /New gallery/ }).click();
+    await expect(page.getByRole("dialog", { name: "Gallery" }).locator(".gallery-thumb")).toHaveCount(2);
     await settled(page);
     await shot(page, "gallery");
 
     await open(page, dashboard);
-    await menu(page, "More for Rides by city", "Embed");
+    await page.getByRole("button", { name: "Embed", exact: true }).click();
+    await page.getByRole("button", { name: "Get embed code" }).click();
     await settled(page);
     await shot(page, "embed-code");
-    const form = page.getByRole("form", { name: "Get embed code" });
-    await form.getByLabel("What to embed").selectOption("");
-    await form.getByRole("button", { name: "Create code" }).click();
+    await page.getByRole("form", { name: "Get embed code" }).getByRole("button", { name: "Create code" }).click();
     embed = await page.locator('pre[aria-label^="Code for "]').innerText();
     await page.goto(host);
-    await expect(page.frameLocator("iframe").locator(".number-value").first()).toBeVisible();
+    await expect(page.frameLocator("iframe").locator(".metric-value").first()).toBeVisible();
     await settled(page);
     await shot(page, "embedded");
   });

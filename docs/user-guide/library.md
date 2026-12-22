@@ -1,108 +1,122 @@
 # Library
 
-The Library holds every data set you have added. It opens on the ones you are most likely to want.
+The Library lists every data set you have added. It opens on an overview with **Recently viewed data sets** (your own) and **Most popular data sets** (views by all users).
 
-![The Library](../images/library.png)
+![The Library overview](../images/library.png)
 
-| Part | What it shows |
-|---|---|
-| **Pick up where you left off** | Your recent work. Choose a card to go back to it |
-| **Recently viewed** | The last 8 data sets you opened |
-| **Most popular** | The 8 data sets that people open most |
+- **View all data sets** shows the full list. **Back to overview** returns.
+- A search or a filter always shows the full list of matches.
+- **Sort** (in the full list) orders cards by name, last updated, most viewed or most rows.
 
-Choose **All** at the top right to see every data set. Choose **Recent and popular** to go back.
+The **Dashboards** tab lists your dashboards, and dashboards other users have shared with you. See [Dashboards](dashboards.md).
 
-Each data set has a card with its name, description, source, rows, columns, how many times it was opened and when it last changed. A calendar means it has dates, and a pin means it has places. **New** marks data sets added in the last 7 days.
+## Data set cards
 
-## Finding a data set
+Each card shows the name, description, source, row count and column count. A calendar icon means the data set has dates; a pin means it has locations. **New** marks data sets added in the last 7 days. A status such as **profiling** or **error** shows until profiling finishes.
 
-| Control | What it does |
-|---|---|
-| Filter box | Searches every data set. Finds words in names, descriptions, tags and column names |
-| **Source** | Kind of source, and the BigQuery dataset or bucket it is stored in |
-| **Contains** | Data sets with dates or places |
-| **Tags** | Tags that you have added |
-| **Rows and columns** | A smallest and largest size |
-| **Recent and popular**, **All** | The view the Library opens on, or every data set |
-| **Sort** | In **All**: by name, last updated, most rows or most viewed |
+**Preview** on a card shows the first rows of the data set, with every column, in a window in the middle of the page. Choose 10, 50, 100 or 500 under **Rows to show**. The window also says how many rows the data set has. Close it with × or Escape.
 
-## Previewing rows
+![Previewing rows](../images/library-preview.png)
 
-Choose **Preview** on a card to see the first rows of a data set in the middle of the page. Choose 10, 50, 100 or 500 rows. **Analyze** opens the data set. Escape closes the preview.
+## Quick Look
 
-![Preview of a data set](../images/library-preview.png)
+Click a card to open its Quick Look under the row of cards. The arrows move to the previous or next data set.
 
-## Details of a data set
-
-Choose a card to open its details under it, across the page. **Analyze**, **Wrangle** and **Add to dashboard** are at the top right. The arrows go to the data set before or after. Choose the card again to close them.
-
-![Details of a data set](../images/library-details.png)
+![Quick Look](../images/library-details.png)
 
 | Tab | Contents |
 |---|---|
-| **Overview** | Size, how many cells are filled, the most useful columns, the source, and the dashboards that use it |
-| **Columns** | Every column, with its type, values and missing values |
-| **Preview** | The first rows |
-| **Related** | Data sets that hold a column with the same name and matching values, ready to join |
+| **Data set info** | Tags, description, source, type, location, sample size and status |
+| **Columns** | Each column with its type and profile |
+| **Related data sets** | Data sets with a column of the same name whose values overlap: at least half of the smaller set of distinct values, and at least 3 values, appear in both samples. Free text, true/false, lists and nested records are not compared |
 
-Two columns count as related when at least half of the different values in the smaller one, and at least 3 values, are in both. Long text, yes or no columns, lists and records are not compared.
+Actions: **Analyze**, **Wrangle**, **New dashboard with this data set**, **Preview**, **Re-profile** (take a new sample) and **Remove from Library**.
 
-From here you can edit the description, add and remove tags, and choose **Analyze**, **Wrangle** or **Add to dashboard**. The menu at the end has:
+Add a tag in **Add tag** and press Enter. Remove one with its ×. **Edit description** changes the description.
 
-- **Pin to the menu**, so that the data set is one click away on every page.
-- **Profile again**, which takes a new sample.
-- **Suggest a description**, if a [language model](language-model.md) is turned on.
-- **Remove from the Library**.
+## Filter by
+
+The panel on the left narrows the list:
+
+| Group | Filters by |
+|---|---|
+| Source | BigQuery table, BigQuery view, external table, Cloud Storage files or uploaded files |
+| Contains | Data sets with dates or locations |
+| Tags | Tags added in Quick Look |
+| Number of rows, Number of columns | A minimum, a maximum, or both |
+
+Each filter shows as a chip above the cards. Remove one with its ×, or all with **Clear all**.
+
+## Searching
+
+Type in the search box in the top bar. Suggestions appear as you type, in five groups, with the matching text highlighted:
+
+![Search suggestions](../images/search.png)
+
+| Group | Choosing it |
+|---|---|
+| Library filters | Filters the Library by an original source (BigQuery data set, Cloud Storage bucket or File upload) or a tag |
+| Dashboard filters | Shows the dashboards that use a matching data set |
+| Keyword search | Searches names, descriptions, tags and column names for the words you typed |
+| Dashboards | Opens a matching dashboard. Shows when it was created, by whom, and its data sets |
+| Data sets | Opens a matching data set in Analyze. Shows when it last changed |
+
+Use the arrow keys to move through suggestions and Enter to choose one. Enter with nothing highlighted runs the keyword search. Escape closes the list.
 
 ## Adding data
 
-Choose **Add data**, then where the data is.
+Choose **+ Data set**. The **Add data** dialog has four tabs.
 
-### BigQuery
+### BigQuery dataset
 
-![Adding BigQuery tables](../images/add-bigquery.png)
+![Adding tables from a BigQuery data set](../images/add-bigquery.png)
 
-1. Choose the **Project**. Projects set by your administrator come first, marked **Source**, then every other project you have a role on. If a project is not listed, type its ID and choose **Use project**.
-2. Choose a dataset. Type in **Filter datasets** to narrow the list.
-3. Tick the tables and views you want. Tables you already have are marked **In Library**.
-4. Choose **Add data sets**.
+1. Choose the **Project**. Click the box and type to filter. The list shows the projects your administrator set as sources first (marked **Source**), then every other project you have a role on, loaded page by page. To use a project that is not listed, such as one where you can only read a single data set, type its ID and choose **Use project**. The same project is used on the Cloud Storage files tab to list buckets.
+2. Filter and choose a BigQuery data set. The list loads page by page, so the first data sets show at once.
+3. Tick the tables and views to add, or **Select all tables**. Tables already in the Library are marked **In Library**.
+4. Choose **Add N tables**.
 
-If you know the full name of a table, choose **Add by ID** and enter `project.dataset.table`.
+### BigQuery table
 
-### Cloud Storage
+Type a table or view ID in the form `project.dataset.table` and choose **Add**.
 
-1. Choose a bucket. If you can read a bucket but not list it, type its name under **Bucket to open** and choose **Open**.
-2. Open folders, then choose a file. **Use all … files here** takes every file of the same type in the folder.
-3. Check the files, name, format and BigQuery location. A `*` in the address stands for any text, such as `gs://bucket/path/*.parquet`.
-4. Choose **Add data set**.
+### Cloud Storage files
 
-The files stay where they are, and BigQuery reads them from there. Formats: CSV, JSON, Parquet, ORC, Avro and Iceberg. Iceberg needs a BigLake connection, which your administrator sets.
+1. Choose a bucket, or type its name in **Bucket to open** and choose **Open** (for a bucket you can read but not list).
+2. Open folders, then pick a file, or **Use all .csv files here** (or the matching type) for every file of that type in the folder.
+3. Check the **GCS URI**, **Name**, **Format** and **BigQuery location**. Wildcards such as `gs://bucket/path/*.parquet` are allowed.
+4. Choose **Add**.
 
-### This computer
+Wayfinder creates a BigQuery external table over the files in your working data set. Formats: CSV, JSON, Parquet, ORC, Avro and Iceberg (Iceberg needs a BigLake connection set by your administrator). Google Sheets can be added as external tables too; see [Fixing problems](fixing-problems.md#google-sheets).
 
-Add an Excel (.xlsx), CSV, TSV or TXT file, or a ZIP or GZIP file that holds one of these. The largest size is 30 MB. Put larger files in Cloud Storage.
+### File upload
 
-![Adding a file](../images/add-upload.png)
+Upload a file from your computer: Excel (.xlsx), CSV, TSV or TXT, or a ZIP or GZIP file that holds one delimited file. The limit is 30 MB; put larger files in Cloud Storage and use the Cloud Storage files tab.
 
-1. Drop the file on the page, or choose **Choose a file**.
-2. Check the rows shown:
-   - Untick **First row has column names** if the first row is data.
-   - Set the number of rows to skip at the top, such as a title.
-   - Choose the sheet, if an Excel file has more than one.
-   - Untick a column to leave it out, or type over its name to change it.
-3. Enter a name, a description and the BigQuery table name.
-4. Choose **Add data set**.
+1. **Choose file**: drop a file on the box, or choose **browse**. Then **Next**.
+2. **Preview**: check the data.
+   - **My data includes a header row**: untick if the first row is data. Columns are then named `column_1`, `column_2` and so on.
+   - **Rows to skip**: lines to leave out at the top, such as a title.
+   - **Sheet**: for an Excel file with more than one sheet.
+   - Untick a column to leave it out. Click a header to rename it. The type Wayfinder will use shows under each name.
+   - Then **Next**.
+3. **Create**: enter a **Name**, an optional **Description**, and a **Table name** (filled in from the name). If a table with that name exists, enter a different one. Then **Create**.
+4. Choose **Add another data set** or **Return to Library**.
 
-The file becomes a BigQuery table in your working dataset. Text with leading zeros, such as `0123`, stays text.
+![Previewing an upload](../images/add-upload.png)
 
-### Google Sheets
-
-Add a sheet as a BigQuery table first, then add that table here. See [Google Sheets](fixing-problems.md#google-sheets).
+The file is loaded into a new BigQuery table, `upload_<table name>`, in your working data set. Text with leading zeros, such as `0123`, stays text.
 
 ## Removing data sets
 
-To remove one, open its details and choose **Remove from the Library** from the menu.
+To remove one data set, use **Remove from Library** in its Quick Look.
 
-To remove several, choose **Select**, tick their cards or choose **Select all**, then choose **Remove from the Library**.
+To remove several:
 
-The source table or files are not changed. The exception is a file you added from your computer: its table exists only in Wayfinder, so it is deleted.
+1. Choose **Select**, next to **+ Data set**. Check boxes appear on the cards.
+2. Tick data sets, or **Select all N shown**. Search or filter first to narrow the list.
+3. Choose **Remove N from Library**, then **Confirm remove**. **Done** leaves select mode.
+
+![Selecting data sets](../images/library-select.png)
+
+Removing a data set removes it from your Library only. Its BigQuery table or Cloud Storage files are not changed. The exception is a data set made from an uploaded file: its table exists only in your working data set, so it is deleted too.

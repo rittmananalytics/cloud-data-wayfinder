@@ -10,45 +10,32 @@ An installation without sign-in has one local user, who is also the administrato
 
 ## The screen
 
-The bar at the top is on every page.
+The dark bar at the top is on every page:
 
 | Item | What it does |
 |---|---|
-| **Library**, **Analyze**, **Wrangle**, **Dashboards** | The four areas. The tab for the area you are in is filled |
-| **Search or ask** | Finds data sets, columns and dashboards. See [Search](#search) |
-| Pin | Your pinned data sets and dashboards. Shows once you have pinned one |
+| **cloud data wayfinder** logo | Goes back to the Library |
+| Search box | Searches data sets, columns, tags and dashboards as you type. See [Searching](library.md#searching) |
+| Gear | Administration (administrators only) |
 | **?** | Opens this guide at the page for the screen you are on |
-| Gear | Administration, for administrators only |
-| Your initials or picture | Your name and role, **AI assistants** if they are turned on, and **Sign out** |
+| Person | Your name and role, **AI assistants** if they are turned on, and **Sign out** |
 
 ## The four areas
 
 1. **Library**: find a data set, see what it holds, and add new ones.
 2. **Analyze**: look at one data set column by column, draw charts, and find patterns.
 3. **Wrangle**: clean and reshape a data set, then publish the result as a new one.
-4. **Dashboards**: put charts, tables and maps on pages, and share them.
+4. **Dashboards**: put charts, tables and maps on pages, and share them. The list of dashboards is a tab in the Library.
 
-**Analyze** and **Wrangle** open on a list of your data sets. Choose one to start. To change data set later, choose the name at the top of the page.
-
-## Search
-
-Choose **Search or ask**, or press Ctrl+K (Cmd+K on a Mac), from any page.
-
-![Search](../images/search.png)
-
-Type part of a name. Results are grouped: columns, data sets, dashboards, and filters for the Library and for dashboards. Use the arrow keys and Enter, or click. **Search the Library** lists every data set that matches.
-
-Before you type, it lists your recent work.
-
-If your administrator has turned on a language model, you can also type a question. See [Language model](language-model.md#ask).
+You can move between Analyze, Wrangle and a dashboard with the links at the top right of each page.
 
 ## A first session
 
-1. In the Library, choose **Add data** and add a BigQuery table or a file. See [Adding data](library.md#adding-data).
-2. Wait while Wayfinder reads it. Large tables take a minute or two.
-3. Choose **Preview** on its card to see the first rows, or the card to see its details.
-4. Choose **Analyze**. Click a column to see its values, then click a value to filter by it.
-5. Choose **Wrangle** to fix values, or **Chart** to draw a chart and add it to a dashboard.
+1. In the Library, choose **+ Data set** and add a BigQuery table or a file. See [Adding data](library.md#adding-data).
+2. Wait for the card's status to change from **profiling** to ready. Large tables take a minute or two.
+3. Choose **Preview** on the card to see the first rows, or click the card to open its Quick Look.
+4. Choose **Analyze**. Click a value in any tile to filter. Every other tile updates.
+5. Choose **Wrangle** to fix values, or **New dashboard with this data set** in the Quick Look to start a dashboard.
 
 ## Terms
 
@@ -67,10 +54,10 @@ If your administrator has turned on a language model, you can also type a questi
 
 Analyze, Wrangle and Dashboards work on the sample, so they stay fast and cheap on large tables. If the source has more rows than the sample, the page shows both numbers.
 
-- To take a new sample after the source changes, choose **Profile again** in the data set's details.
-- To work on every row, [publish](wrangle.md#publishing) from Wrangle. It runs on the whole source table.
+- To take a new sample after the source changes, choose **Re-profile** in the data set's Quick Look.
+- To work on every row, [publish](wrangle.md#saving-the-result) from Wrangle. It runs on the whole source table.
 
-## Moving from version 1
+## Names in version 1
 
 | Version 1 | Version 2 |
 |---|---|
@@ -78,13 +65,12 @@ Analyze, Wrangle and Dashboards work on the sample, so they stay fast and cheap 
 | Explore | Analyze |
 | Transform | Wrangle |
 | Projects and Discover pages | Dashboards |
-| Analyze (forecasts, anomalies and so on) | Insights, a tab in Analyze |
+| Analyze (forecasts, anomalies and so on) | Insights, in Analyze |
 | Attributes and records | Columns and rows |
 | Refinements | Filters |
-| Scratchpad | Chart, a tab in Analyze |
+| Scratchpad | Chart, in Analyze |
 | Create data set | Publish data set |
 | Commit to project | Use in Analyze only |
-| Container | Tabs |
-| Linked data sets | Joined data sets |
+| Summary bar, results table, tag cloud | Numbers, table, words |
 
 Your data sets, steps, dashboards, bookmarks and schedules carry over. Links to version 1 pages open the pages that replaced them.

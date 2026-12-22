@@ -1,115 +1,121 @@
-import { DragEvent, ReactNode, useEffect, useState } from "react";
+import { DragEvent, ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { Attribute, PageComponent, Refinement } from "../api";
-import { useWidth } from "../analyze/useWidth";
 import Icon from "../components/Icon";
-import { MenuItem, Popover } from "../components/ui";
 import { ComponentBody } from "./components";
-import { containerConfig } from "./containers";
+import { containerConfig } from "./filters";
 
-const HEIGHTS: Record<string, number> = { chart: 280, table: 320, pivot: 320, map: 300 };
-const LARGE_MARGIN = 260;
+const BODY_HEIGHT: Record<string, number> = { chart: 280, summary: 0, table: 320, pivot: 320, tagcloud: 0, map: 300 };
 
-/** What a data set's items need to draw themselves. */
-export interface ItemData {
+interface FrameProps {
+  component: PageComponent;
+  datasetName: string;
+  showDataset: boolean;
   attrs: Attribute[] | null;
   baseAttrs: Attribute[] | null;
-  filters: Refinement[];
-  linked: Refinement[];
-  onFilter?: (r: Refinement[]) => void;
-}
-
-export interface EditActions {
-  selected: boolean;
-  first: boolean;
-  last: boolean;
-  onSelect: () => void;
-  onMove: (by: number) => void;
-  onRemove: () => void;
-  onDragStart: (e: DragEvent) => void;
-  onDragEnd: () => void;
-}
-
-/** One item on a page: its title, menu and body. */
-export default function Frame({ item, data, datasetName, body, large, edit, menu }: {
-  item: PageComponent; data: ItemData;
-  /** Shown when the dashboard has more than one data set. */
-  datasetName?: string;
-  /** Takes the place of the usual body, for tabs. */
+  refinements: Refinement[];
+  linked?: Refinement[];
+  /** Replaces the component body (containers). */
   body?: ReactNode;
-  large?: boolean;
-  /** Set while the page is being edited. Clicks then choose the item instead of filtering. */
-  edit?: EditActions;
-  menu?: ReactNode;
-}) {
-  const [ref, width] = useWidth(400);
-  const [tall, setTall] = useState(() => window.innerHeight);
-  useEffect(() => {
-    if (!large) return;
-    const resize = () => setTall(window.innerHeight);
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, [large]);
-  const height = large ? Math.max(320, tall - LARGE_MARGIN) : HEIGHTS[item.type] ?? 280;
+  /** Extra header buttons (containers: add a component). */
+  extraActions?: ReactNode;
+  /** Drag handlers for the header, when the page can be edited. */
+  onDragStart?: (e: DragEvent) => void;
+  onDragEnd?: () => void;
+  maximised?: boolean;
+  first?: boolean;
+  last?: boolean;
+  /** Absent where people look but cannot filter. */
+  onRefine?: (refs: Refinement[]) => void;
+  onEdit?: () => void;
+  onRemove?: () => void;
+  onMove?: (delta: number) => void;
+  onMaximise?: () => void;
+  onSnapshot?: () => void;
+  onEmbed?: () => void;
+  editable?: boolean;
+}
+
+/** One item on a page: a title bar with its actions, and the item. */
+export default function Frame({ component, datasetName, showDataset, attrs, baseAttrs, refinements, linked, body, extraActions, onDragStart, onDragEnd, maximised, first, last, onRefine, onEdit, onRemove, onMove, onMaximise, onSnapshot, onEmbed, editable = true }: FrameProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(400);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      const style = getComputedStyle(el);
+      setWidth(Math.max(240, el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const height = maximised ? Math.max(360, window.innerHeight - 220) : BODY_HEIGHT[component.type] || 280;
   return (
-    <section className={`panel frame frame-${item.type}${edit ? " editing" : ""}${edit?.selected ? " selected" : ""}`} aria-label={item.title} data-component-id={item.id}
-      draggable={!!edit} onDragStart={edit?.onDragStart} onDragEnd={edit?.onDragEnd}
-      onClick={edit ? (e) => { e.stopPropagation(); edit.onSelect(); } : undefined}>
-      <header className="frame-head">
-        <h2 title={item.title}>{edit ? <button type="button" aria-label={`Edit ${item.title}`} aria-pressed={edit.selected}>{item.title}</button> : item.title}</h2>
-        {datasetName && <span className="muted small">{datasetName}</span>}
+    <section className={`frame frame-${component.type}${maximised ? " maximised" : ""}`} aria-label={component.title} data-component-id={component.id}>
+      <header className="frame-head" draggable={!!onDragStart && !maximised} onDragStart={onDragStart} onDragEnd={onDragEnd}>
+        {onDragStart && !maximised && <span className="drag-handle" title="Drag to move" aria-hidden="true"><Icon name="grip" size={14} /></span>}
+        <h3 title={component.title}>{component.title}</h3>
+        {showDataset && component.dataset_id && <span className="frame-ds">{datasetName}</span>}
         <span className="frame-actions">
-          {edit ? (
+          {!maximised && (
             <>
-              <span className="grip" title="Drag to move"><Icon name="grip" size={15} /></span>
-              <Popover className="icon-btn" role="menu" align="right" label={`Move ${item.title}`} button={<Icon name="more" size={17} />}>
-                <MenuItem icon="up" disabled={edit.first} onClick={() => edit.onMove(-1)}>Move earlier</MenuItem>
-                <MenuItem icon="down" disabled={edit.last} onClick={() => edit.onMove(1)}>Move later</MenuItem>
-              </Popover>
-              <button type="button" className="icon-btn" onClick={(e) => { e.stopPropagation(); edit.onRemove(); }} title="Remove" aria-label={`Remove ${item.title}`}><Icon name="trash" size={16} /></button>
+              {editable && <>
+              {extraActions}
+              <button className="icon-btn" onClick={() => onMove?.(-1)} disabled={first} title="Move earlier" aria-label="Move earlier"><Icon name="chevronLeft" size={15} /></button>
+              <button className="icon-btn" onClick={() => onMove?.(1)} disabled={last} title="Move later" aria-label="Move later"><Icon name="chevronRight" size={15} /></button>
+              <button className="icon-btn" onClick={onEdit} title="Edit" aria-label={`Edit ${component.title}`}><Icon name="edit" size={15} /></button>
+              </>}
+              {onSnapshot && <button className="icon-btn" onClick={onSnapshot} title="Snapshot" aria-label={`Snapshot ${component.title}`}><Icon name="camera" size={15} /></button>}
+              {onEmbed && <button className="icon-btn" onClick={onEmbed} title="Embed" aria-label={`Embed ${component.title}`}><Icon name="code" size={15} /></button>}
             </>
-          ) : menu}
+          )}
+          {onMaximise && <button className="icon-btn" onClick={onMaximise} title={maximised ? "Restore" : "Maximise"} aria-label={maximised ? "Restore" : "Maximise"}>
+            <Icon name={maximised ? "shrink" : "expand"} size={15} />
+          </button>}
+          {!maximised && editable && <button className="icon-btn" onClick={onRemove} title="Remove" aria-label={`Remove ${component.title}`}><Icon name="trash" size={15} /></button>}
         </span>
       </header>
       <div className="frame-body" ref={ref}>
-        {body ?? (data.attrs && data.baseAttrs ? (
-          <ComponentBody component={item} attrs={data.attrs} baseAttrs={data.baseAttrs} refinements={data.filters} linked={data.linked}
-            width={width} height={height} onRefine={data.onFilter} />
-        ) : <p className="muted small">Loading…</p>)}
+        {body ? body : attrs && baseAttrs ? (
+          <ComponentBody component={component} attrs={attrs} baseAttrs={baseAttrs} refinements={refinements} linked={linked}
+            width={width} height={height} onRefine={onRefine} />
+        ) : (
+          <div className="muted small">Loading…</div>
+        )}
       </div>
     </section>
   );
 }
 
-/** Tabs, or a stacked list, of the items in a container. */
-export function TabsBody({ item, renderItem, onTabOver, onTabDrop, after }: {
-  item: PageComponent;
-  renderItem: (child: PageComponent, tab: number, index: number, list: PageComponent[]) => ReactNode;
-  /** An item is dragged over a tab's name. True opens the tab. */
-  onTabOver?: (e: DragEvent, tab: number) => boolean;
-  onTabDrop?: (e: DragEvent, tab: number) => void;
-  /** Drawn under the items: a place to drop, or a button to add one. */
-  after?: (tab: number, empty: boolean) => ReactNode;
+/** Tabs, or a stacked list, of the components in a container. */
+export function ContainerBody({ component, dragging, renderChild, dropZone, tabDrop }: {
+  component: PageComponent;
+  dragging?: boolean;
+  renderChild: (child: PageComponent, tab: number, i: number, list: PageComponent[]) => ReactNode;
+  /** Where a dragged item can land, when the page can be edited. */
+  dropZone?: (tab: number, empty: boolean) => ReactNode;
+  tabDrop?: (tab: number) => { onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void } | null;
 }) {
-  const cfg = containerConfig(item);
+  const cfg = containerConfig(component);
   const [active, setActive] = useState(0);
   const tab = Math.min(active, cfg.tabs.length - 1);
   const list = cfg.tabs[tab].components;
   return (
-    <div className="tabs-body">
+    <div className={`container-body container-style-${cfg.style}`}>
       {cfg.style === "tabs" && (
-        <div className="page-tabs" role="tablist" aria-label={`${item.title} tabs`}>
+        <div className="container-bar" role="tablist" aria-label={`${component.title} tabs`}>
           {cfg.tabs.map((t, i) => (
-            <button key={i} type="button" role="tab" aria-selected={i === tab} className={i === tab ? "active" : ""} onClick={(e) => { e.stopPropagation(); setActive(i); }}
-              onDragOver={(e) => { if (onTabOver?.(e, i)) setActive(i); }} onDrop={(e) => onTabDrop?.(e, i)}>
-              {t.title || `Tab ${i + 1}`}
+            <button key={i} role="tab" aria-selected={i === tab} className={i === tab ? "active" : ""} onClick={() => setActive(i)}
+              onDragOver={(e) => { if (dragging) { setActive(i); tabDrop?.(i)?.onDragOver(e); } }}
+              onDrop={(e) => tabDrop?.(i)?.onDrop(e)}>
+              {t.title || `Tab ${i + 1}`}{t.components.length ? <span className="muted"> ({t.components.length})</span> : null}
             </button>
           ))}
         </div>
       )}
-      <div className="tabs-list">
-        {list.map((c, i) => renderItem(c, tab, i, list))}
-        {!list.length && !after && <p className="chart-empty">Nothing here yet</p>}
-        {after?.(tab, !list.length)}
+      <div className="container-list">
+        {list.map((c, i) => renderChild(c, tab, i, list))}
+        {dropZone?.(tab, list.length === 0)}
       </div>
     </div>
   );

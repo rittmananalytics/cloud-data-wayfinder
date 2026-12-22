@@ -1,20 +1,33 @@
 import { ReactNode } from "react";
 import { ChartResult } from "../api";
-import { CHART_LABELS, ChartType, columnLabel } from "./charts";
+import { ChartType } from "./chartPick";
 import { formatDate, formatNumber, formatValue } from "./format";
-import { niceTicks, useTooltip } from "./MiniCharts";
+import { useTooltip } from "./MiniCharts";
 import { MapChart } from "./maps";
 import { BoxChart, PieChart, TimelineChart } from "./MoreCharts";
-import { MAX_SERIES, OTHER, SERIES, SINGLE } from "./palette";
 
+// Categorical palette, fixed order (validated set). One series uses the brand primary.
+export const SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
+const SINGLE = "#4F60FF";
+const OTHER = "#9aa3b2";
+const MAX_SERIES = 7; // plus "Other"
 const MAX_SCATTER_COLOURS = 3;
 const MAX_CATEGORIES = 30;
-const MAX_BAR = 64;
 
 interface Series {
   name: string;
   colour: string;
   values: Map<string, number>;
+}
+
+/** Round axis values from zero to at least `max`. */
+function niceTicks(max: number, count = 4): number[] {
+  if (!(max > 0)) return [0, 1];
+  const raw = max / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
+  const n = Math.ceil(max / step - 1e-9);
+  return Array.from({ length: n + 1 }, (_, i) => +(i * step).toPrecision(12));
 }
 
 /** Round axis values that cover zero and every value. */
@@ -41,7 +54,7 @@ function buildSeries(result: ChartResult, dims: number, measureIndex: number, ad
   if (dims < 2) {
     const values = new Map<string, number>();
     for (const r of result.rows) if (r[dims + measureIndex] !== null) values.set(key(r[0]), Number(r[dims + measureIndex]) || 0);
-    return { cats, series: [{ name: columnLabel(result.columns[dims + measureIndex]), colour: SINGLE, values }], left: 0 };
+    return { cats, series: [{ name: result.columns[dims + measureIndex], colour: SINGLE, values }], left: 0 };
   }
   const totals = new Map<string, number>();
   for (const r of result.rows) totals.set(key(r[1]), (totals.get(key(r[1])) ?? 0) + Math.abs(Number(r[2]) || 0));
@@ -115,7 +128,7 @@ function CartesianChart({ result, type, dims, width, height, measureIndex, order
 
   if (bars) {
     const lanes = stack ? 1 : series.length;
-    const group = Math.min(band * 0.78, MAX_BAR * lanes);
+    const group = band - Math.min(8, band * 0.2);
     const lane = group / lanes;
     cats.forEach((c, i) => {
       let up = 0, down = 0;
@@ -130,7 +143,7 @@ function CartesianChart({ result, type, dims, width, height, measureIndex, order
         const thick = Math.max(1, lane - (lanes > 1 ? Math.min(2, lane * 0.15) : 0));
         const near = Math.min(p, q);
         marks.push(
-          <rect key={`${i}-${s.name}`} fill={s.colour} className={pickClass}
+          <rect key={`${i}-${s.name}`} fill={s.colour} rx={2} className={pickClass}
             {...(horizontal ? { x: near, y: across, width: long, height: thick } : { x: across, y: near, width: thick, height: long })}
             onClick={() => pick?.(c, s.name)} onMouseMove={(e) => show(e, named(c, s, v))} onMouseLeave={hide} />,
         );
@@ -172,7 +185,7 @@ function CartesianChart({ result, type, dims, width, height, measureIndex, order
   return (
     <div className="chart-view">
       <Legend series={series} />
-      <svg width={width} height={height} role="img" aria-label={`${CHART_LABELS[type]} chart`}>
+      <svg width={width} height={height} role="img" aria-label={`${type} chart`}>
         {ticks.map((t) => horizontal ? (
           <g key={t}>
             <line x1={at(t)} x2={at(t)} y1={10} y2={10 + plotH} className={t ? "grid-line" : "axis-line"} />
@@ -218,10 +231,10 @@ function ScatterChart({ result, width, height }: { result: ChartResult; width: n
   const ys = rows.map((r) => Number(r[yi]));
   const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
   const [y0, y1] = [Math.min(0, ...ys), Math.max(...ys)];
-  const left = 52, bottom = 30, topPad = 24;
-  const plotW = width - left - 12, plotH = height - bottom - topPad;
+  const left = 48, bottom = 30;
+  const plotW = width - left - 12, plotH = height - bottom - 10;
   const px = (v: number) => left + ((v - x0) / (x1 - x0 || 1)) * plotW;
-  const py = (v: number) => topPad + plotH - ((v - y0) / (y1 - y0 || 1)) * plotH;
+  const py = (v: number) => 10 + plotH - ((v - y0) / (y1 - y0 || 1)) * plotH;
   const sizes = si !== undefined ? rows.map((r) => Number(r[si]) || 0) : [];
   const smax = Math.max(1, ...sizes);
   // Up to three colours for the category, the rest grey.
@@ -244,14 +257,14 @@ function ScatterChart({ result, width, height }: { result: ChartResult; width: n
         {rows.map((r, i) => (
           <circle key={i} cx={px(Number(r[xi]))} cy={py(Number(r[yi]))}
             r={si !== undefined ? 3 + 9 * Math.sqrt((Number(r[si]) || 0) / smax) : 4}
-            fill={colour(r)} fillOpacity={0.6} stroke="#fff" strokeWidth={1}
-            onMouseMove={(e) => show(e, result.columns.map((c, j) => `${c}: ${formatValue(r[j])}`).join(", "))}
+            fill={colour(r)} fillOpacity={0.75} stroke="#fff" strokeWidth={1}
+            onMouseMove={(e) => show(e, result.columns.map((c, j) => `${c}: ${formatValue(r[j])}`).join(" · "))}
             onMouseLeave={hide} />
         ))}
         <text x={left} y={height - 6} className="axis-label">{formatNumber(x0)}</text>
         <text x={left + plotW / 2} y={height - 6} textAnchor="middle" className="axis-title">{result.columns[xi]}</text>
         <text x={left + plotW} y={height - 6} textAnchor="end" className="axis-label">{formatNumber(x1)}</text>
-        <text x={0} y={12} className="axis-title">{result.columns[yi]}</text>
+        <text x={4} y={8} className="axis-title">{result.columns[yi]}</text>
       </svg>
       {tip}
     </div>
@@ -262,7 +275,7 @@ export function ResultTable({ result, pickColumns = 0, onPick }: { result: Chart
   return (
     <div className="result-table">
       <table>
-        <thead><tr>{result.columns.map((c, i) => <th key={i} className={i >= pickColumns ? "num" : undefined}>{columnLabel(c)}</th>)}</tr></thead>
+        <thead><tr>{result.columns.map((c, i) => <th key={i}>{c}</th>)}</tr></thead>
         <tbody>
           {result.rows.slice(0, 500).map((r, i) => (
             <tr key={i}>{r.map((v, j) => {
@@ -282,10 +295,8 @@ export function ResultTable({ result, pickColumns = 0, onPick }: { result: Chart
   );
 }
 
-export default function ChartView({ result, type, dims, width, ordered = false, stacked = true, height = 300, onPick, onPickRange }: {
-  result: ChartResult; type: ChartType; dims: number; width: number; ordered?: boolean;
-  /** With a split: stack the parts, for counts and totals, or draw them side by side. */
-  stacked?: boolean; height?: number; onPick?: PickHandler;
+export default function ChartView({ result, type, dims, width, ordered = false, height = 300, onPick, onPickRange }: {
+  result: ChartResult; type: ChartType; dims: number; width: number; ordered?: boolean; height?: number; onPick?: PickHandler;
   /** Timeline only: the first and last periods of a dragged range. */
   onPickRange?: (first: unknown, last: unknown) => void;
 }) {
@@ -296,17 +307,19 @@ export default function ChartView({ result, type, dims, width, ordered = false, 
   if (type === "table") return <ResultTable result={result} pickColumns={dims} onPick={onPick} />;
   if (type === "scatter") return <ScatterChart result={result} width={width} height={height} />;
   if (type === "map") {
-    return <MapChart rows={result.rows.map((r) => [r[0], r[dims]])} measure={columnLabel(result.columns[dims])} width={Math.min(width, 900)}
+    return <MapChart rows={result.rows.map((r) => [r[0], r[dims]])} measure={result.columns[dims]} width={Math.min(width, 900)}
       height={height} onPick={onPick ? (v) => onPick([v]) : undefined} />;
   }
   const measures = result.columns.length - dims;
+  // Counts and totals stack. Averages and extremes cannot be added up, so a split draws them side by side.
+  const stacked = dims < 2 || /^(count(\(|$)|sum\()/.test(result.columns[dims]);
   // Measures with different scales never share an axis: one chart per measure.
   const count = dims >= 2 ? 1 : measures;
   return (
     <div className="small-multiples">
       {Array.from({ length: count }, (_, m) => (
         <div key={m}>
-          {count > 1 && <h4 className="multiple-title">{columnLabel(result.columns[dims + m])}</h4>}
+          {count > 1 && <h4 className="multiple-title">{result.columns[dims + m]}</h4>}
           <CartesianChart result={result} type={type} dims={dims} width={width} height={count > 1 ? Math.round(height * 0.66) : height}
             measureIndex={m} ordered={ordered} stacked={stacked} onPick={onPick} />
         </div>

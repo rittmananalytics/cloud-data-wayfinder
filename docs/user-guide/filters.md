@@ -1,34 +1,31 @@
 # Filters
 
-Filters work the same way in Analyze, in Wrangle and on dashboards. They show in a row above the data, in the order you added them.
+A filter keeps the rows that match a condition, such as "city is London". Filters work the same way in Analyze, in Wrangle and on dashboards. They show as chips under **Filtered by**, above the data.
 
-![Filters on a data set](../images/filters.png)
-
-## The filter row
-
-The row starts with all the rows. Each filter is a stop after it, with the number of rows left at that point, so you can see how much each filter takes away.
-
-- Choose a filter to change it.
-- Choose its × to remove it.
-- **Clear filters** removes them all. It shows when there are two or more.
-
-Different filters combine: a row must match all of them. Several values in one filter keep rows that match any of them.
+![A dashboard filtered to one city](../images/dashboard-filtered.png)
 
 ## Adding a filter
 
-There are two ways:
+| Where | How |
+|---|---|
+| Analyze | Click a value or a histogram bar in a tile |
+| Wrangle | Click a value in the grid |
+| Dashboards | Click a bar, a slice, a map region, a table cell or a word. Drag across a timeline. Or use the **Filter** panel at the side |
 
-- **Click the data.** Click a value, a bar, a slice, a region on a map, a word or a table cell. Drag across a histogram or a timeline to choose a range.
-- **Add filter.** Choose a column, then its values or a range.
+Different columns combine: a row must match every filter. Several values of one column keep the rows that match any of them.
+
+The **Filter** panel on a dashboard has more ways to filter:
 
 | Column | How to filter |
 |---|---|
-| Text, yes or no | Tick values. Search a long list, then tick every match at once |
-| Long text | Tick words. Rows that hold any ticked word are kept |
+| Text, yes or no | Tick values. Search a long list, then use **Select all** for every match |
+| Long text | Tick words. Rows that contain any ticked word are kept |
 | Number | **Range**: between two numbers, at least, or at most. **Values**: tick numbers from a list |
 | Date | **Range**: between two dates, on or after, or on or before. Both ends are included |
 
-For any column you can also keep only the rows with a missing value, or only the rows with a value.
+## Removing filters
+
+Choose × on a chip to remove one filter, or **Clear all** to remove them all.
 
 ## Filters in the address
 

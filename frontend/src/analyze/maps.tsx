@@ -91,7 +91,7 @@ export function useRegionMatch(values: { value: unknown; count: number }[] | und
 }
 
 // Sequential ramp, one hue light to dark (brand indigo).
-const RAMP = ["#E4E7FF", "#BFC6FF", "#8D99FF", "#5D6CF5", "#3442B8"];
+const RAMP = ["#e3e6fa", "#b9c0f0", "#8b96e4", "#5f6dd8", "#3343b5"];
 const NO_DATA = "#eef0f4";
 const LAND = "#e9ecf1";
 const BORDER = "#ffffff";
@@ -129,7 +129,7 @@ interface RegionMapProps {
 }
 
 /** Filled region map: each matched region is shaded by its value. */
-export function RegionMap({ match, width, height, measure = "Number of rows", selected = [], onPick, legend = true }: RegionMapProps) {
+export function RegionMap({ match, width, height, measure = "Rows", selected = [], onPick, legend = true }: RegionMapProps) {
   const [tip, show, hide] = useTooltip();
   const legendH = legend ? 22 : 0;
   const mapH = height - legendH;
@@ -164,7 +164,7 @@ export function RegionMap({ match, width, height, measure = "Number of rows", se
               key={f.properties.id}
               d={d}
               fill={r ? colourFor(r.value, breaks) : match.set === "world" ? LAND : NO_DATA}
-              stroke={picked ? "#181B25" : BORDER}
+              stroke={picked ? "#f2a83b" : BORDER}
               strokeWidth={picked ? 2 : 0.6}
               className={r && onPick ? "pickable" : undefined}
               onClick={() => r && onPick?.(r.sources[0])}
@@ -236,7 +236,7 @@ export function PointBaseMap({ points, width, height }: { points: { x: number; y
   );
 }
 
-/** Names of columns whose values can be drawn as a region map. */
+/** Names of attributes whose values can be drawn as a region map. */
 export function useMappableNames(attrs: { name: string; kind: string; values?: { value: unknown; count: number }[] }[]): Set<string> {
   const [names, setNames] = useState<Set<string>>(new Set());
   const key = attrs.map((a) => `${a.name}:${a.values?.length ?? 0}`).join("|");

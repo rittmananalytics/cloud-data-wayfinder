@@ -1,22 +1,22 @@
-import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, Refinement, TransformColumn, TransformStep } from "../api";
 import Icon from "../components/Icon";
-import { Seg } from "../components/ui";
 import { FUNCTIONS } from "./functions";
 
 export type EditorKind = "custom" | "group" | "bin" | "split" | "replace" | "rename" | "fill_null" | "convert";
 
-/** BigQuery types that a column can be given, in words. */
-export const TYPES: Record<string, string> = {
-  STRING: "Text", INT64: "Whole number", FLOAT64: "Number", NUMERIC: "Exact decimal", BOOL: "Yes or no",
-  DATE: "Date", DATETIME: "Date and time", TIMESTAMP: "Time in UTC", GEOGRAPHY: "Place",
-};
-export const typeName = (t: string) => (TYPES[t] ? `${TYPES[t]} (${t})` : t);
-
 export const EDITOR_TITLES: Record<EditorKind, string> = {
-  custom: "Formula", group: "Group values", bin: "Group into bands", split: "Split and keep a part", replace: "Find and replace",
-  rename: "Rename", fill_null: "Fill empty cells", convert: "Change with a format",
+  custom: "Formula",
+  group: "Group values",
+  bin: "Bin numbers",
+  split: "Split",
+  replace: "Find and replace",
+  rename: "Rename column",
+  fill_null: "Fill missing values",
+  convert: "Convert with a format",
 };
+
+export const OUTPUT_TYPES = ["STRING", "INT64", "FLOAT64", "NUMERIC", "BOOL", "DATE", "DATETIME", "TIMESTAMP", "GEOGRAPHY"];
 
 interface Props {
   datasetId: string;
@@ -40,37 +40,20 @@ interface Group {
   values: string[];
 }
 
-/** Messages and buttons at the foot of every step form. */
-export function FormFoot({ step, canRun, busy, editing, error, effect, onPreview, onAdd, onCancel }: {
-  step: TransformStep | null; canRun: boolean; busy: boolean; editing: boolean; error: string; effect: string;
-  onPreview: (step: TransformStep) => void; onAdd: (step: TransformStep) => void; onCancel: () => void;
-}) {
-  return (
-    <div className="editor-foot">
-      {(error || effect) && <p className={`editor-status${error ? " error" : ""}`} role="status">{error || effect}</p>}
-      <div className="row-actions">
-        <button type="button" className="btn small primary" disabled={!canRun || busy} onClick={() => step && onAdd(step)}>{editing ? "Update step" : "Add step"}</button>
-        <button type="button" className="btn small" disabled={!canRun || busy} onClick={() => step && onPreview(step)}>Preview</button>
-        <button type="button" className="btn small ghost" onClick={onCancel}>Cancel</button>
-      </div>
-    </div>
-  );
-}
-
 export default function StepEditor(props: Props) {
   const { kind, attribute, columns, initial } = props;
   const col = columns.find((c) => c.name === attribute);
   const p = (initial?.params ?? {}) as Record<string, unknown>;
 
-  // Target: change the column or write a new one.
+  // Target: change in place or write a new attribute.
   const [asNew, setAsNew] = useState(kind === "custom" ? true : !!initial?.new_attribute);
   const [newName, setNewName] = useState(initial?.new_attribute ?? (kind === "custom" ? "" : `${attribute}_${kind === "group" ? "group" : kind === "bin" ? "band" : "new"}`));
 
   // Custom
   const [expression, setExpression] = useState(String(p.expression ?? ""));
   const [outType, setOutType] = useState(String(p.type ?? "STRING"));
-  const [useFilters, setUseFilters] = useState(!!initial?.condition?.length);
-  const [picker, setPicker] = useState<"functions" | "columns">("functions");
+  const [useRefinements, setUseRefinements] = useState(!!initial?.condition?.length);
+  const [picker, setPicker] = useState<"functions" | "attributes" | null>(null);
   const [pickerFilter, setPickerFilter] = useState("");
   const textRef = useRef<HTMLTextAreaElement>(null);
 
@@ -97,7 +80,7 @@ export default function StepEditor(props: Props) {
   const [replacement, setReplacement] = useState(String(p.replace ?? ""));
   const [regex, setRegex] = useState(!!p.regex);
   const [fill, setFill] = useState(String(p.value ?? ""));
-  const [convertTo, setConvertTo] = useState(String(p.to ?? (columns.find((c) => c.name === attribute)?.kind === "date" ? "STRING" : "DATE")));
+  const [convertTo, setConvertTo] = useState(String(p.to ?? "DATE"));
   const [format, setFormat] = useState(String(p.format ?? "%d/%m/%Y"));
   const [renameTo, setRenameTo] = useState(initial?.new_attribute ?? "");
 
@@ -125,7 +108,7 @@ export default function StepEditor(props: Props) {
           attribute: existing ? name : "",
           new_attribute: existing ? "" : name,
           params: { expression, type: outType },
-          condition: useFilters ? props.refinements : [],
+          condition: useRefinements ? props.refinements : [],
         };
       }
       case "group":
@@ -179,192 +162,230 @@ export default function StepEditor(props: Props) {
     setGroupName("");
   }
 
+  const lines = Math.max(6, expression.split("\n").length);
+  const filteredFns = FUNCTIONS.filter((fn) => fn.template.toLowerCase().includes(pickerFilter.toLowerCase()) || fn.family.toLowerCase().includes(pickerFilter.toLowerCase()));
+  const filteredCols = columns.filter((c) => c.name.toLowerCase().includes(pickerFilter.toLowerCase()));
+  const shownValues = (values ?? []).filter((v) => !grouped.has(String(v.value)) && (!valueFilter || String(v.value).toLowerCase().includes(valueFilter.toLowerCase())));
+
   const step = build();
   const canRun = !!step && (kind !== "custom" || (!!expression.trim() && !!newName.trim()))
     && (kind !== "group" || groups.length > 0) && (kind !== "rename" || !!renameTo.trim())
     && (!asNew || kind === "custom" || kind === "rename" || !!newName.trim());
-  const foot = (
-    <FormFoot step={step} canRun={canRun} busy={props.busy} editing={!!initial} error={props.error} effect={props.effect}
-      onPreview={props.onPreview} onAdd={props.onAdd} onCancel={props.onCancel} />
-  );
 
-  if (kind === "custom") {
-    const t = pickerFilter.trim().toLowerCase();
-    const functions = FUNCTIONS.filter((fn) => !t || `${fn.template} ${fn.help} ${fn.family}`.toLowerCase().includes(t));
-    const families = [...new Set(functions.map((fn) => fn.family))];
-    const lines = Math.max(5, expression.split("\n").length);
-    return (
-      <section className="step-editor formula" aria-label="Formula">
-        <div className="editor-head"><h2>{initial ? "Change the formula" : attribute ? `Write a formula for ${attribute}` : "Add a column"}</h2>
-          <button type="button" className="icon-btn" onClick={props.onCancel} aria-label="Close"><Icon name="close" size={17} /></button></div>
-        <div className="formula-split">
-          <div className="formula-main">
-            <div className="field-pair">
-              <label className="field">Column name
-                <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="trip_length" list="column-names" />
-                <datalist id="column-names">{columns.map((c) => <option key={c.name} value={c.name} />)}</datalist>
-              </label>
-              <label className="field">Type
-                <select value={outType} onChange={(e) => setOutType(e.target.value)}>
-                  {Object.keys(TYPES).map((x) => <option key={x} value={x}>{typeName(x)}</option>)}
-                </select>
-              </label>
-            </div>
-            <div className="field"><span>Formula, in BigQuery SQL</span>
-              <div className="code-box">
-                <div className="code-lines" aria-hidden="true">{Array.from({ length: lines }, (_, i) => <span key={i}>{i + 1}</span>)}</div>
-                <textarea ref={textRef} value={expression} onChange={(e) => setExpression(e.target.value)} rows={lines} spellCheck={false} autoFocus
-                  aria-label="Formula" placeholder="CASE WHEN price > 20 THEN 'High' ELSE 'Normal' END" />
-              </div>
-            </div>
-            <p className="muted small">Use the name of a column that exists to change that column.</p>
+  return (
+    <div className="step-editor">
+      <div className="step-editor-main">
+        <div className="step-editor-head">
+          <h2>{EDITOR_TITLES[kind]}</h2>
+          {kind === "custom" ? (
+            <>
+              <span className="muted small">BigQuery SQL expression</span>
+              <div className="spacer" />
+              <button className={`btn small${picker === "functions" ? " on" : ""}`} onClick={() => setPicker(picker === "functions" ? null : "functions")}>Functions</button>
+              <button className={`btn small${picker === "attributes" ? " on" : ""}`} onClick={() => setPicker(picker === "attributes" ? null : "attributes")}>Columns</button>
+            </>
+          ) : (
+            <span className="muted small">{attribute} · {col?.bq_type ?? ""}</span>
+          )}
+        </div>
+
+        {kind === "custom" && (
+          <div className="expr-wrap">
             {props.refinements.length > 0 && (
-              <label className="check small"><input type="checkbox" checked={useFilters} onChange={(e) => setUseFilters(e.target.checked)} />
-                Only for the filtered rows. Other rows keep their value.</label>
+              <label className="check small">
+                <input type="checkbox" checked={useRefinements} onChange={(e) => setUseRefinements(e.target.checked)} />
+                Use the current filters as a condition (other rows keep their value)
+              </label>
             )}
-            {foot}
-          </div>
-          <div className="formula-help">
-            <Seg label="Insert" value={picker} onChange={setPicker} items={[{ id: "functions", label: "Functions" }, { id: "columns", label: "Columns" }]} />
-            <label className="field-box"><Icon name="search" size={15} />
-              <input value={pickerFilter} onChange={(e) => setPickerFilter(e.target.value)} placeholder="Find" aria-label={`Find ${picker}`} /></label>
-            <div className="formula-list">
-              {picker === "functions" ? families.map((f) => (
-                <div key={f}><div className="menu-title">{f}</div>
-                  <ul>{functions.filter((fn) => fn.family === f).map((fn) => (
-                    <li key={fn.template}><button type="button" onClick={() => insert(fn.template)} title={fn.help}><code>{fn.template}</code></button></li>
-                  ))}</ul></div>
-              )) : (
-                <ul>{columns.filter((c) => !t || c.name.toLowerCase().includes(t)).map((c) => (
-                  <li key={c.name}><button type="button" onClick={() => insert(/^[A-Za-z_]\w*$/.test(c.name) ? c.name : `\`${c.name}\``)}><code>{c.name}</code><span className="muted small">{TYPES[c.bq_type] ?? c.bq_type}</span></button></li>
-                ))}</ul>
+            <div className="expr-editor">
+              <div className="expr-lines" aria-hidden="true">
+                {Array.from({ length: lines }, (_, i) => <span key={i}>{i + 1}</span>)}
+              </div>
+              <textarea
+                ref={textRef}
+                value={expression}
+                onChange={(e) => setExpression(e.target.value)}
+                rows={lines}
+                spellCheck={false}
+                aria-label="Expression"
+                placeholder="For example: CASE WHEN price > 20 THEN 'High' ELSE 'Normal' END"
+              />
+              {picker && (
+                <div className="expr-picker">
+                  <div className="expr-picker-head">
+                    <span>Double-click to insert {picker === "functions" ? "a function" : "a column"}</span>
+                    <button className="icon-btn" onClick={() => setPicker(null)} aria-label="Close"><Icon name="close" size={14} /></button>
+                  </div>
+                  <input value={pickerFilter} onChange={(e) => setPickerFilter(e.target.value)} placeholder="Filter" aria-label="Filter" autoFocus />
+                  <ul>
+                    {picker === "functions"
+                      ? filteredFns.map((fn) => (
+                          <li key={fn.template} onDoubleClick={() => insert(fn.template)} title={fn.help}>
+                            <code>{fn.template}</code><span className="muted small">{fn.help}</span>
+                          </li>
+                        ))
+                      : filteredCols.map((c) => (
+                          <li key={c.name} onDoubleClick={() => insert(c.name)}>
+                            <code>{c.name}</code><span className="muted small">{c.bq_type}</span>
+                          </li>
+                        ))}
+                  </ul>
+                </div>
               )}
             </div>
           </div>
-        </div>
-      </section>
-    );
-  }
-
-  const shown = (values ?? []).filter((v) => v.value !== null && !grouped.has(String(v.value)) &&
-    (!valueFilter || String(v.value).toLowerCase().includes(valueFilter.toLowerCase())));
-  let fields: ReactNode = null;
-  if (kind === "group") {
-    fields = (
-      <>
-        <div className="group-values">
-          <input value={valueFilter} onChange={(e) => setValueFilter(e.target.value)} placeholder="Find a value" aria-label="Find a value" />
-          <ul>
-            {values === null && <li className="muted small">Loading values…</li>}
-            {values !== null && !shown.length && <li className="muted small">{values.length ? "No other values" : "No values"}</li>}
-            {shown.map((v) => {
-              const key = String(v.value);
-              return (
-                <li key={key}><label className="value-row">
-                  <input type="checkbox" checked={selected.has(key)} onChange={() => {
-                    const next = new Set(selected);
-                    if (next.has(key)) next.delete(key); else next.add(key);
-                    setSelected(next);
-                  }} />
-                  <span className="value-text">{key}</span><span className="muted small">{v.count.toLocaleString()}</span>
-                </label></li>
-              );
-            })}
-          </ul>
-          <div className="group-add">
-            <input value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="Group name" aria-label="Group name"
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addGroup(); } }} />
-            <button type="button" className="btn small" onClick={addGroup} disabled={!groupName.trim() || !selected.size}>Group{selected.size ? ` ${selected.size}` : ""}</button>
-          </div>
-        </div>
-        <div className="group-made">
-        {!groups.length && <p className="muted small">Tick values, name the group, then choose Group.</p>}
-        {groups.map((g) => (
-          <div key={g.name} className="group-item">
-            <span><strong>{g.name}</strong><span className="muted small" title={g.values.join(", ")}>{g.values.join(", ")}</span></span>
-            <button type="button" className="icon-btn" onClick={() => setGroups(groups.filter((x) => x !== g))} aria-label={`Remove group ${g.name}`}><Icon name="close" size={14} /></button>
-          </div>
-        ))}
-        <fieldset className="radios"><legend>Other values</legend>
-          <label className="check"><input type="radio" checked={other === "pass"} onChange={() => setOther("pass")} />Stay as they are</label>
-          <label className="check"><input type="radio" checked={other === "other"} onChange={() => setOther("other")} />Go in a group called
-            <input value={otherLabel} onChange={(e) => setOtherLabel(e.target.value)} disabled={other !== "other"} aria-label="Name for other values" /></label>
-          <label className="check"><input type="radio" checked={other === "null"} onChange={() => setOther("null")} />Become empty</label>
-        </fieldset>
-        </div>
-      </>
-    );
-  } else if (kind === "bin") {
-    fields = (
-      <>
-        <Seg label="Bands" value={binMethod} onChange={setBinMethod} items={[{ id: "width", label: "Equal" }, { id: "edges", label: "Set your own" }]} />
-        {binMethod === "width" ? (
-          <>
-            <div className="field-pair">
-              <label className="field">Every<input value={width} onChange={(e) => setWidth(e.target.value)} inputMode="decimal" placeholder="10" /></label>
-              <label className="field">From<input value={start} onChange={(e) => setStart(e.target.value)} inputMode="decimal" /></label>
-            </div>
-            <p className="muted small">Each value becomes the low end of its band.</p>
-          </>
-        ) : (
-          <>
-            <label className="field">Edges<input value={edges} onChange={(e) => setEdges(e.target.value)} placeholder="10, 20, 50" /></label>
-            <label className="field">Names<input value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="Short, Medium, Long, Very long" /></label>
-            <p className="muted small">Names are optional. There is one more name than edges.</p>
-          </>
         )}
-      </>
-    );
-  } else if (kind === "split") {
-    fields = (
-      <>
-        <div className="field-pair">
-          <label className="field">Split at<input value={delimiter} onChange={(e) => setDelimiter(e.target.value)} /></label>
-          <label className="field">Keep part<input value={part} onChange={(e) => setPart(e.target.value)} inputMode="numeric" /></label>
-        </div>
-        <p className="muted small">The first part is 1. Use -1 for the last part.</p>
-      </>
-    );
-  } else if (kind === "replace") {
-    fields = (
-      <>
-        <label className="field">Find<input value={find} onChange={(e) => setFind(e.target.value)} autoFocus /></label>
-        <label className="field">Replace with<input value={replacement} onChange={(e) => setReplacement(e.target.value)} /></label>
-        <label className="check small"><input type="checkbox" checked={regex} onChange={(e) => setRegex(e.target.checked)} />Regular expression</label>
-      </>
-    );
-  } else if (kind === "fill_null") {
-    fields = <label className="field">Fill with<input value={fill} onChange={(e) => setFill(e.target.value)} autoFocus /></label>;
-  } else if (kind === "convert") {
-    fields = (
-      <>
-        <label className="field">Convert to
-          <select value={convertTo} onChange={(e) => setConvertTo(e.target.value)}>
-            {["DATE", "DATETIME", "TIMESTAMP", "TIME", "STRING"].map((x) => <option key={x} value={x}>{typeName(x)}</option>)}
-          </select>
-        </label>
-        <label className="field">Format<input value={format} onChange={(e) => setFormat(e.target.value)} /></label>
-        <p className="muted small">BigQuery format codes, such as %d/%m/%Y or %Y-%m-%d %H:%M.</p>
-      </>
-    );
-  } else if (kind === "rename") {
-    fields = <label className="field">New name<input value={renameTo} onChange={(e) => setRenameTo(e.target.value)} placeholder={attribute} autoFocus /></label>;
-  }
 
-  return (
-    <section className="step-editor column-step" aria-label={`${EDITOR_TITLES[kind]}: ${attribute}`}>
-      <div className="editor-head"><h2>{EDITOR_TITLES[kind]}: {attribute}</h2>
-        <button type="button" className="icon-btn" onClick={props.onCancel} aria-label="Close"><Icon name="close" size={17} /></button></div>
-      <div className="column-step-body">
-      {fields}
-      {kind !== "rename" && (
-        <>
-          <label className="check small"><input type="checkbox" checked={asNew} onChange={(e) => setAsNew(e.target.checked)} />Keep {attribute} and add a column</label>
-          {asNew && <input value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="New column name" />}
-        </>
-      )}
+        {kind === "group" && (
+          <div className="group-editor">
+            <div className="group-values">
+              <input value={valueFilter} onChange={(e) => setValueFilter(e.target.value)} placeholder="Search values" aria-label="Search values" />
+              <ul>
+                {values === null && <li className="muted">Loading values…</li>}
+                {values !== null && !shownValues.length && <li className="muted small empty-values">{values.length ? "No other values" : "No values"}</li>}
+                {shownValues.map((v) => {
+                  const key = String(v.value);
+                  if (v.value === null) return null;
+                  return (
+                    <li key={key}>
+                      <label>
+                        <input type="checkbox" checked={selected.has(key)} onChange={() => {
+                          const next = new Set(selected);
+                          if (next.has(key)) next.delete(key); else next.add(key);
+                          setSelected(next);
+                        }} />
+                        <span className="value-text">{key}</span>
+                        <span className="muted small">{v.count.toLocaleString()}</span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="group-add">
+                <input value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="Group name" aria-label="Group name"
+                  onKeyDown={(e) => e.key === "Enter" && addGroup()} />
+                <button className="btn small" onClick={addGroup} disabled={!groupName.trim() || !selected.size}>
+                  <Icon name="plus" size={13} /> Group {selected.size ? `${selected.size} value${selected.size > 1 ? "s" : ""}` : ""}
+                </button>
+              </div>
+            </div>
+            <div className="group-list">
+              {groups.length === 0 && <p className="muted small">Tick values on the left, name the group, then add it.</p>}
+              {groups.map((g) => (
+                <div key={g.name} className="group-item">
+                  <div><strong>{g.name}</strong> <span className="muted small">{g.values.length} value{g.values.length > 1 ? "s" : ""}</span>
+                    <button className="icon-btn" onClick={() => setGroups(groups.filter((x) => x !== g))} aria-label={`Remove group ${g.name}`}><Icon name="close" size={13} /></button>
+                  </div>
+                  <div className="muted small group-members">{g.values.join(", ")}</div>
+                </div>
+              ))}
+              <div className="radio-row small">
+                <label><input type="radio" checked={other === "pass"} onChange={() => setOther("pass")} /> Keep other values as they are</label>
+                <label><input type="radio" checked={other === "other"} onChange={() => setOther("other")} /> Put other values in
+                  <input className="inline" value={otherLabel} onChange={(e) => setOtherLabel(e.target.value)} disabled={other !== "other"} aria-label="Label for other values" />
+                </label>
+                <label><input type="radio" checked={other === "null"} onChange={() => setOther("null")} /> Make other values missing</label>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {kind === "bin" && (
+          <div className="form-rows">
+            <div className="radio-row">
+              <label><input type="radio" checked={binMethod === "width"} onChange={() => setBinMethod("width")} /> Equal width</label>
+              <label><input type="radio" checked={binMethod === "edges"} onChange={() => setBinMethod("edges")} /> Set edges and labels</label>
+            </div>
+            {binMethod === "width" ? (
+              <div className="field-row">
+                <label>Width <input value={width} onChange={(e) => setWidth(e.target.value)} inputMode="decimal" placeholder="10" /></label>
+                <label>Start at <input value={start} onChange={(e) => setStart(e.target.value)} inputMode="decimal" /></label>
+                <span className="muted small">Each value becomes the low end of its bin.</span>
+              </div>
+            ) : (
+              <div className="field-row">
+                <label>Edges <input value={edges} onChange={(e) => setEdges(e.target.value)} placeholder="10, 20, 50" /></label>
+                <label className="grow">Labels (optional, one more than edges) <input value={labels} onChange={(e) => setLabels(e.target.value)} placeholder="Short, Medium, Long, Very long" /></label>
+              </div>
+            )}
+          </div>
+        )}
+
+        {kind === "split" && (
+          <div className="field-row">
+            <label>Delimiter <input value={delimiter} onChange={(e) => setDelimiter(e.target.value)} /></label>
+            <label>Part <input value={part} onChange={(e) => setPart(e.target.value)} inputMode="numeric" /></label>
+            <span className="muted small">Parts count from 1. Use -1 for the last part.</span>
+          </div>
+        )}
+
+        {kind === "replace" && (
+          <div className="field-row">
+            <label>Find <input value={find} onChange={(e) => setFind(e.target.value)} /></label>
+            <label>Replace with <input value={replacement} onChange={(e) => setReplacement(e.target.value)} /></label>
+            <label className="check"><input type="checkbox" checked={regex} onChange={(e) => setRegex(e.target.checked)} /> Regular expression</label>
+          </div>
+        )}
+
+        {kind === "fill_null" && (
+          <div className="field-row">
+            <label>Fill missing values with <input value={fill} onChange={(e) => setFill(e.target.value)} /></label>
+          </div>
+        )}
+
+        {kind === "convert" && (
+          <div className="field-row">
+            <label>Convert to
+              <select value={convertTo} onChange={(e) => setConvertTo(e.target.value)}>
+                {["DATE", "DATETIME", "TIMESTAMP", "TIME", "STRING"].map((t) => <option key={t}>{t}</option>)}
+              </select>
+            </label>
+            <label>Format <input value={format} onChange={(e) => setFormat(e.target.value)} /></label>
+            <span className="muted small">BigQuery format elements, for example %d/%m/%Y or %Y-%m-%d %H:%M</span>
+          </div>
+        )}
+
+        {kind === "rename" && (
+          <div className="field-row">
+            <label>New name <input value={renameTo} onChange={(e) => setRenameTo(e.target.value)} autoFocus /></label>
+          </div>
+        )}
+
+        {(props.error || props.effect) && (
+          <div className={`editor-status${props.error ? " error" : ""}`}>{props.error || props.effect}</div>
+        )}
       </div>
-      {foot}
-    </section>
+
+      <div className="step-editor-side">
+        {kind === "custom" ? (
+          <>
+            <label>New column name
+              <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="weather" list="attr-names" />
+              <datalist id="attr-names">{columns.map((c) => <option key={c.name} value={c.name} />)}</datalist>
+            </label>
+            <span className="muted small">Use an existing name to change that column.</span>
+            <label>Data type
+              <select value={outType} onChange={(e) => setOutType(e.target.value)}>
+                {OUTPUT_TYPES.map((t) => <option key={t}>{t}</option>)}
+              </select>
+            </label>
+          </>
+        ) : kind !== "rename" ? (
+          <div className="radio-row">
+            <label><input type="radio" checked={!asNew} onChange={() => setAsNew(false)} /> Apply to {attribute}</label>
+            <label><input type="radio" checked={asNew} onChange={() => setAsNew(true)} /> Create a new column</label>
+            {asNew && <input value={newName} onChange={(e) => setNewName(e.target.value)} aria-label="New column name" />}
+          </div>
+        ) : null}
+        <div className="spacer" />
+        <div className="editor-buttons">
+          <button className="btn" onClick={props.onCancel}>Cancel</button>
+          <button className="btn" disabled={!canRun || props.busy} onClick={() => step && props.onPreview(step)}>Preview</button>
+          <button className="btn primary" disabled={!canRun || props.busy} onClick={() => step && props.onAdd(step)}>
+            {initial ? "Update step" : "Add to steps"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

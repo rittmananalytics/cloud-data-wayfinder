@@ -1,27 +1,38 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ExploreResult, PageComponent, Refinement, RefinementMap } from "../api";
 import Icon from "../components/Icon";
-import Frame, { ItemData, TabsBody } from "../dashboards/Frame";
+import { filterLabel } from "../analyze/format";
+import { linkedRefinements } from "../dashboards/filters";
+import Frame, { ContainerBody } from "../dashboards/Frame";
 import { normalise, toRows } from "../dashboards/rows";
 import { Source, SourceProvider } from "../dashboards/source";
-import { filtersText, Names } from "../dashboards/words";
-import FilterTrail, { useTrail } from "../filters/FilterTrail";
-import { filterText, linkedRefinements } from "../filters/filters";
+import { filterText, Names } from "../dashboards/words";
 import { client, EmbedView, tell } from "./client";
 
 type Results = Record<string, ExploreResult>;
 
-function Trail({ id, name, base, filters, all, linked, names, onChange }: {
-  id: string; name: string; base: ExploreResult; filters: Refinement[]; all: RefinementMap; linked: Refinement[]; names: Names;
-  onChange: (r: Refinement[]) => void;
+/** The filters in use, each with a button to take it off. */
+function FilterBar({ view, filters, names, onChange, onClear }: {
+  view: EmbedView; filters: RefinementMap; names: Names; onChange: (id: string, next: Refinement[]) => void; onClear: () => void;
 }) {
-  const { trail, loading } = useTrail(`${id}${JSON.stringify([filters, linked])}`, () => client.trail(id, all));
+  const all = Object.entries(filters).flatMap(([id, list]) => list.map((r) => ({ id, r })));
+  const linked = view.datasets.filter((d) => linkedRefinements(filters, view.links, d.id).length);
   return (
-    <FilterTrail start={`All ${name}`} attrs={base.attributes} refinements={filters} trail={trail} loading={loading} onChange={onChange}
-      linked={linked.map((r) => {
-        const columns = new Map((names.attrs(r.link_dataset!) ?? []).map((a) => [a.name, a]));
-        return { refinement: r, text: `${names.name(r.link_dataset!)} where ${(r.link_refinements ?? []).map((x) => filterText(x, columns.get(x.attribute))).join(", ")}` };
-      })} />
+    <div className="refine-bar" role="region" aria-label="Filters">
+      <span className="refine-label">Filtered by</span>
+      {!all.length && <span className="muted small">Nothing yet. Click a value in any item.</span>}
+      {all.map(({ id, r }) => (
+        <span key={`${id}${r.attribute}`} className="chip refine-chip">
+          <strong>{view.datasets.length > 1 ? `${names.name(id)} · ` : ""}{r.attribute}:</strong>{" "}
+          {filterLabel(r, names.attrs(id)?.find((a) => a.name === r.attribute))}
+          <button type="button" onClick={() => onChange(id, filters[id].filter((x) => x !== r))} aria-label={`Remove filter on ${r.attribute}`}>×</button>
+        </span>
+      ))}
+      {all.length > 0 && <button type="button" className="link small" onClick={onClear}>Clear all</button>}
+      {linked.length > 0 && (
+        <span className="muted small linked-note"><Icon name="link" size={13} /> Linked filters also filter {linked.map((d) => d.name).join(", ")}</span>
+      )}
+    </div>
   );
 }
 
@@ -84,22 +95,24 @@ export default function EmbedPage() {
     setError("");
     setFilters(all);
   }
-  const dataFor = (id: string): ItemData => ({
-    attrs: (filtered[id] ?? base[id])?.attributes ?? null, baseAttrs: base[id]?.attributes ?? null,
-    filters: filters[id] ?? [], linked: view ? linkedRefinements(filters, view.links, id) : [],
-    onFilter: view?.interactive ? (r) => change(id, r) : undefined,
-  });
-  const draw = (c: PageComponent) => (
-    <Frame item={c} data={dataFor(c.dataset_id)} datasetName={(view?.datasets.length ?? 0) > 1 && c.type !== "container" ? names.name(c.dataset_id) : undefined}
-      body={c.type === "container" ? <TabsBody item={c} renderItem={(child) => <div className="slot" key={child.id}>{draw(child)}</div>} /> : undefined} />
-  );
+  const draw = (c: PageComponent) => {
+    const id = c.dataset_id;
+    const isBox = c.type === "container";
+    return (
+      <Frame key={c.id} component={c} datasetName={names.name(id)} showDataset={(view?.datasets.length ?? 0) > 1} editable={false}
+        attrs={isBox ? [] : (filtered[id] ?? base[id])?.attributes ?? null} baseAttrs={isBox ? [] : base[id]?.attributes ?? null}
+        refinements={filters[id] ?? []} linked={view && !isBox ? linkedRefinements(filters, view.links, id) : []}
+        onRefine={view?.interactive ? (r) => change(id, r) : undefined}
+        body={isBox ? <ContainerBody component={c} renderChild={draw} /> : undefined} />
+    );
+  };
 
-  const fixed = view ? filtersText(view.filters, names) : "";
+  const fixed = view ? filterText(view.filters, names) : "";
   // One item starts without the filter bar. It appears once there is a filter to see or remove.
-  const trails = view?.interactive ? view.datasets.filter((d) => base[d.id] && (!view.item || filters[d.id]?.length)) : [];
+  const bar = view?.interactive && (!view.item || Object.keys(filters).length > 0);
   return (
     <div className="embed" ref={root}>
-      {error && !view && <div className="empty panel"><p role="alert">{error}</p></div>}
+      {error && !view && <div className="empty"><p role="alert">{error}</p></div>}
       {error && view && <p className="inline-error" role="alert">{error}</p>}
       {view && (
         <SourceProvider value={source}>
@@ -109,23 +122,20 @@ export default function EmbedPage() {
               {fixed && <span className="muted small"><Icon name="filter" size={14} />{fixed}</span>}
             </header>
           )}
+          {bar && <FilterBar view={view} filters={filters} names={names} onChange={change} onClear={() => setFilters({})} />}
+          <div className="page-grid">
+            {toRows(components, columns).map((row) => (
+              <div key={row[0].id} className="page-row">{row.map((c) => <div className="drop-slot" key={c.id}>{draw(c)}</div>)}</div>
+            ))}
+            {!components.length && <div className="empty"><p>This page is empty.</p></div>}
+          </div>
           {view.pages.length > 1 && (
-            <div className="page-tabs" role="tablist" aria-label="Pages">
+            <div className="page-tabs embed-tabs" role="tablist" aria-label="Pages">
               {view.pages.map((p) => (
-                <button key={p.id} type="button" role="tab" aria-selected={p.id === page?.id} className={p.id === page?.id ? "active" : ""} onClick={() => setPageId(p.id)}>{p.title || "Untitled"}</button>
+                <button key={p.id} type="button" role="tab" aria-selected={p.id === page?.id} className={`page-tab${p.id === page?.id ? " active" : ""}`} onClick={() => setPageId(p.id)}>{p.title || "Untitled"}</button>
               ))}
             </div>
           )}
-          {trails.map((d) => (
-            <Trail key={d.id} id={d.id} name={d.name} base={base[d.id]} filters={filters[d.id] ?? []} all={filters}
-              linked={linkedRefinements(filters, view.links, d.id)} names={names} onChange={(r) => change(d.id, r)} />
-          ))}
-          <div className="page-grid">
-            {toRows(components, columns).map((row) => (
-              <div key={row[0].id} className="page-row">{row.map((c) => <div className="slot" key={c.id}>{draw(c)}</div>)}</div>
-            ))}
-            {!components.length && <div className="empty panel"><p>This page is empty.</p></div>}
-          </div>
         </SourceProvider>
       )}
     </div>
