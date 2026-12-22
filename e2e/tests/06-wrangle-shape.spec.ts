@@ -144,7 +144,7 @@ test.describe.serial("Wrangle: shape and suggestions", () => {
     for (const name of ["trip_id", "rider_note", "city", "rider_country"]) await from.getByLabel(name, { exact: true }).uncheck();
     await ed.getByRole("button", { name: "Add to steps" }).click();
     await expect(steps(page)).toHaveCount(1, { timeout: 240_000 });
-    await expect(steps(page).first()).toContainText("Predict missing stars");
+    await expect(steps(page).first()).toContainText("Predict empty stars");
     // The attribute list shows how many values are missing after the script.
     await page.getByRole("button", { name: "Column list" }).click();
     const row = page.locator("tr", { has: page.locator("td.attr-name", { hasText: /^stars$/ }) });

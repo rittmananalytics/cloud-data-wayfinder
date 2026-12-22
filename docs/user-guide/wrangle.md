@@ -144,6 +144,8 @@ After a data set is published, **Refresh schedule** shows under **Published data
 - **Schedule refresh…** runs it every hour (at the minutes past the hour you choose), every day at a time, or every week on a day and time. Times are in your browser's time zone. The box shows the next and last refresh, and the error if the last one failed.
 - **Change**, then **Repeat: Off**, removes the schedule.
 
+To refresh several data sets in order, use a [flow](flows.md).
+
 A refresh that is still running when the next one is due skips that one. Refreshes run as you: if your Wayfinder account is disabled, or your Google sign-in is revoked, they fail until you sign in again. On Cloud Run, each schedule has a Cloud Scheduler job that wakes Wayfinder at the set time (the installer grants what it needs).
 
 Dataform runs as the service account your administrator set, so that account needs to read the source table. See [Fixing problems](fixing-problems.md#publishing).

@@ -14,6 +14,7 @@ import secrets
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -1358,15 +1359,17 @@ def _transformer_for(user_id: int) -> Transformer:
         if found is None or found.disabled:
             raise RuntimeError("The user who set this schedule is disabled or removed")
         user = found
-    with _workspace_lock:
-        ws = _workspaces.get(user.id)
-        if ws is None:
-            ws = _workspaces[user.id] = _build_workspace(user)
-    return ws.transformer
+    return workspace_for(user).transformer
 
 
 def run_schedules(wait: float = 0) -> dict[str, int]:
-    return sched.tick(get_schedules(), _transformer_for, wait=wait)
+    """Refreshes and flows that are due, side by side, so neither waits for the other."""
+    from .flows_api import run_flows
+
+    with ThreadPoolExecutor(1) as pool:
+        flows = pool.submit(run_flows, wait)
+        counts = sched.tick(get_schedules(), _transformer_for, wait=wait)
+        return {**counts, "flows_started": flows.result()["started"]}
 
 
 def _check_scheduler(request: Request) -> None:
@@ -2102,9 +2105,12 @@ def export_dataset(dataset_id: str, body: ExportIn,
 # Features with their own modules. They use this one, so they load last.
 from .embed_api import get_embeds, router as embed_router  # noqa: E402
 
+from .flows_api import router as flows_router  # noqa: E402
+
 from . import mcp_auth, mcp_server  # noqa: E402
 
 app.include_router(embed_router)
+app.include_router(flows_router)
 app.include_router(mcp_auth.router)
 app.router.routes.extend([*mcp_auth.ROUTES, *mcp_server.ROUTES])
 _mount_frontend()  # answers every other address, so it comes after the API

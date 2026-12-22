@@ -72,7 +72,7 @@ Viewers of an embedded dashboard do not sign in. They see the data through the a
 Everyone who has signed in, with their role and last sign-in.
 
 - Change a role to **Administrator** or **User**.
-- **Disable** stops a person from signing in, and stops their schedules, embeds and assistants. **Enable** lets them back in.
+- **Disable** stops a person from signing in, and stops their schedules, flows, embeds and assistants. **Enable** lets them back in.
 - You cannot disable your own account, and there is always at least one administrator.
 
 Access to data comes from each person's own Google account. To let someone see a table or bucket, grant it in Google Cloud.

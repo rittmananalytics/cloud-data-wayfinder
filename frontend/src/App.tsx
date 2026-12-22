@@ -5,6 +5,7 @@ import { SessionContext } from "./auth/session";
 import Header from "./components/Header";
 import AdminPage from "./pages/AdminPage";
 import AssistantsPage from "./pages/AssistantsPage";
+import FlowPage from "./pages/FlowPage";
 import LibraryPage from "./pages/LibraryPage";
 import DashboardPage from "./pages/DashboardPage";
 import AnalyzePage from "./pages/AnalyzePage";
@@ -55,6 +56,8 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/dashboards" element={<LibraryPage key="dashboards" />} />
+            <Route path="/flows" element={<LibraryPage key="flows" />} />
+            <Route path="/flows/:id" element={<FlowPage />} />
             <Route path="/datasets/:id/analyze" element={<AnalyzePage />} />
             <Route path="/datasets/:id/wrangle" element={<WranglePage />} />
             <Route path="/dashboards/:pid" element={<DashboardPage />} />

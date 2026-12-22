@@ -21,11 +21,22 @@ function parse<T>(raw: string | null, fallback: T): T {
   }
 }
 
+const NO_CHART: ScratchpadState = { attributes: [], aggs: {} };
+
+/** Filters and chart from the address as it is now. After a quick second click, the last render can be behind it. */
+function latest() {
+  const now = new URLSearchParams(window.location.search);
+  return {
+    refinements: parse<Refinement[]>(now.get("r"), []),
+    scratch: parse<ScratchpadState>(now.get("s"), NO_CHART),
+  };
+}
+
 export default function AnalyzePage() {
   const { id = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const refinements = useMemo(() => parse<Refinement[]>(params.get("r"), []), [params]);
-  const scratch = useMemo(() => parse<ScratchpadState>(params.get("s"), { attributes: [], aggs: {} }), [params]);
+  const scratch = useMemo(() => parse<ScratchpadState>(params.get("s"), NO_CHART), [params]);
 
   const [ds, setDs] = useState<DatasetDetail | null>(null);
   const [base, setBase] = useState<ExploreResult | null>(null);
@@ -129,8 +140,9 @@ export default function AnalyzePage() {
   }
 
   function pickValue(attr: Attribute, v: TopValue) {
+    const { refinements, scratch } = latest();
     const value = v.value as string | number | boolean;
-    const existing = refinementFor(attr.name);
+    const existing = refinements.find((r) => r.attribute === attr.name);
     let next: Refinement[];
     if (v.value === null) {
       next = [...refinements.filter((r) => r.attribute !== attr.name), { attribute: attr.name, op: "null" }];
@@ -148,7 +160,8 @@ export default function AnalyzePage() {
   }
 
   function pickRange(attr: Attribute, b: Bucket, extend: boolean) {
-    const existing = refinementFor(attr.name);
+    const { refinements, scratch } = latest();
+    const existing = refinements.find((r) => r.attribute === attr.name);
     const last = attr.histogram[attr.histogram.length - 1];
     let lo = b.from;
     let hi = b.to;
@@ -178,6 +191,7 @@ export default function AnalyzePage() {
   }
 
   function toggleScratch(name: string) {
+    const { refinements, scratch } = latest();
     const has = scratch.attributes.includes(name);
     if (!has && scratch.attributes.length >= SCRATCHPAD_MAX) {
       window.alert(`The chart holds up to ${SCRATCHPAD_MAX} columns.`);

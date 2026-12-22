@@ -4,13 +4,13 @@ Open-source data discovery for BigQuery and Google Cloud Storage, inspired by da
 
 Cloud Data Wayfinder ("Wayfinder" for short) lets you find, analyze, prepare and present data held in BigQuery tables and views, and in CSV, JSON, Parquet, ORC, Avro and Iceberg files on Cloud Storage. It works fully without a language model.
 
-**Version 2.1.** New names for the four areas, embedding, and an MCP server for AI assistants. See [docs/release-notes.md](docs/release-notes.md).
+**Version 2.2.** Flows: published wrangles that run in order, now or on a schedule. See [docs/release-notes.md](docs/release-notes.md).
 
 ![A dashboard, filtered to London rides](docs/images/dashboard.png)
 
 **User guide:** [docs/user-guide](docs/user-guide/index.md). The same guide opens in the app from the **?** button, at the page for the screen you are on.
 
-## The four areas
+## The five areas
 
 | Area | What you do there |
 |---|---|
@@ -18,6 +18,7 @@ Cloud Data Wayfinder ("Wayfinder" for short) lets you find, analyze, prepare and
 | [Analyze](docs/user-guide/analyze.md) | See every column with its distribution, filter by clicking, build charts, and run [insights](docs/user-guide/insights.md) such as forecasts and outliers |
 | [Wrangle](docs/user-guide/wrangle.md) | Clean and reshape data in steps, with a preview of each one. Publish the result as a new BigQuery table, once or on a schedule |
 | [Dashboards](docs/user-guide/dashboards.md) | Put charts, tables, maps and key numbers on pages that filter together. Share, print, export or embed them |
+| [Flows](docs/user-guide/flows.md) | Run published wrangles in order, now or on a schedule: one after another, together, or once others are done |
 
 ## Library
 
@@ -68,13 +69,19 @@ A dashboard has one or more pages of items: charts, key numbers, tables, pivot t
 
 [Sharing](docs/user-guide/sharing.md) covers view and edit access for other people, bookmarks, snapshots, galleries, and export to CSV, BigQuery or Cloud Storage.
 
+## Flows
+
+![A flow, from source tables to the data sets it writes](docs/images/flow.png)
+
+A flow refreshes several published data sets in order. A wrangle that reads the output of another one waits for it. Draw a line between two to set any other order. **Run now** starts the flow, and **Schedule** runs it every hour, day or week. If one fails, those after it are skipped and the rest carry on.
+
 ## Optional features
 
 All three are off until an administrator turns them on, on the Administration page or with a setting.
 
 | Feature | What it does |
 |---|---|
-| [MCP Server](docs/user-guide/ai-assistants.md) | An MCP server at `/mcp`. Claude, ChatGPT and others can add data, wrangle it, publish data sets and build dashboards when you ask in plain words. Each person signs in with Google, and the assistant has only that person's access. It runs inside your own installation: see [AI assistants](docs/install.md#ai-assistants) in the install guide |
+| [MCP Server](docs/user-guide/ai-assistants.md) | An MCP server at `/mcp`. Claude, ChatGPT and others can add data, wrangle it, publish data sets, build dashboards, and make, run and schedule flows when you ask in plain words. Each person signs in with Google, and the assistant has only that person's access. It runs inside your own installation: see [AI assistants](docs/install.md#ai-assistants) in the install guide |
 | [Embedding](docs/user-guide/embedding.md) | Shows a dashboard, or one item from it, inside another web application. Access is by a key in the code, or by a token your server signs, which can also limit the rows |
 | [Language model](docs/user-guide/language-model.md) | Ask a question in search, suggest descriptions, and describe a wrangling step in words. Uses Claude, through the Claude API or Vertex AI |
 

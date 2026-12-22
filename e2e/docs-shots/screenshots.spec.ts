@@ -219,6 +219,46 @@ test.describe.serial("Screenshots for the documentation", () => {
     await shot(page, "dashboard-edit");
   });
 
+  test("Flows", async ({ page, api }) => {
+    const publish = async (source: string, name: string, steps: object[]) => {
+      let run = await (await api.post(`/api/datasets/${enc(source)}/transform/create`, { data: { name, steps } })).json();
+      await expect(async () => {
+        run = await (await api.get(`/api/transform-runs/${run.id}`)).json();
+        expect(run.state, run.error).toBe("succeeded");
+      }).toPass();
+      await waitReady(api, run.target_table);
+      return run.target_table as string;
+    };
+    const join = (dataset: string, column: string, prefix: string) => ({ kind: "join",
+      params: { dataset, how: "left", keys: [{ left: "city", right: "city" }], columns: [column], prefix } });
+    const rides = await publish(ridesId, "rides_tidy", [STEPS[1], STEPS[2]]);
+    const londonRides = await publish(londonId, "london_tidy", [STEPS[2]]);
+    const report = await publish(citiesId, "city_report", [join(rides, "price_per_km", ""), join(londonRides, "price", "london_")]);
+    const exec = await publish(rides, "exec_rides", [{ kind: "filter", params: { mode: "keep" }, condition: [{ attribute: "car", op: "in", values: ["Exec"] }] }]);
+    const make = async (name: string, description: string, tables: string[]) => {
+      const f = await (await api.post("/api/flows", { data: { name, description } })).json();
+      await api.post(`/api/flows/${f.id}/steps`, { data: { tables } });
+      return f.id as number;
+    };
+    const small = await make("Exec rides", "Exec rides for the Monday review.", [rides, exec]);
+    const id = await make("Morning refresh", "Refreshes the ride tables before the operations team starts work.", [report, rides, londonRides, exec]);
+    await api.put(`/api/flows/${id}/schedule`, { data: { frequency: "daily", hour: 6, minute: 30, timezone: "Europe/London" } });
+    await api.put(`/api/flows/${small}/schedule`, { data: { frequency: "weekly", hour: 5, weekday: 0, timezone: "Europe/London" } });
+    await open(page, `/flows/${id}`);
+    await settled(page);
+    await shot(page, "flow");
+    await page.getByRole("button", { name: "Run now" }).click();
+    await expect(page.getByRole("table", { name: "Runs" }).locator("tbody tr").first()).toContainText("Done");
+    await page.getByRole("button", { name: /^Wrangle city_report/ }).click();
+    await settled(page);
+    await shot(page, "flow-run");
+    await open(page, "/flows");
+    await settled(page);
+    await shot(page, "flows");
+    for (const f of [id, small]) await api.delete(`/api/flows/${f}`);
+    await api.post("/api/datasets/remove", { data: { ids: [exec, report, londonRides, rides] } });
+  });
+
   test("Sharing and embedding", async ({ page, promptAnswers }) => {
     await open(page, filtered(dashboard));
     await page.getByRole("tab", { name: /Snapshots/ }).click();

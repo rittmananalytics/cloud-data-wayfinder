@@ -11,7 +11,7 @@ const SOURCE = new Map(Object.entries(pages).map(([path, text]) => [fileName(pat
 const IMAGE_URL = new Map(Object.entries(images).map(([path, url]) => [fileName(path), url]));
 
 /** Contents, in the order of the guide's index page. */
-const ORDER = ["index", "getting-started", "library", "analyze", "insights", "filters", "wrangle", "dashboards", "sharing", "embedding",
+const ORDER = ["index", "getting-started", "library", "analyze", "insights", "filters", "wrangle", "dashboards", "flows", "sharing", "embedding",
   "ai-assistants", "language-model", "administration", "fixing-problems"];
 /** Page names in version 1, so old links still open the right page. */
 const RENAMED: Record<string, string> = {

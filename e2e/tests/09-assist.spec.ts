@@ -73,6 +73,8 @@ test.describe("Language-model features", () => {
     await expect(box).toHaveValue("One row per city.");
     await box.fill("One row per city, with its region.");
     await page.getByRole("button", { name: "Save description" }).click();
+    // The box closes once the server has the text.
+    await expect(box).toHaveCount(0);
     await expect(page.locator(".ql-info")).toContainText("One row per city, with its region.");
     const ds = await (await api.get(`/api/datasets/${enc(citiesId)}`)).json();
     expect(ds.description).toBe("One row per city, with its region.");
