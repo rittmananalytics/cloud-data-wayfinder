@@ -13,6 +13,13 @@ const EXAMPLES = [
   "Remove rows with no city, group the fares by month and publish the result as Monthly fares",
   "Make a dashboard from Monthly fares with a line chart by month and a table",
   "Make a flow that refreshes Rides tidy, then Monthly fares, and run it every day at 6",
+  "Help me show the Monthly fares dashboard on our website",
+];
+
+/** Served by the MCP server, from backend/wayfinder/skills. */
+const SKILLS = [
+  { name: "use-wayfinder", what: "Find, clean, join, publish and chart data, set up flows, and tidy up after" },
+  { name: "publish-dashboard-externally", what: "Prepare a dashboard for people outside the company, and show it on a website" },
 ];
 
 /** How to use Wayfinder from Claude, ChatGPT and other assistants, and which ones are connected. */
@@ -54,7 +61,8 @@ export default function AssistantsPage() {
       <section className="admin-section" aria-label="Connect an assistant">
         <h2>Connect an assistant</h2>
         <p className="muted">Ask an assistant to add data, wrangle it, publish data sets, build dashboards and set up flows in Wayfinder.
-          It works as you, with your access to data. It cannot delete data sets or dashboards.</p>
+          It works as you, with your access to data. It can delete dashboards, flows and data sets published from
+          Wayfinder, and asks you first. It cannot delete any other table.</p>
         <CopyBox label="Address" value={url} />
         {signIn ? (
           <div className="assistant-steps">
@@ -101,6 +109,16 @@ export default function AssistantsPage() {
           </ul>
         </section>
       )}
+      <section className="admin-section" aria-label="Skills">
+        <h2>Skills</h2>
+        <p className="muted">Guides that tell an assistant how to do things in Wayfinder. They come with the connection, so there is nothing to install.</p>
+        <ul className="line-list">
+          {SKILLS.map((s) => (
+            <li key={s.name}><span className="line-main"><Icon name="file" size={16} />
+              <span><strong>{s.name}</strong><span className="muted small">{s.what}</span></span></span></li>
+          ))}
+        </ul>
+      </section>
       <section className="admin-section" aria-label="Things to ask">
         <h2>Things to ask</h2>
         <ul className="assistant-examples">{EXAMPLES.map((e) => <li key={e}>{e}</li>)}</ul>

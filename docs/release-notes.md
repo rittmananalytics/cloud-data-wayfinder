@@ -1,5 +1,23 @@
 # Cloud Data Wayfinder release notes
 
+## v2.5 (2026-12-22)
+
+### New
+
+- **Skills for AI assistants.** The MCP server gives assistants two guides: `use-wayfinder`, for common and advanced tasks, and `publish-dashboard-externally`. Claude loads them from the connection. Other assistants read them with the new `read_skill` tool. See [Skills](user-guide/ai-assistants.md#skills).
+- **Deleting for AI assistants.** New tools delete a dashboard, a page and a published data set with its BigQuery table, and take data sets off a dashboard or out of the Library. A data set that is still in use is not deleted, and neither is any table that you did not publish from Wayfinder. See [Deleting](user-guide/ai-assistants.md#deleting).
+
+### Fixed
+
+- A published data set with a refresh schedule came back to the Library after you removed it. Removing it now ends the schedule.
+- Assistants are now told that they can turn **Latest partition only** off again.
+
+### After upgrading
+
+Run `deploy/install.sh` again with the same options. There are no database changes. Assistants that are already connected get the new tools, including those that delete.
+
+**Tests.** Playwright: 121 criteria.
+
 ## v2.4 (2026-12-22)
 
 - **Wrangles tab.** The Library has a tab that lists your wrangles: the source, the number of steps, the schedule, the last run and the flows that use each one. Open, refresh or schedule one from its card, or start a new one with **+ Wrangle**. Steps you have not published are listed too. See [The Wrangles tab](user-guide/wrangle.md#the-wrangles-tab).

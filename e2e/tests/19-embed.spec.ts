@@ -87,6 +87,15 @@ test.describe.serial("Embed", () => {
     await expect(view.getByRole("banner").getByRole("link")).toHaveCount(0);
   });
 
+  test("EMB-08 the address in the code opens on its own, without a sign-in", async ({ browser }) => {
+    const visitor = await browser.newContext();
+    const page = await visitor.newPage();
+    await page.goto(/src="([^"]+)"/.exec(code)![1]);
+    await expect(page.getByRole("heading", { name: "E2E embed" })).toBeVisible();
+    await expect(page.locator(".metric-value").first()).toHaveText(n(seed.rides));
+    await visitor.close();
+  });
+
   test("EMB-03 one item can be embedded on its own, with a filter that viewers cannot remove", async ({ page }) => {
     const r = encodeURIComponent(JSON.stringify({ [ridesId]: [{ attribute: "car", op: "in", values: ["Exec"] }] }));
     await open(page, `${url}?r=${r}`);

@@ -510,6 +510,30 @@ class Transformer:
         self.store.update_run(run_id, invocation=invocation, state="running")
         return self.store.get_run(run_id) or {}
 
+    def check_output(self, table: str) -> None:
+        """Refuse a table that Wayfinder did not publish for this user, or is writing now."""
+        settings = self.catalog.settings
+        newest = self.store.newest_runs()[0].get(table)
+        parts = table.split(".")
+        if (not newest or len(parts) != 3 or parts[0] != (settings.gcp_project or settings.projects[0])
+                or not parts[1].startswith(settings.output_prefix)):
+            raise TransformError(f"{table} was not published from Wayfinder, so its table is not deleted")
+        if newest["state"] == "running":
+            raise TransformError(f"{table} is being published now. Try again when that has finished")
+
+    def delete_output(self, table: str) -> None:
+        """Delete a published table from the warehouse, with its sample and its list of failed rows,
+        and take it out of the Library. If the table cannot be deleted, nothing else changes."""
+        self.check_output(table)
+        ds = self.store.get_dataset(table) or {}
+        drop = [table, f"{table}_errors"]
+        sample = str(ds.get("sample_table") or "")
+        if sample.count(".") == 2 and sample.split(".")[1].startswith(self.catalog.settings.work_prefix):
+            drop.append(sample)
+        for t in drop:
+            self.wh.query(f"DROP TABLE IF EXISTS {prof.quote(t)}", location=ds.get("location") or None)
+        self.store.forget_output(table)
+
     def refresh_run(self, run_id: int) -> dict[str, Any]:
         """Check a running Dataform invocation; register the output when it succeeds."""
         run = self.store.get_run(run_id)

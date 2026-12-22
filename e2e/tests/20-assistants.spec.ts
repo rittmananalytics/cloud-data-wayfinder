@@ -21,12 +21,15 @@ async function call(api: APIRequestContext, name: string, args: object) {
 
 test.describe.serial("AI assistants", () => {
   let dashboard = "";
+  let made = "";
 
   test.afterAll(async ({ playwright }) => {
     const api = await playwright.request.newContext({ baseURL: apiURL });
     await api.put("/api/admin/settings", { data: { values: { mcp: null } } });
     await api.put(`/api/datasets/${encodeURIComponent(citiesId)}/transform`, { data: { steps: [] } });
     if (dashboard) await api.delete(`/api/projects/${dashboard}`);
+    // MCP-05 deletes this. If it failed, the data set must not reach the tests that follow.
+    if (made) await api.post("/api/datasets/remove", { data: { ids: [made] } });
     await api.dispose();
   });
 
@@ -81,5 +84,46 @@ test.describe.serial("AI assistants", () => {
     await expect(item).toBeVisible();
     await expect(item).toContainText("London");
     await expect(page.locator(".metric-value").first()).toHaveText(seed.rides.toLocaleString("en-GB"));
+  });
+
+  test("MCP-05 an assistant deletes a dashboard and a published data set, but not one in use or a source table", async ({ page, api }) => {
+    test.setTimeout(240_000);
+    let run = await call(api, "publish_data_set", { data_set: citiesId, name: "e2e_assistant_cities" });
+    while (run.state === "running") run = await call(api, "publish_status", { run: run.run });
+    expect(run.state, run.error).toBe("succeeded");
+    made = run.data_sets[0].id;
+    await waitReady(api, made);
+    const d = await call(api, "create_dashboard", { name: "E2E to delete", data_sets: [made] });
+
+    const refused = await (await rpc(api, "tools/call", { name: "delete_published_data_sets", arguments: { data_sets: [made] } })).json();
+    expect(refused.result.isError).toBe(true);
+    expect(refused.result.content[0].text).toContain("the dashboard E2E to delete");
+    const source = await (await rpc(api, "tools/call", { name: "delete_published_data_sets", arguments: { data_sets: [ridesId] } })).json();
+    expect(source.result.content[0].text).toContain("not published from Wayfinder");
+
+    await call(api, "delete_dashboard", { dashboard: d.id });
+    expect((await call(api, "delete_published_data_sets", { data_sets: [made] })).tables_deleted).toEqual([made]);
+    await open(page, "/dashboards");
+    await expect(page.getByText("E2E assistant").first()).toBeVisible();
+    await expect(page.getByText("E2E to delete")).toHaveCount(0);
+    // The table has gone, so it cannot be added again.
+    const again = await (await rpc(api, "tools/call", { name: "add_tables", arguments: { tables: [made] } })).json();
+    expect(again.result.isError).toBe(true);
+  });
+
+  test("MCP-06 the server gives assistants its skills", async ({ page, api }) => {
+    const version = "2026-07-28";
+    const res = await api.post("/mcp", {
+      data: { jsonrpc: "2.0", id: 1, method: "skills/list", params: { _meta: {
+        "io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/clientInfo": { name: "e2e", version: "1" } } } },
+      headers: { Accept: "application/json, text/event-stream", "MCP-Protocol-Version": version, "Mcp-Method": "skills/list" },
+    });
+    const names = (await res.json()).result.skills.map((s: { frontmatter: { name: string } }) => s.frontmatter.name).sort();
+    expect(names).toEqual(["publish-dashboard-externally", "use-wayfinder"]);
+    expect((await call(api, "read_skill", {})).text).toContain("# Use Wayfinder");
+    await open(page, "/assistants");
+    const listed = page.getByRole("region", { name: "Skills" });
+    for (const name of names) await expect(listed).toContainText(name);
   });
 });

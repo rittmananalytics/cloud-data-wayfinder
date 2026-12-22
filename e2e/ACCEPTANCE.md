@@ -154,6 +154,7 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | EMB-05 | A token with the wrong signature or no expiry is refused | `19-embed.spec.ts` |
 | EMB-06 | Turning an embed off stops it everywhere | `19-embed.spec.ts` |
 | EMB-07 | Only the listed sites may show an embedded dashboard | `19-embed.spec.ts` |
+| EMB-08 | The address in the code opens on its own, without a sign-in | `19-embed.spec.ts` |
 
 ## AI assistants
 
@@ -163,6 +164,8 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | MCP-02 | The assistants page gives the address to connect to | `20-assistants.spec.ts` |
 | MCP-03 | An assistant wrangles a data set, and the steps show in Wrangle | `20-assistants.spec.ts` |
 | MCP-04 | An assistant builds a dashboard that opens in Wayfinder | `20-assistants.spec.ts` |
+| MCP-05 | An assistant deletes a dashboard and a published data set, but not one in use or a source table | `20-assistants.spec.ts` |
+| MCP-06 | The server gives assistants its skills | `20-assistants.spec.ts` |
 
 ## Administration
 

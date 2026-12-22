@@ -55,6 +55,8 @@ What the assistant reads, such as column names, values and rows, goes to the com
 - "Add the daily opportunities report and use only the latest day"
 - "Make a dashboard from Monthly fares with a line chart by month and a table"
 - "Make a flow that refreshes Rides tidy, then Monthly fares, and run it every day at 6"
+- "Help me show the Monthly fares dashboard on our website"
+- "Delete the dashboard and the data sets you made today"
 
 The assistant sends you links, and what it makes is in Wayfinder for you to change.
 
@@ -62,13 +64,41 @@ The assistant sends you links, and what it makes is in Wayfinder for you to chan
 
 | Area | Actions |
 |---|---|
-| Library | Search, describe a data set, read rows, work out totals and averages, browse BigQuery and Cloud Storage, add tables and files, change a description or tags, read only the [latest partition](library.md#tables-partitioned-by-time) of a table |
+| Library | Search, describe a data set, read rows, work out totals and averages, browse BigQuery and Cloud Storage, add tables and files, change a description or tags, read only the [latest partition](library.md#tables-partitioned-by-time) of a table or go back to all of them, remove a data set |
 | Wrangle | List, suggest, try, add, change and remove steps, and see a column's values |
-| Publish | Publish a data set, and check how it is going |
+| Publish | Publish a data set, check how it is going, and delete a published data set with its table |
 | Flows | List, read, create, change and delete flows, set the order, run, stop and check them, and put them on a schedule |
-| Dashboards | List, read, create and rename dashboards, add and link data, add pages, and add, change or remove items |
+| Dashboards | List, read, create and rename dashboards, add, link and remove data, add and delete pages, add, change or remove items, and delete a dashboard |
 
-A flow holds only an order and a schedule, so deleting one deletes no data. An assistant cannot delete data sets or dashboards, share or embed anything, or change settings.
+An assistant cannot share or embed anything, or change settings.
+
+### Deleting
+
+| You ask to | What goes | What stays |
+|---|---|---|
+| Delete a dashboard | Its pages, bookmarks, snapshots, galleries, shares and embeds | Its data sets |
+| Delete a flow | Its order, schedule and history | Its wrangles and data sets |
+| Delete a published data set | Its BigQuery table, its refresh schedule and the steps saved on it | The data set it was made from |
+| Remove a data set from the Library | Its entry in the Library | Its BigQuery table or files, unless you uploaded the file |
+
+- An assistant can delete only tables that you published from Wayfinder. It cannot delete any other table. It uses your access, so you need permission to delete tables in the dataset they are in. Wayfinder gives you that when you sign in with Google.
+- A data set that a dashboard, a flow or another published data set uses is not deleted. The assistant is told what uses it.
+- Assistants are told to ask you first. Claude and ChatGPT can also ask you to confirm each action. Keep that on for the delete tools.
+- A deleted dashboard cannot be brought back. BigQuery keeps a deleted table for 7 days unless your project sets a shorter time, and a person with access to the dataset can [restore it](https://docs.cloud.google.com/bigquery/docs/restore-deleted-tables) in that time.
+
+## Skills
+
+Wayfinder gives assistants two skills: guides that tell them how to do things well. They come with the connection.
+
+| Skill | What it covers |
+|---|---|
+| `use-wayfinder` | Finding, cleaning, joining and publishing data, choosing charts, flows, whole pipelines, deleting, and mistakes to avoid |
+| `publish-dashboard-externally` | Checking what outsiders would see, making a safe version, embedding it, and signed tokens for each viewer |
+
+The assistant uses a skill when your request fits it. You can also name one: "Use the publish-dashboard-externally skill for the Monthly fares dashboard".
+
+- **Claude**: skills from a connector are in beta. They can take up to a day to show after you connect or upgrade. On Team and Enterprise plans, an owner must turn skills on. See [Claude's documentation](https://claude.com/docs/connectors/building/skills).
+- **Other assistants**, and Claude where skills are off: the assistant reads the same guides with the `read_skill` tool.
 
 ## Without Google sign-in
 

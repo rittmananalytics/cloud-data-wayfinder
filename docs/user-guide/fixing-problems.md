@@ -92,6 +92,9 @@ Publishing runs in Dataform, as the service account that your administrator set.
 | The assistant cannot reach the address | Check that Wayfinder is open to the internet over HTTPS, and that the address ends in `/mcp` |
 | **AI assistants** is not in the person menu | An administrator must turn on the [MCP server](administration.md#ai-assistants) |
 | The person's Google sign-in has expired | Sign in to Wayfinder again in your browser, then ask again |
+| The [skills](ai-assistants.md#skills) do not show in Claude | Wait up to a day, and check that skills are turned on for your plan. Until then, ask the assistant to use its `read_skill` tool |
+| A new tool is missing after an upgrade | Disconnect the assistant and connect it again |
+| The assistant cannot delete a data set | The message names what still uses it. Change or delete that first. Tables you did not publish from Wayfinder can only be taken out of the Library |
 
 ## Something else
 

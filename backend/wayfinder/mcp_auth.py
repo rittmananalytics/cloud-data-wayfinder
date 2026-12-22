@@ -407,7 +407,8 @@ def _ask(request: Request) -> Response:
     return page("Connect an assistant", f"""<h1>Let {e(d['name'])} use Wayfinder?</h1>
 <p>It will work as you, with the same access to data. It can:</p>
 <ul><li>find, read and query your data sets</li><li>add data sets from BigQuery and Cloud Storage</li>
-<li>change wrangling steps and publish new data sets</li><li>create and change your dashboards</li></ul>
+<li>change wrangling steps and publish new data sets</li><li>create and change your dashboards, and change and run your flows</li>
+<li>delete your dashboards and flows, and tables you published from Wayfinder</li></ul>
 <p>The assistant sends what it reads to the company that runs it.</p>
 <p class="quiet">Access goes to <strong>{e(where)}</strong>. Continue only if you started this yourself.<br>
 Signed in as {e(user.email)}. You can disconnect it at any time from your account menu.</p>

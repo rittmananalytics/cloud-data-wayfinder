@@ -88,7 +88,8 @@ def test_tools_are_listed_with_what_they_do(local):
     assert tools["remove_steps"]["annotations"]["destructiveHint"] is True
     assert tools["add_steps"]["annotations"]["destructiveHint"] is False
     assert "date_trunc" in tools["add_steps"]["description"]
-    assert [n for n in tools if "delete" in n] == ["delete_flow"]
+    assert [n for n in tools if "delete" in n] == [
+        "delete_published_data_sets", "delete_dashboard", "delete_page", "delete_flow"]
 
 
 def test_find_and_read_data(local):
@@ -498,3 +499,131 @@ def test_a_flow_that_cannot_be_made_leaves_nothing(local):
     assert "Publish it first" in call(local, "create_flow", ok=False, name="Bad",
                                       wrangles=[{"data_set": a}, {"data_set": CITIES}])
     assert call(local, "list_flows")["flows"] == []
+
+
+# Deleting
+
+def _table_exists(table):
+    return api.workspace_for(api.LOCAL_USER).catalog.wh.table_exists(table)
+
+
+def test_an_assistant_deletes_what_it_made_and_nothing_else(local):
+    a = _published(local, RIDES, "del_a")
+    b = _published(local, a, "del_b")
+    d = call(local, "create_dashboard", name="Going", data_sets=[a, CITIES], items=[{"type": "table", "data_set": a}])
+    f = call(local, "create_flow", name="Going too", wrangles=[{"data_set": a}])
+    api.get_schedules().save(api.LOCAL_USER.id, a, "daily", 6, 0, 0, "UTC")
+    sample = api.workspace_for(api.LOCAL_USER).catalog.store.get_dataset(a)["sample_table"]
+
+    # Refused while something uses it, with every use named, and nothing is changed.
+    said = call(local, "delete_published_data_sets", ok=False, data_sets=[a])
+    assert all(x in said for x in ("the dashboard Going", "the flow Going too", "published data set del_b"))
+    said = call(local, "remove_from_library", ok=False, data_sets=[a])
+    assert "the dashboard Going" in said and "del_b" not in said  # its table would stay
+    assert _table_exists(a)
+
+    page = d["pages"][0]["page_id"]
+    assert "only page" in call(local, "delete_page", ok=False, page=page)
+    more = call(local, "add_page", dashboard=d["id"], title="More")
+    assert [p["title"] for p in call(local, "delete_page", page=more["pages"][1]["page_id"])["pages"]] == ["Overview"]
+    assert "Remove the components" in call(local, "remove_data_from_dashboard", ok=False, dashboard=d["id"], data_set=a)
+    left = call(local, "remove_data_from_dashboard", dashboard=d["id"], data_set=CITIES)
+    assert [x["id"] for x in left["data_sets"]] == [a]
+    assert call(local, "delete_dashboard", dashboard=d["id"]) == {"deleted": "Going"}
+    assert "no dashboard" in call(local, "get_dashboard", ok=False, dashboard=d["id"])
+    call(local, "delete_flow", flow=f["id"])
+
+    assert call(local, "delete_published_data_sets", data_sets=[a, b]) == {"tables_deleted": [a, b]}
+    assert not any(_table_exists(t) for t in (a, b, sample))
+    assert api.get_schedules().get(api.LOCAL_USER.id, a) is None
+    assert "no data set" in call(local, "describe_data_set", ok=False, data_set=a)
+    assert len(call(local, "list_steps", data_set=RIDES)["steps"]) == 1  # the source keeps its steps
+
+
+def test_source_tables_are_never_deleted(local):
+    good = _published(local, CITIES, "keep_me")
+    said = call(local, "delete_published_data_sets", ok=False, data_sets=[good, RIDES])
+    assert "not published from Wayfinder" in said and _table_exists(good) and _table_exists(RIDES)
+    # Leaving the Library keeps the table, and ends a refresh that would put it back.
+    api.get_schedules().save(api.LOCAL_USER.id, good, "daily", 6, 0, 0, "UTC")
+    out = call(local, "remove_from_library", data_sets=[RIDES, good])
+    assert out["tables_kept"] == [RIDES, good] and out["tables_deleted"] == []
+    assert _table_exists(RIDES) and _table_exists(good)
+    assert api.get_schedules().get(api.LOCAL_USER.id, good) is None
+    assert "no data set" in call(local, "describe_data_set", ok=False, data_set=RIDES)
+    assert call(local, "add_tables", tables=[RIDES])["data_sets"][0]["status"] == "ready"
+
+
+def test_nobody_deletes_what_belongs_to_someone_else(local, monkeypatch):
+    good = _published(local, CITIES, "mine")
+    t = api.workspace_for(api.LOCAL_USER).transformer
+    monkeypatch.setattr(type(t.catalog.settings), "output_prefix", property(lambda s: "someone_else"))
+    assert "not published from Wayfinder" in call(local, "delete_published_data_sets", ok=False, data_sets=[good])
+
+
+# Skills
+
+MODERN = "2026-07-28"
+
+
+def modern(client, method, **params):
+    """A request in the newest protocol, which Claude uses for skills."""
+    meta = {"io.modelcontextprotocol/protocolVersion": MODERN, "io.modelcontextprotocol/clientCapabilities": {},
+            "io.modelcontextprotocol/clientInfo": {"name": "t", "version": "1"}}
+    named = {"Mcp-Name": params["uri"]} if "uri" in params else {"Mcp-Name": params["name"]} if "name" in params else {}
+    r = rpc(client, method, {**params, "_meta": meta}, **{"MCP-Protocol-Version": MODERN, "Mcp-Method": method, **named})
+    assert r.status_code == 200, r.text
+    return r.json()["result"]
+
+
+def test_skills_are_served_and_match_their_digests(local):
+    found = modern(local, "server/discover")
+    assert MODERN in found["supportedVersions"]
+    assert "io.modelcontextprotocol/skills" in found["capabilities"]["extensions"]
+    skills = {s["frontmatter"]["name"]: s for s in modern(local, "skills/list")["skills"]}
+    assert set(skills) == {"use-wayfinder", "publish-dashboard-externally"}
+    for s in skills.values():
+        assert modern(local, "skills/get", uri=s["uri"])["skill"] == s
+        for f in s["resources"]:
+            text = modern(local, "resources/read", uri=f["uri"])["contents"][0]["text"].encode()
+            assert f["digest"] == "sha256:" + hashlib.sha256(text).hexdigest() and f["size"] == len(text)
+    # Tools still work in the newest protocol, as the person who connected.
+    assert not modern(local, "tools/call", name="search_library", arguments={}).get("isError")
+
+
+def test_assistants_without_skills_can_read_them(local):
+    out = call(local, "read_skill")
+    assert out["text"].startswith("---\nname: use-wayfinder") and "references/flows.md" in out["files"]
+    assert "Signed tokens" in call(local, "read_skill", skill="publish-dashboard-externally",
+                                   file="references/signed-tokens.md")["text"]
+    assert "There is no" in call(local, "read_skill", ok=False, skill="..", file="../config.py")
+
+
+def test_skills_only_name_things_that_exist():
+    """Links lead to files in the skill, and each tool and param named is real."""
+    tools = {fn.__name__: fn for fn, _, _ in mcp_server._tools}
+    source = "".join(Path(mcp_server.__file__).with_name(f).read_text() for f in ("mcp_server.py", "mcp_items.py"))
+    source += mcp_server.STEPS_HELP
+    files = mcp_server.SKILLS.files
+    for path, text in files.items():
+        skill = path.split("/")[0]
+        for link in re.findall(r"\]\(([^)#]+)\)", text):
+            assert f"{skill}/{link}" in files, (path, link)
+        for name in re.findall(r"`([a-z]+(?:_[a-z]+)+)`", text):
+            assert name in tools or re.search(rf"\b{name}\b", source) or name in (
+                "client_id", "client_monthly_totals_external", "orders_tidy", "customers_tidy", "orders_enriched",
+                "orders_by_month"), (path, name)
+    listed = " ".join(files.values())
+    assert [t for t in tools if t not in listed and t != "read_skill"] == []
+
+
+def test_the_steps_in_the_skills_are_valid(local):
+    """The examples run, on columns that exist here."""
+    ok = [{"kind": "dedupe", "attribute": "", "params": {"keys": ["city"], "keep": "last", "order_by": "price"}},
+          {"kind": "group", "attribute": "city", "params": {"groups": [{"name": "London", "values": ["london"]}], "other": "pass"}},
+          {"kind": "custom", "attribute": "", "new_attribute": "half", "params": {"expression": "SAFE_DIVIDE(price - 1, price)", "type": "FLOAT64"}},
+          {"kind": "join", "attribute": "", "params": {"dataset": CITIES, "how": "left", "keys": [{"left": "city", "right": "city"}], "columns": ["nation"], "prefix": "city_"}},
+          {"kind": "aggregate", "attribute": "", "params": {"group_by": ["city"], "measures": [
+              {"name": "rides", "fn": "count", "attribute": ""}, {"name": "revenue", "fn": "sum", "attribute": "price"}]}}]
+    out = call(local, "try_steps", data_set=RIDES, steps=ok)
+    assert {c["name"] for c in out["columns"]} == {"city", "rides", "revenue"}

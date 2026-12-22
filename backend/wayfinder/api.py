@@ -913,17 +913,21 @@ class RemoveDatasets(BaseModel):
 
 
 @app.post("/api/datasets/remove")
-def remove_datasets(body: RemoveDatasets, catalog: Catalog = Depends(get_catalog)) -> dict[str, int]:
+def remove_datasets(body: RemoveDatasets, catalog: Catalog = Depends(get_catalog),
+                    user: User = Depends(current_user)) -> dict[str, int]:
     """Remove several data sets from the catalog at once. Source tables are not touched."""
     for dataset_id in dict.fromkeys(body.ids):
         catalog.remove(dataset_id)
+        end_schedule(user.id, dataset_id)  # a refresh would put it back
     return {"removed": len(set(body.ids))}
 
 
 @app.delete("/api/datasets/{dataset_id}")
-def delete_dataset(dataset_id: str, catalog: Catalog = Depends(get_catalog)) -> dict[str, str]:
+def delete_dataset(dataset_id: str, catalog: Catalog = Depends(get_catalog),
+                   user: User = Depends(current_user)) -> dict[str, str]:
     """Remove a dataset from the catalog. The source table is not touched (an uploaded file's table is deleted)."""
     catalog.remove(dataset_id)
+    end_schedule(user.id, dataset_id)
     return {"status": "deleted"}
 
 
@@ -1330,19 +1334,25 @@ def save_schedule(body: ScheduleIn, user: User = Depends(current_user),
     return out
 
 
-@app.delete("/api/schedules")
-def delete_schedule(table: str, user: User = Depends(current_user),
-                    ws: Workspace = Depends(get_workspace)) -> dict[str, Any]:
-    _own_output(ws, table)
+def end_schedule(user_id: int, table: str) -> None:
     store = get_schedules()
-    s = store.get(user.id, table)
-    store.delete(user.id, table)
+    s = store.get(user_id, table)
+    if not s:
+        return
+    store.delete(user_id, table)
     cloud = cloud_scheduler()
-    if s and cloud:
+    if cloud:
         try:
             cloud.delete(s)
         except Exception:  # noqa: BLE001 - a left-over job finds no schedule and does nothing
             log.exception("Removing Cloud Scheduler job for %s", table)
+
+
+@app.delete("/api/schedules")
+def delete_schedule(table: str, user: User = Depends(current_user),
+                    ws: Workspace = Depends(get_workspace)) -> dict[str, Any]:
+    _own_output(ws, table)
+    end_schedule(user.id, table)
     return {"schedule": None}
 
 
