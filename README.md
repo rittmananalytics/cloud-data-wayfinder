@@ -1,6 +1,6 @@
 # Cloud Data Wayfinder
 
-Open-source data discovery for BigQuery and Google Cloud Storage, inspired by data discovery and data wrangling tools such as Oracle Big Data Discovery, Google Cloud DataPrep (RIP).
+Open-source data discovery for BigQuery and Google Cloud Storage, inspired by data discovery and data wrangling tools such as Oracle Big Data Discovery and Google Cloud DataPrep (RIP).
 
 Cloud Data Wayfinder ("Wayfinder" for short) lets you find, analyze, prepare and present data held in BigQuery tables and views, and in CSV, JSON, Parquet, ORC, Avro and Iceberg files on Cloud Storage. It works fully without a language model.
 
