@@ -391,6 +391,7 @@ export type FlowSchedule = ScheduleTimes & { next_run_at: string; summary: strin
 
 /** A flow in the list. */
 export interface FlowSummary {
+  wrangles: { table: string; name: string }[];
   id: number;
   name: string;
   description: string;
@@ -412,10 +413,23 @@ export interface FlowStep {
   not_waited_for: string[];
 }
 
-export interface Flow extends Omit<FlowSummary, "steps"> {
+export interface Flow extends Omit<FlowSummary, "steps" | "wrangles"> {
   steps: FlowStep[];
   runs: FlowRunDetail[];
   warning?: string;
+}
+
+/** A wrangle in the list. ``table`` is the data set it publishes, or "" when it has not been published. */
+export interface WrangleSummary {
+  table: string;
+  name: string;
+  description: string;
+  steps: number;
+  source: { id: string; name: string; in_library: boolean };
+  last_run: Pick<TransformRun, "id" | "state" | "error" | "created_at" | "finished_at"> | null;
+  schedule: string;
+  frequency: ScheduleTimes["frequency"] | "";
+  flows: { id: number; name: string }[];
 }
 
 export interface PublishedWrangle {
@@ -888,6 +902,7 @@ export const api = {
     call<{ schedule: null }>(`/schedules?table=${enc(table)}`, { method: "DELETE" }),
   refreshNow: (table: string) =>
     call<TransformRun>(`/schedules/run-now`, { method: "POST", body: JSON.stringify({ table }) }),
+  wrangles: () => call<WrangleSummary[]>(`/wrangles`),
   flows: () => call<FlowSummary[]>(`/flows`),
   publishedWrangles: () => call<PublishedWrangle[]>(`/flows/wrangles`),
   flow: (id: number) => call<Flow>(`/flows/${id}`),

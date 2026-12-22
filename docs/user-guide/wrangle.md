@@ -2,7 +2,7 @@
 
 Wrangle cleans and reshapes a data set. You build a list of steps. Each step shows at once on the sample, and the steps compile to BigQuery SQL. When you are done, publish a new data set from the full source table through Dataform, or use the steps in Analyze only.
 
-Open Wrangle with **Wrangle** in Analyze, or from Quick Look.
+Open Wrangle with **Wrangle** in Analyze, from Quick Look, or from the **Wrangles** tab in the Library.
 
 ![Wrangle](../images/wrangle.png)
 
@@ -135,6 +135,25 @@ You have two choices.
 **Show SQLX** shows the Dataform file.
 
 ![Publishing a data set](../images/wrangle-publish.png)
+
+### The Wrangles tab
+
+The **Wrangles** tab in the Library lists your wrangles, with the latest first. **+ Wrangle** starts one: choose the data set to work on.
+
+![The Wrangles tab](../images/wrangles.png)
+
+Each data set you have published is one wrangle, with its source, number of steps, schedule, last run and the flows it is in. Steps that are not published show under the name of their data set, as **Not published yet**.
+
+| Action | What it does |
+|---|---|
+| **Open** | Opens the steps |
+| **Refresh now** | Runs the published steps again on the full source table |
+| **Schedule** | Sets or changes the refresh schedule |
+| **Data set** | Opens the published data set in the Library |
+
+A data set has one list of steps. If you published several data sets from the same source, **Open** shows the steps as they are now for all of them.
+
+To take a published wrangle off the list, remove its data set from the Library.
 
 ### Refreshing a data set
 

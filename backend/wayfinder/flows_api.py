@@ -261,7 +261,10 @@ Ws = Depends(_ws)
 @router.get("/api/flows")
 def list_flows(user: User = Me, ws: core.Workspace = Ws) -> list[dict[str, Any]]:
     last = get_flows().last_runs(user.id)
-    return [summary(f, last.get(f["id"])) for f in get_flows().of_user(user.id)]
+    names = {d["id"]: d["name"] for d in ws.catalog.store.list_datasets()}
+    return [{**summary(f, last.get(f["id"])),
+             "wrangles": [{"table": t, "name": names.get(t, _short(t))} for t in f["steps"]]}
+            for f in get_flows().of_user(user.id)]
 
 
 @router.post("/api/flows")

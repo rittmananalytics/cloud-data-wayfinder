@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { api, Flow, ScheduleTimes } from "../api";
 import { ago, took } from "../components/dates";
 import Icon from "../components/Icon";
+import MainTabs, { useTabCounts } from "../components/MainTabs";
 import ScheduleForm, { when } from "../components/ScheduleForm";
 import AddWranglesDialog from "../flows/AddWranglesDialog";
 import Diagram from "../flows/Diagram";
@@ -30,6 +31,7 @@ function Editable({ value, label, placeholder, className, max, onSave }: {
 export default function FlowPage() {
   const id = Number(useParams().id);
   const navigate = useNavigate();
+  const counts = useTabCounts();
   const [flow, setFlow] = useState<Flow | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -101,7 +103,8 @@ export default function FlowPage() {
     }
   }
 
-  if (!flow) return <div className={`page-message${error ? " error" : ""}`}>{error || "Loading…"}</div>;
+  const tabs = <MainTabs active="flows" counts={counts} />;
+  if (!flow) return <div className="flow-page">{tabs}<p className={error ? "error" : "muted"}>{error || "Loading…"}</p></div>;
 
   const run = flow.runs.find((r) => r.id === shownRun) ?? flow.runs[0] ?? null;
   const step = flow.steps.find((s) => s.table === selected);
@@ -110,7 +113,7 @@ export default function FlowPage() {
 
   return (
     <div className="flow-page">
-      <p className="flow-back"><Link to="/flows">Flows</Link></p>
+      {tabs}
       <div className="flow-head">
         <Icon name="flow" size={26} />
         <h1><Editable value={flow.name} label="Name" className="flow-title" max={200} onSave={(name) => change(() => api.updateFlow(id, { name }))} /></h1>

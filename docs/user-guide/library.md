@@ -8,7 +8,21 @@ The Library lists every data set you have added. It opens on an overview with **
 - A search or a filter always shows the full list of matches.
 - **Sort** (in the full list) orders cards by name, last updated, most viewed or most rows.
 
-The **Dashboards** tab lists your dashboards, and dashboards other users have shared with you. See [Dashboards](dashboards.md).
+The **Wrangles** tab lists the steps you have built and the data sets you publish from them. See [The Wrangles tab](wrangle.md#the-wrangles-tab).
+
+The **Dashboards** tab lists your dashboards, and dashboards other users have shared with you. See [Dashboards](dashboards.md). The **Flows** tab lists your [flows](flows.md).
+
+### Filtering the other tabs
+
+Wrangles, Dashboards and Flows have a **Filter by** panel on the left, like the Library. The number beside each choice says how many would show.
+
+| Tab | Filter by |
+|---|---|
+| Wrangles | Name, status (published or not), source, last run, schedule, flow, number of steps |
+| Dashboards | Name, owner, data set, when it was updated, number of pages |
+| Flows | Name, last run, schedule, wrangle, number of wrangles |
+
+A dashboard shared with you does not say which data sets it uses, so the data set filter leaves it out. **Name** also looks in descriptions. The number on each tab counts everything, not only what the filters show.
 
 ## Data set cards
 

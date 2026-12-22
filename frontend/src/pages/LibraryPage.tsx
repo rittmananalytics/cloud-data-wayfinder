@@ -1,10 +1,13 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { api, Dataset, FlowSummary, formatCount, Project, SearchResult } from "../api";
+import { useLocation, useSearchParams } from "react-router-dom";
+import { api, Dataset, FlowSummary, formatCount, Project, SearchResult, SharedProject, WrangleSummary } from "../api";
 import { useSession } from "../auth/session";
 import AskBar from "../library/AskBar";
 import AddDataDialog from "../library/AddDataDialog";
 import Icon from "../components/Icon";
+import MainTabs from "../components/MainTabs";
+import { AnyDashboard, dashboardFilter, flowFilter, wrangleFilter } from "../library/listFilters";
+import { useListFilter } from "../library/useListFilter";
 import PreviewModal from "../library/PreviewModal";
 import QuickLook from "../library/QuickLook";
 import FilterPanel, { Filters } from "../library/FilterPanel";
@@ -12,6 +15,8 @@ import NewDashboardDialog from "../dashboards/NewDashboardDialog";
 import DashboardList from "../dashboards/DashboardList";
 import FlowList from "../flows/FlowList";
 import NewFlowDialog from "../flows/NewFlowDialog";
+import WrangleList from "../wrangle/WrangleList";
+import NewWrangleDialog from "../wrangle/NewWrangleDialog";
 
 const FILTER_KEYS = ["q", "source_type", "origin", "tag", "has_dates", "has_geo", "min_rows", "max_rows", "min_attributes", "max_attributes", "sort"];
 const CARD_MIN_WIDTH = 250;
@@ -122,14 +127,9 @@ function CardGrid({ label, items, columns, section, selected, onSelect, onPrevie
 
 export default function LibraryPage() {
   const [params, setParams] = useSearchParams();
-  const filters: Filters = useMemo(() => {
-    const f: Filters = {};
-    FILTER_KEYS.forEach((k) => {
-      const v = params.get(k);
-      if (v) f[k] = v;
-    });
-    return f;
-  }, [params]);
+  // Rebuilt only when a Library filter changes, not for the filters of the other tabs.
+  const filterKey = JSON.stringify(FILTER_KEYS.flatMap((k) => (params.get(k) ? [[k, params.get(k)]] : [])));
+  const filters: Filters = useMemo(() => Object.fromEntries(JSON.parse(filterKey)), [filterKey]);
   const [result, setResult] = useState<SearchResult | null>(null);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Selection>(null);
@@ -141,17 +141,18 @@ export default function LibraryPage() {
   const [newProject, setNewProject] = useState(false);
   const [flows, setFlows] = useState<FlowSummary[] | null>(null);
   const [newFlow, setNewFlow] = useState(false);
+  const [wrangles, setWrangles] = useState<WrangleSummary[] | null>(null);
+  const [newWrangle, setNewWrangle] = useState(false);
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
   const { pathname } = useLocation();
-  const navigate = useNavigate();
-  const tab = pathname === "/dashboards" ? "dashboards" : pathname === "/flows" ? "flows" : "datasets";
+  const tab = pathname === "/dashboards" ? "dashboards" : pathname === "/flows" ? "flows" : pathname === "/wrangles" ? "wrangles" : "datasets";
   const [columns, setColumns] = useState(4);
   const mainRef = useRef<HTMLElement>(null);
   const showAll = params.get("view") === "all";
-  const { llm } = useSession();
+  const { llm, auth } = useSession();
 
   const load = useCallback(() => {
     api.search(filters).then(setResult).catch((e) => setError(String(e.message ?? e)));
@@ -178,10 +179,21 @@ export default function LibraryPage() {
   }, []);
   useEffect(loadFlows, [loadFlows]);
 
-  function setTab(t: "dashboards" | "flows" | "datasets") {
-    navigate(t === "datasets" ? "/" : `/${t}`);
-    setSelected(null);
-  }
+  const loadWrangles = useCallback(() => {
+    api.wrangles().then(setWrangles).catch((e) => setError(String(e.message ?? e)));
+  }, []);
+  useEffect(loadWrangles, [loadWrangles]);
+
+  const [shared, setShared] = useState<SharedProject[]>([]);
+  useEffect(() => {
+    if (auth === "google") api.sharedWithMe().then(setShared).catch(() => {});
+  }, [auth]);
+
+  const dashboards = useMemo<AnyDashboard[] | null>(
+    () => projects && [...projects.map((own) => ({ own })), ...shared.map((s) => ({ shared: s }))], [projects, shared]);
+  const wrangleList = useListFilter(wrangles, wrangleFilter);
+  const dashboardList = useListFilter(dashboards, dashboardFilter);
+  const flowList = useListFilter(flows, flowFilter);
 
   // /?ds=<id> opens the details of one data set, for links from assistants.
   const wanted = params.get("ds");
@@ -224,12 +236,6 @@ export default function LibraryPage() {
   }
 
   const items = result?.items ?? [];
-  // Dashboards tab: ?dataset=<id> shows only the dashboards that use that data set.
-  const projectDatasetId = tab === "dashboards" ? params.get("dataset") : null;
-  const shownProjects = projects && projectDatasetId
-    ? projects.filter((p) => p.datasets.some((d) => d.id === projectDatasetId)) : projects;
-  const projectDataset = projectDatasetId
-    ? projects?.flatMap((p) => p.datasets).find((d) => d.id === projectDatasetId)?.name ?? projectDatasetId : "";
   const chips = Object.entries(filters).filter(([k]) => k !== "sort");
   // The overview (recently viewed, most popular) shows until the user searches, refines or asks for all.
   const overview = overviewWanted && home !== null && (home.recent.length > 0 || home.popular.length > 0);
@@ -292,21 +298,20 @@ export default function LibraryPage() {
 
   const allShownPicked = items.length > 0 && items.every((d) => picked.has(d.id));
 
+  const listed = tab === "wrangles" ? wrangleList : tab === "dashboards" ? dashboardList : flowList;
+
   return (
     <div className="catalog">
       {tab === "datasets" && <FilterPanel facets={result?.facets ?? {}} filters={filters} onChange={update} />}
+      {tab !== "datasets" && listed.panel}
       <section className="catalog-main" ref={mainRef}>
-        <div className="catalog-tabs">
-          <button className={`catalog-tab${tab === "datasets" ? " active" : ""}`} onClick={() => setTab("datasets")}>
-            Library <span className="big">{result?.total ?? "…"}</span>
-          </button>
-          <button className={`catalog-tab${tab === "dashboards" ? " active" : ""}`} onClick={() => setTab("dashboards")}>
-            Dashboards <span className="big">{projects?.length ?? "…"}</span>
-          </button>
-          <button className={`catalog-tab${tab === "flows" ? " active" : ""}`} onClick={() => setTab("flows")}>
-            Flows <span className="big">{flows?.length ?? "…"}</span>
-          </button>
-          {tab === "dashboards" ? (
+        <MainTabs active={tab} onOpen={() => setSelected(null)}
+          counts={{ datasets: result?.total, wrangles: wrangles?.length, dashboards: projects?.length, flows: flows?.length }}>
+          {tab === "wrangles" ? (
+            <button className="btn primary add" onClick={() => setNewWrangle(true)}>
+              <Icon name="plus" size={14} /> Wrangle
+            </button>
+          ) : tab === "dashboards" ? (
             <button className="btn primary add" onClick={() => setNewProject(true)}>
               <Icon name="plus" size={14} /> Dashboard
             </button>
@@ -337,18 +342,20 @@ export default function LibraryPage() {
               <option value="rows">Most rows</option>
             </select>
           </label>}
-        </div>
+        </MainTabs>
 
-        {tab === "dashboards" && projectDataset && (
-          <div className="chip-bar">
-            <span className="chip">
-              Data set: {projectDataset}
-              <button onClick={() => update({ dataset: "" })} aria-label="Remove data set filter">×</button>
-            </span>
-          </div>
-        )}
-        {tab === "dashboards" && <DashboardList projects={shownProjects} columns={columns} onChanged={loadProjects} onNew={() => setNewProject(true)} />}
-        {tab === "flows" && <FlowList flows={flows} columns={columns} onChanged={loadFlows} onNew={() => setNewFlow(true)} />}
+        {tab !== "datasets" && listed.chips}
+        {tab !== "datasets" && error && <p className="error">{error}</p>}
+        {tab !== "datasets" && listed.shown?.length === 0 && listed.chips ? (
+          <div className="empty"><p>No {tab} match.</p></div>
+        ) : tab === "wrangles" ? (
+          <WrangleList wrangles={wrangleList.shown} columns={columns} onChanged={loadWrangles} onNew={() => setNewWrangle(true)} />
+        ) : tab === "dashboards" ? (
+          <DashboardList filtered={!!dashboardList.chips} projects={dashboardList.shown && dashboardList.shown.flatMap((d) => d.own ?? [])} columns={columns}
+            shared={dashboardList.shown?.flatMap((d) => d.shared ?? []) ?? []} onChanged={loadProjects} onNew={() => setNewProject(true)} />
+        ) : tab === "flows" ? (
+          <FlowList flows={flowList.shown} columns={columns} onChanged={loadFlows} onNew={() => setNewFlow(true)} />
+        ) : null}
         {tab === "datasets" && <>
         {llm && <AskBar initial={filters.q && filters.q.trim().includes(" ") ? filters.q : undefined} />}
 
@@ -420,6 +427,7 @@ export default function LibraryPage() {
         {(!overview || picking) && grid("Data sets", "all", items)}
         </>}
       </section>
+      {newWrangle && <NewWrangleDialog onClose={() => setNewWrangle(false)} />}
       {newFlow && <NewFlowDialog onClose={() => setNewFlow(false)} />}
       {newProject && <NewDashboardDialog onClose={() => setNewProject(false)} />}
       {preview && <PreviewModal ds={preview} onClose={() => setPreview(null)} />}

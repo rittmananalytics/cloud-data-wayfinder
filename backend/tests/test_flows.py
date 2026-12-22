@@ -183,6 +183,8 @@ def app(tmp_path, monkeypatch):
     for t in ("wf_flows", "wf_flow_runs", "wf_flow_steps"):
         flows_api.get_flows().db.execute(f"DELETE FROM {t}")
     ws = api.workspace_for(api.LOCAL_USER)
+    for t in ("transform_runs", "transform_scripts", "datasets"):  # a Postgres test database is kept between tests
+        ws.catalog.store.db.execute(f"DELETE FROM {t}")
     ws.catalog.wh.run_script((SEED / "seed.sql").read_text())
     ws.catalog.scan_dataset("p.wayfinder_e2e", profile=True)
     with TestClient(api.app, base_url="http://localhost:8000") as c:
@@ -243,6 +245,7 @@ def test_flow_api_builds_runs_and_deletes_a_flow(app):
     assert f["schedule"]["summary"] == "Every Wednesday at 07:00 (Europe/London)" and not f["warning"]
     assert c.put(f"{url}/schedule", json={"frequency": "daily", "hour": 30}).status_code == 400
     listed = c.get("/api/flows").json()[0]
+    assert [w["name"] for w in listed["wrangles"]] == ["flow_b", "flow_a", "flow_c"]
     assert listed["steps"] == 3 and listed["last_run"]["state"] == "succeeded" and listed["schedule"]
     assert c.delete(f"{url}/schedule").json()["schedule"] is None
 
@@ -302,3 +305,44 @@ def test_cloud_scheduler_jobs_for_flows():
     assert [u for m, u in s.calls if u.endswith(":run")] == ["projects/p/locations/r/jobs/wayfinder-flows:run"] * 3
     cloud.delete_flow(f)
     assert s.jobs == {"wayfinder-flows"}
+
+
+def test_wrangles_are_listed_with_what_uses_them(app):
+    c = app
+    db = api.get_schedules().db
+    db.execute("DELETE FROM wf_schedules")
+    assert c.get("/api/wrangles").json() == []
+    c.put(f"/api/datasets/{RIDES}/transform", json={"steps": [FILTER]})
+    draft, = c.get("/api/wrangles").json()
+    assert (draft["table"], draft["name"], draft["steps"], draft["last_run"]) == ("", "rides", 1, None)
+
+    # Once published, each table it writes is a wrangle, and the draft is not listed as well.
+    a = publish(c, RIDES, [FILTER], "wr_a")
+    b = publish(c, RIDES, [FILTER, FILTER], "wr_b")
+    f = c.post("/api/flows", json={"name": "Nightly"}).json()
+    c.post(f"/api/flows/{f['id']}/steps", json={"tables": [a]})
+    c.put("/api/schedules", json={"table": b, "frequency": "daily", "hour": 6, "timezone": "UTC"})
+    by = {w["name"]: w for w in c.get("/api/wrangles").json()}
+    assert set(by) == {"wr_a", "wr_b"}
+    assert by["wr_a"]["flows"] == [{"id": f["id"], "name": "Nightly"}] and by["wr_a"]["schedule"] == ""
+    assert (by["wr_a"]["frequency"], by["wr_b"]["frequency"]) == ("", "daily")
+    assert by["wr_b"]["steps"] == 2 and by["wr_b"]["schedule"] == "Every day at 06:00 (UTC)" and by["wr_b"]["flows"] == []
+    assert by["wr_a"]["source"] == {"id": RIDES, "name": "rides", "in_library": True}
+
+    # The newest run shows even when it failed. The steps are those last published.
+    store = api.workspace_for(api.LOCAL_USER).catalog.store
+    store.add_run(dataset_id=RIDES, target_table=a, name="wr_a", sqlx_path="x", sqlx="", state="failed", error="No access")
+    first = c.get("/api/wrangles").json()[0]
+    assert first["name"] == "wr_a" and first["steps"] == 1
+    assert first["last_run"]["state"] == "failed" and first["last_run"]["error"] == "No access"
+
+    # Removing the source keeps the wrangle. Removing what it makes takes it out, and the draft is back.
+    c.post("/api/datasets/remove", json={"ids": [a, b]})
+    assert [w["table"] for w in c.get("/api/wrangles").json()] == [""]
+
+
+def test_a_wrangle_stays_when_its_source_leaves_the_library(app):
+    a = publish(app, RIDES, [FILTER], "wr_kept")
+    app.post("/api/datasets/remove", json={"ids": [RIDES]})
+    w, = app.get("/api/wrangles").json()
+    assert w["table"] == a and w["source"] == {"id": RIDES, "name": "rides", "in_library": False}

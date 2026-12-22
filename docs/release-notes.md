@@ -1,5 +1,15 @@
 # Cloud Data Wayfinder release notes
 
+## v2.4 (2026-12-22)
+
+- **Wrangles tab.** The Library has a tab that lists your wrangles: the source, the number of steps, the schedule, the last run and the flows that use each one. Open, refresh or schedule one from its card, or start a new one with **+ Wrangle**. Steps you have not published are listed too. See [The Wrangles tab](user-guide/wrangle.md#the-wrangles-tab).
+- **Filters on every tab.** Wrangles, Dashboards and Flows have a **Filter by** panel on the left, like the Library. See [Filtering the other tabs](user-guide/library.md#filtering-the-other-tabs).
+- **Tabs on the page of a flow.** They stay in view, so you can go from a flow to any other list.
+
+Run `deploy/install.sh` again with the same options to upgrade. There are no database changes.
+
+**Tests.** Playwright: 114 criteria.
+
 ## v2.3 (2026-12-22)
 
 ### New

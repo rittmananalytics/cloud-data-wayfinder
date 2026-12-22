@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export type Filters = Record<string, string>;
 
@@ -12,14 +12,16 @@ const LABELS: Record<string, string> = {
   locations: "Locations",
 };
 
-function FacetGroup({
+export function FacetGroup({
   title,
   values,
+  labels = LABELS,
   active,
   onPick,
 }: {
   title: string;
   values: Record<string, number>;
+  labels?: Record<string, string>;
   active?: string;
   onPick: (value: string | undefined) => void;
 }) {
@@ -39,7 +41,7 @@ function FacetGroup({
                 className={`facet-value ${active === value ? "active" : ""}`}
                 onClick={() => onPick(active === value ? undefined : value)}
               >
-                <span>{LABELS[value] ?? value}</span>
+                <span>{labels[value] ?? value}</span>
                 <span className="count">{count}</span>
               </button>
             </li>
@@ -50,7 +52,7 @@ function FacetGroup({
   );
 }
 
-function RangeGroup({
+export function RangeGroup({
   title,
   minKey,
   maxKey,
@@ -65,6 +67,10 @@ function RangeGroup({
 }) {
   const [lo, setLo] = useState(filters[minKey] ?? "");
   const [hi, setHi] = useState(filters[maxKey] ?? "");
+  useEffect(() => {
+    setLo(filters[minKey] ?? "");
+    setHi(filters[maxKey] ?? "");
+  }, [filters[minKey], filters[maxKey]]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <section className="facet">
       <div className="facet-title static">{title}</div>

@@ -55,6 +55,7 @@ export default function App() {
         <main className="app-main">
           <Routes>
             <Route path="/" element={<Home />} />
+            <Route path="/wrangles" element={<LibraryPage key="wrangles" />} />
             <Route path="/dashboards" element={<LibraryPage key="dashboards" />} />
             <Route path="/flows" element={<LibraryPage key="flows" />} />
             <Route path="/flows/:id" element={<FlowPage />} />
@@ -70,7 +71,7 @@ export default function App() {
             <Route path="/help/:page" element={<Suspense fallback={null}><HelpPage /></Suspense>} />
             <Route path="/add" element={<Navigate to="/?add" replace />} />
             <Route path="/analyze" element={<Navigate to="/" replace />} />
-            <Route path="/wrangle" element={<Navigate to="/" replace />} />
+            <Route path="/wrangle" element={<Navigate to="/wrangles" replace />} />
             <Route path="/datasets/:id/explore" element={<Moved to={(p) => `${ds(p.id)}/analyze`} />} />
             <Route path="/datasets/:id/transform" element={<Moved to={(p) => `${ds(p.id)}/wrangle`} />} />
             <Route path="/projects/:pid" element={<Moved to={(p) => `/dashboards/${p.pid}`} />} />

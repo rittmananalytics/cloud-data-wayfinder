@@ -255,6 +255,11 @@ test.describe.serial("Screenshots for the documentation", () => {
     await open(page, "/flows");
     await settled(page);
     await shot(page, "flows");
+    await api.put("/api/schedules", { data: { table: report, frequency: "daily", hour: 7, minute: 0, timezone: "Europe/London" } });
+    await open(page, "/wrangles");
+    await settled(page);
+    await shot(page, "wrangles");
+    await api.delete(`/api/schedules?table=${enc(report)}`);
     for (const f of [id, small]) await api.delete(`/api/flows/${f}`);
     await api.post("/api/datasets/remove", { data: { ids: [exec, report, londonRides, rides] } });
   });

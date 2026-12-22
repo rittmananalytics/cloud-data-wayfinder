@@ -24,7 +24,7 @@ The dark bar at the top is on every page:
 
 1. **Library**: find a data set, see what it holds, and add new ones.
 2. **Analyze**: look at one data set column by column, draw charts, and find patterns.
-3. **Wrangle**: clean and reshape a data set, then publish the result as a new one.
+3. **Wrangle**: clean and reshape a data set, then publish the result as a new one. The list of wrangles is a tab in the Library.
 4. **Dashboards**: put charts, tables and maps on pages, and share them. The list of dashboards is a tab in the Library.
 5. **Flows**: run published wrangles in order, now or on a schedule. Also a tab in the Library.
 
