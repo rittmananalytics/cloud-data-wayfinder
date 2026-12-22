@@ -81,7 +81,7 @@ An assistant cannot share or embed anything, or change settings.
 | Delete a published data set | Its BigQuery table, its refresh schedule and the steps saved on it | The data set it was made from |
 | Remove a data set from the Library | Its entry in the Library | Its BigQuery table or files, unless you uploaded the file |
 
-- An assistant can delete only tables that you published from Wayfinder. It cannot delete any other table.
+- An assistant can delete only tables that you published from Wayfinder. It cannot delete any other table. It uses your access, so you need permission to delete tables in the dataset they are in. Wayfinder gives you that when you sign in with Google.
 - A data set that a dashboard, a flow or another published data set uses is not deleted. The assistant is told what uses it.
 - Assistants are told to ask you first. Claude and ChatGPT can also ask you to confirm each action. Keep that on for the delete tools.
 - A deleted dashboard cannot be brought back. BigQuery keeps a deleted table for 7 days unless your project sets a shorter time, and a person with access to the dataset can [restore it](https://docs.cloud.google.com/bigquery/docs/restore-deleted-tables) in that time.

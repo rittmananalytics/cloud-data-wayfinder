@@ -98,7 +98,8 @@ gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$RUNN
   --role roles/aiplatform.user --condition=None >/dev/null
 grant_dataset wayfinder_e2e READER "$RUNNER"
 grant_dataset "$WORK_DS" WRITER "$RUNNER"
-grant_dataset "$OUT_DS" READER "$RUNNER"
+# A person who signs in to Wayfinder can write to the dataset of what they publish, so that they can delete it.
+grant_dataset "$OUT_DS" WRITER "$RUNNER"
 gcloud storage buckets add-iam-policy-binding "gs://$BUCKET" --member "serviceAccount:$RUNNER" \
   --role roles/storage.objectViewer >/dev/null
 gcloud iam service-accounts add-iam-policy-binding "$DATAFORM_SA" --project "$PROJECT" \

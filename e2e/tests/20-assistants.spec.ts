@@ -21,12 +21,15 @@ async function call(api: APIRequestContext, name: string, args: object) {
 
 test.describe.serial("AI assistants", () => {
   let dashboard = "";
+  let made = "";
 
   test.afterAll(async ({ playwright }) => {
     const api = await playwright.request.newContext({ baseURL: apiURL });
     await api.put("/api/admin/settings", { data: { values: { mcp: null } } });
     await api.put(`/api/datasets/${encodeURIComponent(citiesId)}/transform`, { data: { steps: [] } });
     if (dashboard) await api.delete(`/api/projects/${dashboard}`);
+    // MCP-05 deletes this. If it failed, the data set must not reach the tests that follow.
+    if (made) await api.post("/api/datasets/remove", { data: { ids: [made] } });
     await api.dispose();
   });
 
@@ -88,7 +91,7 @@ test.describe.serial("AI assistants", () => {
     let run = await call(api, "publish_data_set", { data_set: citiesId, name: "e2e_assistant_cities" });
     while (run.state === "running") run = await call(api, "publish_status", { run: run.run });
     expect(run.state, run.error).toBe("succeeded");
-    const made = run.data_sets[0].id;
+    made = run.data_sets[0].id;
     await waitReady(api, made);
     const d = await call(api, "create_dashboard", { name: "E2E to delete", data_sets: [made] });
 
