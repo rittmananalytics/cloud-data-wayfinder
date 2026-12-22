@@ -87,26 +87,29 @@ def quote(name: str) -> str:
     return "`" + name.replace("`", "\\`") + "`"
 
 
-def sample_sql(source: str, num_rows: int | None, sample_rows: int, native: bool) -> str:
+def sample_sql(source: str, num_rows: int | None, sample_rows: int, native: bool,
+               read: str = "") -> str:
     """SQL that selects a random sample of about ``sample_rows`` rows.
 
     Native tables use TABLESAMPLE so BigQuery reads only some blocks.
     Views and external tables do not support TABLESAMPLE, so they use RAND().
+    ``read`` is the SELECT that reads the source, when it is not every column of every row.
     """
+    read = read or f"SELECT * FROM {quote(source)}"
     if num_rows is not None and num_rows <= sample_rows:
-        return f"SELECT * FROM {quote(source)}"
+        return read
     if native and num_rows:
         # Over-sample by 20% because TABLESAMPLE works on blocks, not rows.
         pct = min(100.0, sample_rows / num_rows * 100 * 1.2)
         return (
-            f"SELECT * FROM {quote(source)} TABLESAMPLE SYSTEM ({pct:.6f} PERCENT) "
+            f"{read} TABLESAMPLE SYSTEM ({pct:.6f} PERCENT) "
             f"LIMIT {sample_rows}"
         )
     if num_rows:
         fraction = min(1.0, sample_rows / num_rows * 1.2)
-        return f"SELECT * FROM {quote(source)} WHERE RAND() < {fraction:.8f} LIMIT {sample_rows}"
+        return f"{read}{' AND' if ' WHERE ' in read else ' WHERE'} RAND() < {fraction:.8f} LIMIT {sample_rows}"
     # Row count unknown: take the first rows. The catalog counts rows first where it can.
-    return f"SELECT * FROM {quote(source)} LIMIT {sample_rows}"
+    return f"{read} LIMIT {sample_rows}"
 
 
 def stats_sql(table: str, columns: list[Column], where: str = "") -> str:

@@ -33,7 +33,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
-from . import __version__, api as core, assist, flows as fl, flows_api, mcp_auth
+from . import __version__, api as core, assist, flows as fl, flows_api, mcp_auth, partitions
 from .explore import column_from_profile
 from .mcp_items import GroupSpec, ItemError, ItemSpec, MeasureSpec, build_item, describe_item, lay_out, rows_of
 from .users import LOCAL_USER, User
@@ -54,7 +54,8 @@ You work as the person who connected you, with their access.
 
 How the parts fit together:
 - Library: the data sets Wayfinder knows. Find one with search_library. Add one with browse_sources, then
-  add_tables or add_files.
+  add_tables or add_files. Some tables hold a full copy of their data for each day: read only the latest one with
+  latest_partition_only. The load time of a table partitioned by load time is its column partition_time.
 - Wrangle: each data set has a list of steps that clean and reshape it. Steps never change the source. Read the
   columns with describe_data_set, try steps with try_steps, save them with add_steps, then make a new data set from
   the result with publish_data_set.
@@ -119,6 +120,8 @@ class FlowStep(BaseModel):
         "or at once if it reads none of them. An empty list starts it at once"))
 
 
+LATEST_ONLY = ("For tables partitioned by time: read only the newest partition, such as the latest day. "
+               "False reads every partition")
 DataSet = Annotated[str, Field(description="Data set id, as search_library returns it")]
 Dashboard = Annotated[int, Field(description="Dashboard id")]
 Page = Annotated[int, Field(description="Page id, from get_dashboard")]
@@ -206,8 +209,20 @@ def _ready(dataset_id: str) -> dict[str, Any]:
     return ds
 
 
+def _partitions(ds: dict[str, Any]) -> dict[str, Any]:
+    part = partitions.of(ds)
+    if not part:
+        return {}
+    every = partitions.UNITS[part.unit]
+    note = (f"Only the newest {every} is read." if ds.get("latest_only") else
+            f"Every {every} is read. If each {every} holds a full copy of the data, rows repeat: "
+            "set latest_partition_only with update_data_set.")
+    return {"partitions": {"every": every, "column": part.shown_as, "latest_only": bool(ds.get("latest_only")),
+                           "note": note}}
+
+
 def _brief(ds: dict[str, Any]) -> dict[str, Any]:
-    return {"id": ds["id"], "name": ds["name"], "description": ds.get("description") or "", "tags": ds.get("tags") or [],
+    return {**_partitions(ds), "id": ds["id"], "name": ds["name"], "description": ds.get("description") or "", "tags": ds.get("tags") or [],
             "status": ds["status"], "rows": ds.get("num_rows"), "columns": ds.get("num_attributes"),
             "source": ds.get("source_type"), "url": _link(f"/?ds={quote(ds['id'], safe='')}")}
 
@@ -354,7 +369,8 @@ def browse_sources(project: Annotated[str, Field(description="A Google Cloud pro
     catalog = _workspace().catalog
     if dataset:
         r = core.source_tables(dataset, next_page, 200, catalog)
-        return {"tables": [{"id": t["id"], "type": t["type"], "in_library": t["registered"]} for t in r["items"]],
+        return {"tables": [{"id": t["id"], "type": t["type"], "in_library": t["registered"],
+                            **({"partitioned_by": t["partitioned_by"]} if t["partitioned_by"] else {})} for t in r["items"]],
                 "next_page": r["next_page_token"]}
     if bucket:
         r = core.source_objects(bucket, folder, next_page, 200, catalog)
@@ -380,14 +396,16 @@ def _added(ids: list[str]) -> dict[str, Any]:
 
 
 @tool("Add BigQuery tables", ADD)
-def add_tables(tables: Annotated[list[str], Field(min_length=1, max_length=20, description="project.dataset.table ids")]) -> dict[str, Any]:
-    """Add BigQuery tables or views to the Library. The source is not changed. Wayfinder reads a sample of each."""
+def add_tables(tables: Annotated[list[str], Field(min_length=1, max_length=20, description="project.dataset.table ids")],
+               latest_partition_only: Annotated[bool, Field(description=LATEST_ONLY)] = False) -> dict[str, Any]:
+    """Add BigQuery tables or views to the Library. The source is not changed. Wayfinder reads a sample of each.
+    For a table that holds a full copy of its data for each day, set latest_partition_only."""
     catalog = _workspace().catalog
     added = []
     for t in tables:
         if t.count(".") < 2:
             raise ToolError(f"{t} is not a table id. Use the form project.dataset.table")
-        core.register_table(core.RegisterTable(table_id=t), BackgroundTasks(), catalog)
+        core.register_table(core.RegisterTable(table_id=t, latest_only=latest_partition_only), BackgroundTasks(), catalog)
         added.append(t)
     _profile_all(added)
     return _added(added)
@@ -406,16 +424,21 @@ def add_files(uri: Annotated[str, Field(description="gs://bucket/path. A * match
     return _added([ds["id"]])
 
 
-@tool("Change a data set's description or tags", CHANGE)
+@tool("Change a data set's description, tags or partitions", CHANGE)
 def update_data_set(data_set: DataSet, description: str | None = None,
-                    tags: Annotated[list[str] | None, Field(description="Replaces the tags it has")] = None) -> dict[str, Any]:
-    """Change the description or tags shown in the Library. Leave one out to keep it."""
+                    tags: Annotated[list[str] | None, Field(description="Replaces the tags it has")] = None,
+                    latest_partition_only: Annotated[bool | None, Field(description=LATEST_ONLY)] = None) -> dict[str, Any]:
+    """Change the description or tags shown in the Library, or which partitions are read. Leave one out to keep it.
+    After a change to the partitions, publish again any data set made from this one."""
     _get(data_set)
     catalog = _workspace().catalog
     if description is not None:
-        core.patch_dataset(data_set, core.DatasetPatch(description=description), catalog)
+        core.patch_dataset(data_set, core.DatasetPatch(description=description), BackgroundTasks(), catalog)
     if tags is not None:
         core.set_tags(data_set, core.Tags(tags=tags), catalog)
+    if latest_partition_only is not None:
+        core.patch_dataset(data_set, core.DatasetPatch(latest_only=latest_partition_only), BackgroundTasks(), catalog)
+        _profile_all([data_set])
     return _brief({**_get(data_set), "tags": catalog.store.get_tags(data_set)})
 
 

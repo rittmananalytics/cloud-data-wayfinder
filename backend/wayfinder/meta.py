@@ -35,7 +35,9 @@ CREATE TABLE IF NOT EXISTS datasets (
     created_at TEXT,
     updated_at TEXT,
     profiled_at TEXT,
-    views INTEGER DEFAULT 0
+    views INTEGER DEFAULT 0,
+    partitioning TEXT DEFAULT '',     -- JSON partitions.Partition, for tables partitioned by time
+    latest_only INTEGER DEFAULT 0     -- 1: read only the newest partition
 );
 CREATE TABLE IF NOT EXISTS attributes (
     dataset_id TEXT NOT NULL,
@@ -190,6 +192,12 @@ class MetaStore:
     def __init__(self, path: str | Database, schema: str = "") -> None:
         self.db = path if isinstance(path, Database) else Database(path, schema)
         self.db.script(SCHEMA)
+        # Columns added since 1.0.
+        have = self.db.columns("datasets")
+        for name, kind in (("partitioning", "TEXT DEFAULT ''"), ("latest_only", "INTEGER DEFAULT 0")):
+            if name not in have:
+                exists = "IF NOT EXISTS " if self.db.postgres else ""
+                self.db.script(f"ALTER TABLE datasets ADD COLUMN {exists}{name} {kind}")
 
     def _exec(self, sql: str, params: tuple | dict = ()) -> list[dict[str, Any]]:
         return self.db.execute(sql, params)

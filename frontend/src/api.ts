@@ -231,16 +231,21 @@ export interface Dataset {
   created_by: string;
   created_at: string;
   updated_at: string;
+  profiled_at?: string | null;
   views: number;
   tags: string[];
   /** Written by a Wrangle script. */
   published?: boolean;
+  /** 1: only the newest partition of a table partitioned by time is read. */
+  latest_only?: number;
   /** Views across all users (Most popular only). */
   popularity?: number;
   viewers?: number;
 }
 
 export interface DatasetDetail extends Dataset {
+  /** For a table partitioned by time: hour, day, month or year, and the column that holds it. */
+  partition?: { every: string; column: string; load_time: boolean } | null;
   attributes: Attribute[];
   projects: { id: number; name: string }[];
   related: {
@@ -739,8 +744,8 @@ export const api = {
   sourceProjects: () => call<{ projects: string[]; default: string }>(`/sources/projects`),
   sourceProjectList: (pageToken = "") =>
     call<Paged<SourceProject> & { error?: string }>(`/sources/project-list?${new URLSearchParams({ page_token: pageToken })}`),
-  scan: (dataset: string, tables?: string[]) =>
-    call<{ registered: string[] }>(`/sources/scan`, { method: "POST", body: JSON.stringify({ dataset, tables }) }),
+  scan: (dataset: string, tables?: string[], latest_only = false) =>
+    call<{ registered: string[] }>(`/sources/scan`, { method: "POST", body: JSON.stringify({ dataset, tables, latest_only }) }),
   sourceDatasets: (project: string, pageToken = "") =>
     call<Paged<{ id: string; location: string }>>(`/sources/datasets?${new URLSearchParams({ project, page_token: pageToken })}`),
   sourceTables: (dataset: string, pageToken = "") =>
@@ -750,8 +755,8 @@ export const api = {
   sourceObjects: (bucket: string, prefix = "", pageToken = "") =>
     call<{ folders: string[]; files: SourceFile[]; next_page_token: string }>(
       `/sources/objects?${new URLSearchParams({ bucket, prefix, page_token: pageToken })}`),
-  registerTable: (table_id: string) =>
-    call<Dataset>(`/datasets/table`, { method: "POST", body: JSON.stringify({ table_id }) }),
+  registerTable: (table_id: string, latest_only = false) =>
+    call<Dataset>(`/datasets/table`, { method: "POST", body: JSON.stringify({ table_id, latest_only }) }),
   explore: (id: string, refinements: Refinement[]) =>
     call<ExploreResult>(`/datasets/${enc(id)}/explore`, { method: "POST", body: JSON.stringify({ refinements }) }),
   relationships: (id: string, target: string, refinements: Refinement[]) =>
@@ -802,6 +807,8 @@ export const api = {
     call<SuggestedDescription>(`/datasets/${enc(id)}/describe`, { method: "POST" }),
   setDescription: (id: string, description: string) =>
     call<Dataset>(`/datasets/${enc(id)}`, { method: "PATCH", body: JSON.stringify({ description }) }),
+  setLatestOnly: (id: string, latest_only: boolean) =>
+    call<Dataset>(`/datasets/${enc(id)}`, { method: "PATCH", body: JSON.stringify({ latest_only }) }),
   scriptSuggestions: (id: string, steps: TransformStep[]) =>
     call<TransformSuggestion[]>(`/datasets/${enc(id)}/transform/suggestions`, {
       method: "POST",
@@ -932,5 +939,5 @@ export function formatCount(n: number | null | undefined): string {
 
 export interface Paged<T> { items: T[]; next_page_token: string }
 export interface SourceProject { id: string; name: string; source: boolean }
-export interface SourceTable { id: string; name: string; type: string; registered: boolean }
+export interface SourceTable { id: string; name: string; type: string; registered: boolean; partitioned_by?: string }
 export interface SourceFile { name: string; size: number; updated: string }

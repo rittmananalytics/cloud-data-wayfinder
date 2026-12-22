@@ -105,6 +105,7 @@ function CardGrid({ label, items, columns, section, selected, onSelect, onPrevie
             <div className="quicklook-row">
               <QuickLook
                 id={selectedId}
+                listed={`${items[selectedIndex]?.status} ${items[selectedIndex]?.profiled_at}`}
                 onClose={() => onSelect(null)}
                 onPrev={selectedIndex > 0 ? () => onSelect({ section, id: items[selectedIndex - 1].id }) : undefined}
                 onNext={selectedIndex < items.length - 1 ? () => onSelect({ section, id: items[selectedIndex + 1].id }) : undefined}

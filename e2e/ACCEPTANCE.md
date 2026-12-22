@@ -28,6 +28,9 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | CAT-18 | Search suggestions as you type | `17-library-tools.spec.ts` |
 | CAT-19 | Choose a project from the list or type any project ID | `14-add-data.spec.ts` |
 | AUTH-01 | Sign-in page offers Google sign-in | `17-library-tools.spec.ts` |
+| PAR-01 | Adding a partitioned table offers to read only the latest partition | `22-partitions.spec.ts` |
+| PAR-02 | The Quick Look changes between every partition and the latest | `22-partitions.spec.ts` |
+| PAR-03 | A table with a copy for each day is read, sampled and published from its latest day (BigQuery mode) | `22-partitions.spec.ts` |
 
 ## Analyze
 

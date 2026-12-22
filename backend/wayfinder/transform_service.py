@@ -7,9 +7,11 @@ import decimal
 import hashlib
 import json
 import re
+import time
 from dataclasses import asdict
 from typing import Any, Callable
 
+from . import partitions
 from . import profiling as prof
 from .bq import work_dataset_name
 from .catalog import Catalog
@@ -19,6 +21,7 @@ from .transform import (uses_model, Compiled, Step, TransformError, check_extrac
                         effect_sql, errors_sql, sqlx)
 
 PREVIEW_ROWS = 100
+LATEST_SECONDS = 300
 VALUE_LIMIT = 1000
 # Share of non-empty text values that must convert before a type is suggested.
 SUGGEST_SHARE = 0.95
@@ -52,6 +55,7 @@ class Transformer:
         self.wh = catalog.wh
         self._runner_factory = runner_factory
         self._runner: DataformRunner | None = None
+        self._latest_seen: dict[str, tuple[float, str]] = {}
 
     # Context
 
@@ -72,7 +76,7 @@ class Transformer:
         if committed:
             # The base sample has the source table's columns.
             info = self.wh.get_table(dataset_id)
-            return ds, script, script["base_sample_table"], info.columns
+            return ds, script, script["base_sample_table"], partitions.columns_with(info.columns, partitions.of(ds))
         columns = [column_from_profile(p) for p in self.store.get_profiles(dataset_id)]
         return ds, script, ds["sample_table"], columns
 
@@ -141,8 +145,12 @@ class Transformer:
                           f"FROM (\n{before.sql}\n)")[0]
         check_training(label, classify, int(row["total"]), int(row["labelled"]), int(row["distinct_values"]), i)
 
-    def _resolve_joins(self, ds: dict[str, Any], steps: list[Step]) -> None:
-        """Give each Join step the other data set's attributes, read from BigQuery now."""
+    def _resolve_joins(self, ds: dict[str, Any], steps: list[Step],
+                       latest: dict[str, tuple[str, str]] | None = None) -> None:
+        """Give each Join step the other data set's attributes, read from BigQuery now.
+
+        When publishing, ``latest`` collects the variables that find the newest partition
+        on each run. Otherwise the newest partition is looked up here."""
         for i, step in enumerate(steps):
             if step.kind != "join" or not step.params.get("dataset"):
                 continue
@@ -158,8 +166,26 @@ class Transformer:
                 info = self.wh.get_table(other_id)
             except Exception as exc:  # noqa: BLE001 - usually no access
                 raise TransformError(f"Cannot read {other_id}: {str(exc)[:200]}", i) from exc
-            step.params["schema"] = {c.name: {"type": c.bq_type, "mode": c.mode} for c in info.columns}
+            part = partitions.of(other)
+            step.params["schema"] = {c.name: {"type": c.bq_type, "mode": c.mode}
+                                     for c in partitions.columns_with(info.columns, part)}
+            step.params["partition"] = asdict(part) if part else None
+            step.params["since"] = ""
+            if part and other.get("latest_only"):
+                if latest is not None:
+                    step.params["since"] = f"wf_latest_{i + 1}"
+                    latest[f"wf_latest_{i + 1}"] = (part.bq_type, partitions.latest_sql(other_id, part))
+                else:
+                    step.params["since"] = self._latest(other_id, part, other)
             step.params.setdefault("name", other.get("name") or other_id)
+
+    def _latest(self, table_id: str, part: partitions.Partition, ds: dict[str, Any]) -> str:
+        """The newest partition, kept for a few minutes because every preview needs it."""
+        hit = self._latest_seen.get(table_id)
+        if not hit or time.monotonic() - hit[0] > LATEST_SECONDS:
+            hit = (time.monotonic(), self.catalog.latest_partition(table_id, part, ds.get("location") or ""))
+            self._latest_seen[table_id] = hit
+        return hit[1]
 
     def _compile(self, ds: dict[str, Any], table: str, cols: list[prof.Column], steps: list[Step],
                  refinements: list[Refinement] | None = None) -> tuple[Compiled, dict[int, str]]:
@@ -431,8 +457,15 @@ class Transformer:
             raise TransformError("Table names use letters, numbers and _, and start with a letter or _")
         ds = self._dataset(dataset_id)
         info = self.wh.get_table(dataset_id)
-        self._resolve_joins(ds, steps)
-        compiled: Compiled = compile_script(dataset_id, info.columns, steps)
+        latest: dict[str, tuple[str, str]] = {}
+        part = partitions.of(ds)
+        since = ""
+        if part and ds.get("latest_only"):
+            since = "wf_latest_0"
+            latest[since] = (part.bq_type, partitions.latest_sql(dataset_id, part))
+        self._resolve_joins(ds, steps, latest)
+        compiled: Compiled = compile_script(dataset_id, partitions.columns_with(info.columns, part), steps,
+                                            read=partitions.read_sql(dataset_id, part, since))
         project, schema, table = self.output_target(ds, name)
         if self.catalog.settings.warehouse == "local" and any(uses_model(s) for s in steps):
             raise TransformError("Predict, Extract from text and Enrich (other than key terms) need BigQuery. "
@@ -442,7 +475,7 @@ class Transformer:
             self.wh.ensure_dataset(f"{project}.{schema}", ds.get("location") or "US")
         errors = errors_sql(compiled, steps)
         body = sqlx(compiled, schema, table, description, dataset_id,
-                    errors=errors, errors_table=f"{project}.{schema}.{table}_errors" if errors else "")
+                    errors=errors, errors_table=f"{project}.{schema}.{table}_errors" if errors else "", latest=latest)
         path = f"definitions/wayfinder/{table}.sqlx"
         run_id = self.store.add_run(dataset_id=dataset_id, target_table=f"{project}.{schema}.{table}",
                                     name=name, description=description, sqlx_path=path, sqlx=body)

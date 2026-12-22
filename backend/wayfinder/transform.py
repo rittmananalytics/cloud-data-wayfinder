@@ -18,6 +18,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import partitions
 from . import profiling as prof
 from .explore import ExploreError, Refinement, literal, where_sql
 
@@ -674,7 +675,8 @@ def _join_step(step: Step, cols: list[prof.Column], by_name: dict[str, prof.Colu
     columns (right attributes to add; default all but the keys), prefix for the new
     names, one_match (keep one record of the other data set per key, so the join
     cannot multiply records; default true). ``schema`` ({name: {type, mode}}) is the
-    other data set's columns, filled in by the service before compiling.
+    other data set's columns, filled in by the service before compiling, with
+    ``partition`` and ``since`` when it is partitioned by time (see partitions.py).
     """
     p = step.params
     right = str(p.get("dataset") or "")
@@ -729,7 +731,10 @@ def _join_step(step: Step, cols: list[prof.Column], by_name: dict[str, prof.Colu
         sel.append(f"r.{_q(c)} AS {_q(name)}")
         added.append(prof.Column(name, str(info.get("type") or "STRING"), str(info.get("mode") or "NULLABLE")))
     inner_cols = ", ".join(_q(c) for c in dict.fromkeys(right_keys + wanted))
-    inner = f"SELECT {inner_cols} FROM {_q(right)}"
+    source = _q(right)
+    if p.get("partition"):
+        source = f"({partitions.read_sql(right, partitions.Partition(**p['partition']), str(p.get('since') or ''))})"
+    inner = f"SELECT {inner_cols} FROM {source}"
     if p.get("one_match", True):
         part = ", ".join(_q(k) for k in dict.fromkeys(right_keys))
         inner += f" WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY {part}) = 1"
@@ -945,15 +950,17 @@ def _check_new_name(name: str, columns: dict[str, prof.Column], index: int,
 
 def compile_script(source_table: str, source_columns: list[prof.Column],
                    steps: list[Step], refinements: list[Refinement] | None = None,
-                   materialized: dict[int, str] | None = None) -> Compiled:
+                   materialized: dict[int, str] | None = None, read: str = "") -> Compiled:
     """Compile a script to one SELECT over ``source_table``.
+
+    ``read`` is the SELECT that reads it, when it is not every column of every row.
 
     ``refinements`` (on the output attributes) are applied after the last
     step, for previews only.
     """
     cols: list[prof.Column] = [prof.Column(c.name, c.bq_type, c.mode) for c in source_columns]
     ctes = ["s0"]
-    parts = [f"s0 AS (\n  SELECT * FROM {_q(source_table)}\n)"]
+    parts = [f"s0 AS (\n  {read or f'SELECT * FROM {_q(source_table)}'}\n)"]
     labels = []
     conditions: dict[int, str] = {}
     for i, step in enumerate(steps):
@@ -1072,11 +1079,13 @@ def column_stats_sql(sql: str, columns: list[prof.Column]) -> str:
 
 
 def sqlx(compiled: Compiled, schema: str, name: str, description: str, source_table: str,
-         errors: str | None = None, errors_table: str = "") -> str:
+         errors: str | None = None, errors_table: str = "",
+         latest: dict[str, tuple[str, str]] | None = None) -> str:
     """Dataform SQLX for a script run against the full source table.
 
     ``errors`` is SQL for records that fail validation rules; Dataform writes it
-    to ``errors_table`` after the main table.
+    to ``errors_table`` after the main table. ``latest`` holds variables set before
+    it, so each run finds the newest partition for itself: name -> (type, query).
     """
     if "${" in compiled.sql:
         raise TransformError("A step contains '${', which Dataform reads as code")
@@ -1093,7 +1102,12 @@ def sqlx(compiled: Compiled, schema: str, name: str, description: str, source_ta
         f"-- Source: {source_table}\n"
         f"-- Steps: {len(compiled.labels)}\n\n"
     )
-    out = header + compiled.sql + "\n"
+    out = header
+    if latest:
+        # A variable, not a subquery in the WHERE: BigQuery then reads only that partition.
+        out += "pre_operations {\n" + "".join(
+            f"  DECLARE {name} {kind} DEFAULT ({sql});\n" for name, (kind, sql) in latest.items()) + "}\n\n"
+    out += compiled.sql + "\n"
     if errors and errors_table:
         if "${" in errors:
             raise TransformError("A step contains '${', which Dataform reads as code")

@@ -13,6 +13,7 @@ from typing import Any
 from .bq import TableInfo, Warehouse, explain_error, work_dataset_name
 from .config import Settings
 from .meta import MetaStore
+from . import partitions
 from . import profiling as prof
 
 FILE_FORMATS = {
@@ -182,7 +183,7 @@ class Catalog:
         known = {d["id"] for d in self.store.list_datasets()}
         out = [{"id": t["id"], "name": t["id"].split(".")[-1],
                 "type": SOURCE_TYPES.get(t["type"], "table") if t["type"] else "",
-                "registered": t["id"] in known} for t in items]
+                "registered": t["id"] in known, "partitioned_by": t.get("partitioned_by", "")} for t in items]
         return {"items": out, "next_page_token": token}
 
     def source_buckets_page(self, project: str, page_token: str = "",
@@ -210,14 +211,14 @@ class Catalog:
         return {"folders": folders, "files": files, "next_page_token": token}
 
     def register_tables(self, bq_dataset: str, tables: list[str],
-                        profile: bool = True) -> list[str]:
-        """Register chosen tables from one dataset."""
+                        profile: bool = True, latest_only: bool = False) -> list[str]:
+        """Register chosen tables from one dataset. ``latest_only`` applies to those partitioned by time."""
         _split_dataset(bq_dataset)
         ids = []
         for table_id in tables:
             if table_id.rsplit(".", 1)[0] != bq_dataset:
                 raise CatalogError(f"{table_id} is not in {bq_dataset}")
-            self.register_table(table_id, profile=profile)
+            self.register_table(table_id, profile=profile, latest_only=latest_only or None)
             ids.append(table_id)
         return ids
 
@@ -232,7 +233,9 @@ class Catalog:
 
     def register_table(self, table_id: str, profile: bool = True,
                        name: str | None = None, description: str | None = None,
-                       created_by: str = "") -> dict[str, Any]:
+                       created_by: str = "", latest_only: bool | None = None) -> dict[str, Any]:
+        """``latest_only`` reads only the newest partition, if the table is partitioned by time.
+        None keeps the choice already made."""
         info = self.wh.get_table(table_id)
         existing = self.store.get_dataset(table_id)
         source_type = SOURCE_TYPES.get(info.table_type, "table")
@@ -252,6 +255,8 @@ class Catalog:
             fields["file_format"] = info.source_format
         if created_by:
             fields["created_by"] = created_by
+        if latest_only is not None:
+            fields["latest_only"] = int(latest_only and info.partition is not None)
         self.store.upsert_dataset(**fields)
         if profile:
             self.profile(table_id, info)
@@ -373,23 +378,41 @@ class Catalog:
         self.wh.ensure_dataset(dataset_id, location)
         return dataset_id
 
+    def latest_partition(self, table_id: str, part: partitions.Partition, location: str) -> str:
+        """The newest partition as SQL, for queries that run now."""
+        rows = self.wh.query(partitions.latest_sql(table_id, part), location=location or None)
+        return partitions.bound(part, rows[0]["latest"] if rows else None)
+
+    def set_latest_only(self, dataset_id: str, on: bool) -> None:
+        """Read only the newest partition, or all of them. The data set must be profiled again after."""
+        if on and self.wh.get_table(dataset_id).partition is None:
+            raise CatalogError("This table is not partitioned by time, so it has no latest partition")
+        self.store.update_dataset(dataset_id, latest_only=int(on), status="profiling")
+
     def profile(self, table_id: str, info: TableInfo | None = None) -> dict[str, Any]:
         info = info or self.wh.get_table(table_id)
+        part = info.partition
+        latest = bool(part and (self.store.get_dataset(table_id) or {}).get("latest_only"))
         self.store.update_dataset(table_id, status="profiling", error="")
         try:
-            num_rows = info.num_rows
+            since = self.latest_partition(table_id, part, info.location) if part and latest else ""
+            read = partitions.read_sql(table_id, part, since)
+            num_rows = None if latest else info.num_rows
             if num_rows is None:
-                rows = self.wh.query(f"SELECT COUNT(*) AS n FROM {prof.quote(table_id)}",
-                                     location=info.location)
+                where = read.partition(" WHERE ")[2]
+                rows = self.wh.query(f"SELECT COUNT(*) AS n FROM {prof.quote(table_id)}"
+                                     + (f" WHERE {where}" if where else ""), location=info.location)
                 num_rows = int(rows[0]["n"])
             work = self._work_dataset(info.location)
             sample_table = f"{work}.sample_{_safe_name(table_id).lower()}"
             sample = prof.sample_sql(table_id, num_rows, self.settings.sample_rows,
-                                     native=info.table_type == "TABLE")
+                                     native=info.table_type == "TABLE" and not latest, read=read)
             self.wh.query(f"CREATE OR REPLACE TABLE {prof.quote(sample_table)} AS\n{sample}",
                           location=info.location)
-            self.profile_sample(table_id, sample_table, info.columns, info.location,
-                                num_rows=num_rows)
+            self.profile_sample(table_id, sample_table, partitions.columns_with(info.columns, part),
+                                info.location, num_rows=num_rows)
+            # Kept with the sample: a sample made before version 2.3 has no load time column.
+            self.store.update_dataset(table_id, partitioning=partitions.to_json(part))
         except Exception as exc:  # noqa: BLE001 - recorded for the user, then re-raised
             self.store.update_dataset(table_id, status="error", error=explain_error(str(exc))[:2000])
             raise
@@ -562,6 +585,9 @@ class Catalog:
         if not ds:
             raise KeyError(dataset_id)
         ds["attributes"] = self.store.get_profiles(dataset_id)
+        part = partitions.of(ds)
+        ds["partition"] = {"every": partitions.UNITS[part.unit], "column": part.shown_as,
+                           "load_time": not part.field} if part else None
         ds["related"] = self.related(dataset_id)
         ds["projects"] = self.store.projects_for_dataset(dataset_id)
         return ds

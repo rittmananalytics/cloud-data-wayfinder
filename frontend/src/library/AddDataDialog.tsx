@@ -148,10 +148,14 @@ function ProjectPicker({ projects, project, onChoose }: {
   );
 }
 
+/** Tables picked in one BigQuery data set. latest: read only the newest partition of those partitioned by time. */
+type Chosen = { dataset: string; tables: string[]; latest: boolean };
+const NONE: Chosen = { dataset: "", tables: [], latest: false };
+
 function DatasetPicker({ project, chosen, onChoose }: {
   project: string;
-  chosen: { dataset: string; tables: string[] };
-  onChoose: (c: { dataset: string; tables: string[] }) => void;
+  chosen: Chosen;
+  onChoose: (c: Chosen) => void;
 }) {
   const [filter, setFilter] = useState("");
   const datasets = usePaged(project ? (t) => api.sourceDatasets(project, t) : null, project);
@@ -168,7 +172,7 @@ function DatasetPicker({ project, chosen, onChoose }: {
         <ul className="picker-list" aria-label="BigQuery data sets">
           {found.slice(0, SHOW).map((d) => (
             <li key={d.id}>
-              <button type="button" className="picker-row" onClick={() => onChoose({ dataset: d.id, tables: [] })}>
+              <button type="button" className="picker-row" onClick={() => onChoose({ ...NONE, dataset: d.id })}>
                 <Icon name="database" />
                 <span className="picker-name">{d.id.split(".")[1]}</span>
                 <span className="muted small">{d.location}</span>
@@ -188,21 +192,22 @@ function DatasetPicker({ project, chosen, onChoose }: {
   const shown = found.slice(0, SHOW);
   const choosable = shown.filter((t) => !t.registered);
   const allChosen = choosable.length > 0 && choosable.every((t) => chosen.tables.includes(t.id));
+  const partitioned = all.some((t) => t.partitioned_by && chosen.tables.includes(t.id));
   const toggle = (id: string) => onChoose({
-    dataset,
+    ...chosen,
     tables: chosen.tables.includes(id) ? chosen.tables.filter((x) => x !== id) : [...chosen.tables, id],
   });
   const toggleAll = () => {
     const ids = choosable.map((t) => t.id);
     onChoose({
-      dataset,
+      ...chosen,
       tables: allChosen ? chosen.tables.filter((x) => !ids.includes(x)) : [...new Set([...chosen.tables, ...ids])],
     });
   };
   return (
     <div className="picker">
       <div className="picker-path">
-        <button type="button" className="link-btn" onClick={() => onChoose({ dataset: "", tables: [] })}>
+        <button type="button" className="link-btn" onClick={() => onChoose(NONE)}>
           <Icon name="chevron-left" /> Data sets
         </button>
         <strong>{dataset.split(".")[1]}</strong>
@@ -219,12 +224,19 @@ function DatasetPicker({ project, chosen, onChoose }: {
               <input type="checkbox" checked={t.registered || chosen.tables.includes(t.id)} disabled={t.registered} onChange={() => toggle(t.id)} />
               <span className="picker-name">{t.name}</span>
               {t.type && t.type !== "table" && <span className="muted small">{t.type}</span>}
+              {t.partitioned_by && <span className="muted small">partitioned by {t.partitioned_by}</span>}
               {t.registered && <span className="pill">In Library</span>}
             </label>
           </li>
         ))}
       </ul>
       <ListStatus total={tables.items === null ? null : found.length} shown={shown.length} loading={tables.loading} noun="table" />
+      {partitioned && (
+        <label className="inline picker-latest">
+          <input type="checkbox" checked={chosen.latest} onChange={(e) => onChoose({ ...chosen, latest: e.target.checked })} />
+          <span>Read only the latest partition <span className="muted small">For tables that hold a full copy of their data for each day.</span></span>
+        </label>
+      )}
       {tables.error && <p className="picker-error" role="status">{tables.error}</p>}
     </div>
   );
@@ -376,8 +388,9 @@ export default function AddDataDialog({ onClose, onAdded }: { onClose: () => voi
   }, "projects");
   const [projectNote, setProjectNote] = useState("");
   const [project, setProject] = useState("");
-  const [chosen, setChosen] = useState<{ dataset: string; tables: string[] }>({ dataset: "", tables: [] });
+  const [chosen, setChosen] = useState<Chosen>(NONE);
   const [table, setTable] = useState("");
+  const [tableLatest, setTableLatest] = useState(false);
   const [files, setFiles] = useState<Files>({ uri: "", format: "parquet", name: "", location: "EU", description: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -387,7 +400,7 @@ export default function AddDataDialog({ onClose, onAdded }: { onClose: () => voi
     if (!project && projects.items?.length) setProject(projects.items[0].id);
   }, [project, projects.items]);
 
-  useEffect(() => setChosen({ dataset: "", tables: [] }), [project]);
+  useEffect(() => setChosen(NONE), [project]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -397,9 +410,9 @@ export default function AddDataDialog({ onClose, onAdded }: { onClose: () => voi
     try {
       if (mode === "dataset") {
         if (!chosen.tables.length) throw new Error("Choose a data set, then the tables to add");
-        await api.scan(chosen.dataset, chosen.tables);
+        await api.scan(chosen.dataset, chosen.tables, chosen.latest);
       }
-      if (mode === "table") await api.registerTable(table);
+      if (mode === "table") await api.registerTable(table, tableLatest);
       if (mode === "files") await api.registerFiles(files);
       onAdded();
       onClose();
@@ -437,10 +450,16 @@ export default function AddDataDialog({ onClose, onAdded }: { onClose: () => voi
             : <p className="muted small">{projects.items === null ? "Loading projects…" : "Type a project ID above."}</p>
         )}
         {mode === "table" && (
-          <label>
-            Table or view ID
-            <input value={table} onChange={(e) => setTable(e.target.value)} placeholder="project.dataset.table" required />
-          </label>
+          <>
+            <label>
+              Table or view ID
+              <input value={table} onChange={(e) => setTable(e.target.value)} placeholder="project.dataset.table" required />
+            </label>
+            <label className="inline picker-latest">
+              <input type="checkbox" checked={tableLatest} onChange={(e) => setTableLatest(e.target.checked)} />
+              <span>If partitioned by time, read only the latest partition</span>
+            </label>
+          </>
         )}
         {mode === "files" && (
           <>
