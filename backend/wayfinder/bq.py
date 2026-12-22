@@ -10,6 +10,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from . import partitions
 from .profiling import Column
 
 log = logging.getLogger("wayfinder.bq")
@@ -25,6 +26,7 @@ class TableInfo:
     columns: list[Column]
     source_uris: list[str]
     source_format: str
+    partition: partitions.Partition | None = None  # tables partitioned by time
 
 
 class Warehouse(Protocol):
@@ -135,7 +137,8 @@ class BigQueryWarehouse:
         it = self.client.list_tables(f"{project}.{dataset}", max_results=limit,
                                      page_token=page_token or None)
         page = next(it.pages, None)
-        items = [{"id": f"{project}.{dataset}.{t.table_id}", "type": t.table_type or "TABLE"}
+        items = [{"id": f"{project}.{dataset}.{t.table_id}", "type": t.table_type or "TABLE",
+                  "partitioned_by": partitions.UNITS.get((t.partitioning_type or "").upper(), "")}
                  for t in (page or [])]
         return items, it.next_page_token or ""
 
@@ -174,15 +177,18 @@ class BigQueryWarehouse:
     def get_table(self, table_id: str) -> TableInfo:
         t = self.client.get_table(table_id)
         ext = t.external_data_configuration
+        columns = _columns(t.schema)
+        time = t.time_partitioning if t.table_type == "TABLE" else None
         return TableInfo(
             id=table_id,
             table_type=t.table_type or "TABLE",
             location=t.location or "",
             num_rows=t.num_rows if t.table_type == "TABLE" else None,
             description=t.description or "",
-            columns=_columns(t.schema),
+            columns=columns,
             source_uris=list(ext.source_uris) if ext else [],
             source_format=(ext.source_format or "") if ext else "",
+            partition=partitions.find(time.field or "", time.type_, columns) if time else None,
         )
 
     def query(self, sql: str, location: str | None = None) -> list[dict[str, Any]]:

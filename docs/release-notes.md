@@ -1,5 +1,19 @@
 # Cloud Data Wayfinder release notes
 
+## v2.3 (2026-12-22)
+
+### New
+
+- **Tables partitioned by load time.** BigQuery keeps the load time out of a table's columns, so Wayfinder could not show or use it. It is now the column `partition_time`.
+- **Latest partition only.** For tables that hold a full copy of their data for each day, hour, month or year. Choose it when you add a table, or later in the Quick Look. Samples, counts, joins and published data sets then use the newest copy alone. See [Tables partitioned by time](user-guide/library.md#tables-partitioned-by-time).
+- **For AI assistants.** `add_tables` and `update_data_set` take `latest_partition_only`. `browse_sources` and `describe_data_set` say when a table is partitioned.
+
+### After upgrading
+
+Run `deploy/install.sh` again with the same options. For partitioned tables already in the Library, choose **Re-profile**, then publish again any data set made from them.
+
+**Tests.** Playwright: 112 criteria.
+
 ## v2.2 (2026-12-22)
 
 ### New

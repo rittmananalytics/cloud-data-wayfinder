@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, DatasetDetail, formatCount, SuggestedDescription } from "../api";
 import { useSession } from "../auth/session";
@@ -9,6 +9,7 @@ type Tab = "info" | "attributes" | "related";
 
 export default function QuickLook({
   id,
+  listed,
   onClose,
   onPrev,
   onNext,
@@ -16,6 +17,8 @@ export default function QuickLook({
   onPreview,
 }: {
   id: string;
+  /** The data set's state in the list. When it changes, the details are read again. */
+  listed: string;
   onClose: () => void;
   onPrev?: () => void;
   onNext?: () => void;
@@ -41,6 +44,13 @@ export default function QuickLook({
     setSuggested(null);
     api.detail(id).then(setDs).catch((e) => setError(String(e.message ?? e)));
   }, [id]);
+
+  const seen = useRef(listed);
+  useEffect(() => {
+    if (seen.current === listed) return;
+    seen.current = listed;
+    api.detail(id).then(setDs).catch((e) => setError(String(e.message ?? e)));
+  }, [id, listed]);
 
   async function addTag(e: FormEvent) {
     e.preventDefault();
@@ -105,6 +115,17 @@ export default function QuickLook({
     await api.remove(ds.id);
     onChanged();
     onClose();
+  }
+
+  async function setLatestOnly(on: boolean) {
+    if (!ds) return;
+    setError("");
+    try {
+      setDs({ ...ds, ...(await api.setLatestOnly(ds.id, on)) });
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   }
 
   async function reprofile() {
@@ -187,6 +208,19 @@ export default function QuickLook({
                   <dd>{ds.source_type}{ds.file_format ? ` (${ds.file_format})` : ""}</dd>
                   <dt>Location</dt>
                   <dd>{ds.location}</dd>
+                  {ds.partition && (
+                    <>
+                      <dt>Partitions</dt>
+                      <dd>
+                        One for each {ds.partition.every}, by {ds.partition.load_time ? `load time (column ${ds.partition.column})` : ds.partition.column}
+                        <label className="inline">
+                          <input type="checkbox" checked={!!ds.latest_only} disabled={ds.status === "profiling"}
+                            onChange={(e) => setLatestOnly(e.target.checked)} />
+                          Read only the latest {ds.partition.every}
+                        </label>
+                      </dd>
+                    </>
+                  )}
                   <dt>Sample</dt>
                   <dd>{formatCount(ds.sample_rows)} of {formatCount(ds.num_rows)} rows</dd>
                   <dt>Status</dt>

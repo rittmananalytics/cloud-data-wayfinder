@@ -138,7 +138,7 @@ You have two choices.
 
 ### Refreshing a data set
 
-After a data set is published, **Refresh schedule** shows under **Published data set**. A refresh runs the latest SQLX again on the full source table, so the table picks up new source data. If you change the steps, publish again with the same table name: later refreshes use the new SQLX.
+After a data set is published, **Refresh schedule** shows under **Published data set**. A refresh runs the latest SQLX again on the full source table, so the table picks up new source data. If you change the steps, publish again with the same table name: later refreshes use the new SQLX. If the data set reads only the [latest partition](library.md#tables-partitioned-by-time) of its table, each refresh finds the newest one.
 
 - **Refresh now** runs it at once.
 - **Schedule refresh…** runs it every hour (at the minutes past the hour you choose), every day at a time, or every week on a day and time. Times are in your browser's time zone. The box shows the next and last refresh, and the error if the last one failed.

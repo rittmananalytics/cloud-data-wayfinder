@@ -308,6 +308,7 @@ class RegisterTable(BaseModel):
     table_id: str
     name: str | None = None
     description: str | None = None
+    latest_only: bool = False  # tables partitioned by time: read only the newest partition
 
 
 class RegisterFiles(BaseModel):
@@ -322,6 +323,7 @@ class RegisterFiles(BaseModel):
 class ScanDataset(BaseModel):
     dataset: str  # project.dataset
     tables: list[str] | None = Field(default=None, max_length=1000)  # None: every table
+    latest_only: bool = False
 
 
 class Tags(BaseModel):
@@ -607,7 +609,7 @@ def scan(body: ScanDataset, tasks: BackgroundTasks,
         if body.tables is None:
             ids = catalog.scan_dataset(body.dataset, profile=False)
         else:
-            ids = catalog.register_tables(body.dataset, body.tables, profile=False)
+            ids = catalog.register_tables(body.dataset, body.tables, profile=False, latest_only=body.latest_only)
     except CatalogError as exc:
         raise HTTPException(400, str(exc)) from exc
     for table_id in ids:
@@ -646,7 +648,7 @@ def search_suggest(q: str = "", catalog: Catalog = Depends(get_catalog),
 def register_table(body: RegisterTable, tasks: BackgroundTasks,
                    catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
     ds = catalog.register_table(body.table_id, profile=False, name=body.name,
-                                description=body.description)
+                                description=body.description, latest_only=body.latest_only or None)
     tasks.add_task(_run_profile, catalog, body.table_id)
     return ds
 
@@ -850,15 +852,22 @@ def set_tags(dataset_id: str, body: Tags, catalog: Catalog = Depends(get_catalog
 
 class DatasetPatch(BaseModel):
     description: str | None = Field(None, max_length=2000)
+    latest_only: bool | None = None
 
 
 @app.patch("/api/datasets/{dataset_id}")
-def patch_dataset(dataset_id: str, body: DatasetPatch,
+def patch_dataset(dataset_id: str, body: DatasetPatch, tasks: BackgroundTasks,
                   catalog: Catalog = Depends(get_catalog)) -> dict[str, Any]:
     if not catalog.store.get_dataset(dataset_id):
         raise HTTPException(404, "Data set not found")
     if body.description is not None:
         catalog.store.update_dataset(dataset_id, description=body.description.strip())
+    if body.latest_only is not None:
+        try:
+            catalog.set_latest_only(dataset_id, body.latest_only)
+        except CatalogError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        tasks.add_task(_run_profile, catalog, dataset_id)
     return catalog.store.get_dataset(dataset_id) or {}
 
 

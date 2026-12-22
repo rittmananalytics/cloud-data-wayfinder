@@ -125,6 +125,7 @@ a { color: var(--primary); }
 .ql-info dl { display: grid; grid-template-columns: 90px 1fr; gap: 4px 12px; margin: 10px 0 0; font-size: 13px; }
 .ql-info dt { color: var(--muted); }
 .ql-info dd { margin: 0; word-break: break-all; }
+.ql-info dd label.inline { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
 .tag-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); }
 .tag-row input { padding: 2px 6px; font-size: 12px; width: 110px; }
 .related { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -707,6 +708,7 @@ td.picked { background: var(--highlight-soft); }
 .picker-path { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; }
 .picker-use { margin-left: auto; }
 .modal .picker-all { font-size: 12px; }
+.modal .picker-latest { margin-top: 8px; align-items: flex-start; }
 .link-btn { background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; display: inline-flex; align-items: center; gap: 2px; font-size: 13px; }
 .link-btn:hover { text-decoration: underline; }
 .pill { font-size: 11px; padding: 1px 6px; border-radius: 9px; background: var(--primary-soft); color: var(--primary); white-space: nowrap; }

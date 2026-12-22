@@ -74,11 +74,25 @@ Choose **+ Data set**. The **Add data** dialog has four tabs.
 1. Choose the **Project**. Click the box and type to filter. The list shows the projects your administrator set as sources first (marked **Source**), then every other project you have a role on, loaded page by page. To use a project that is not listed, such as one where you can only read a single data set, type its ID and choose **Use project**. The same project is used on the Cloud Storage files tab to list buckets.
 2. Filter and choose a BigQuery data set. The list loads page by page, so the first data sets show at once.
 3. Tick the tables and views to add, or **Select all tables**. Tables already in the Library are marked **In Library**.
-4. Choose **Add N tables**.
+4. If a table you ticked is partitioned by time, choose whether to [read only the latest partition](#tables-partitioned-by-time).
+5. Choose **Add N tables**.
 
 ### BigQuery table
 
-Type a table or view ID in the form `project.dataset.table` and choose **Add**.
+Type a table or view ID in the form `project.dataset.table` and choose **Add**. Tick **If partitioned by time, read only the latest partition** if you need it.
+
+### Tables partitioned by time
+
+BigQuery can split a table into partitions, such as one for each day. Wayfinder shows this next to the table's name.
+
+- **Load time.** Some tables are split by the time their rows were loaded, which BigQuery keeps out of the table's columns (as `_PARTITIONTIME`). Wayfinder shows it as the column `partition_time`. Use that name in steps and formulas.
+- **Latest partition only.** Some tables hold a full copy of their data for each day. Read together, every row repeats. Tick **Read only the latest partition** to use the newest copy alone. BigQuery then reads, and charges for, only that partition when it takes a sample and when it publishes.
+
+To change the choice later, open the data set's Quick Look and use **Read only the latest day** (or hour, month or year). Wayfinder takes a new sample. If you published a data set from this table before the change, publish it again.
+
+A published data set finds the latest partition each time it runs, so a [refresh schedule](wrangle.md#refreshing-a-data-set) or a [flow](flows.md) picks up the newest copy. The Library and Analyze show the copy that was the latest when the sample was taken. **Re-profile** takes a new one.
+
+The latest partition is the newest one with rows. If a day's copy has no rows, the day before is used. If a table was added before version 2.3, choose **Re-profile** to see its partitions.
 
 ### Cloud Storage files
 

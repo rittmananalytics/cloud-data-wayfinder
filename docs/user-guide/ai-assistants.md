@@ -52,6 +52,7 @@ What the assistant reads, such as column names, values and rows, goes to the com
 
 - "Add the rides table from the london dataset and tell me what is in it"
 - "Remove rows with no city, group the fares by month and publish the result as Monthly fares"
+- "Add the daily opportunities report and use only the latest day"
 - "Make a dashboard from Monthly fares with a line chart by month and a table"
 - "Make a flow that refreshes Rides tidy, then Monthly fares, and run it every day at 6"
 
@@ -61,7 +62,7 @@ The assistant sends you links, and what it makes is in Wayfinder for you to chan
 
 | Area | Actions |
 |---|---|
-| Library | Search, describe a data set, read rows, work out totals and averages, browse BigQuery and Cloud Storage, add tables and files, change a description or tags |
+| Library | Search, describe a data set, read rows, work out totals and averages, browse BigQuery and Cloud Storage, add tables and files, change a description or tags, read only the [latest partition](library.md#tables-partitioned-by-time) of a table |
 | Wrangle | List, suggest, try, add, change and remove steps, and see a column's values |
 | Publish | Publish a data set, and check how it is going |
 | Flows | List, read, create, change and delete flows, set the order, run, stop and check them, and put them on a schedule |
