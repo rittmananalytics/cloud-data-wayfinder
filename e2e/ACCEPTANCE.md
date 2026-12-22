@@ -165,6 +165,7 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | ADM-01 | An administrator sees the settings, the people and the installation | `13-admin.spec.ts` |
 | ADM-02 | A saved setting stays until it is set back to the installation's value | `13-admin.spec.ts` |
 | ADM-03 | A setting that cannot work is refused with the reason | `13-admin.spec.ts` |
+| ADM-04 | The MCP server's address shows, ready to copy, while the server is on | `13-admin.spec.ts` |
 
 ## Language model
 

@@ -110,7 +110,7 @@ BigQuery cannot query across locations, so Wayfinder keeps a working data set fo
 Your installation has its own MCP server, so Claude, ChatGPT and other assistants can work in it for the people who use it. It runs in the same Cloud Run service. There is nothing more to install, and nothing passes through anyone else's server.
 
 1. Sign in as an administrator, open **Administration**, turn on **MCP server** and save. It is off until you do.
-2. Give people its address: `https://<your address>/mcp`. That is your `run.app` address, or your own domain name. Each person also sees it in their account menu, under **AI assistants**.
+2. Copy the **Server address** that shows under the setting and give it to people. It is `https://<your address>/mcp`. That is your `run.app` address, or your own domain name. Each person also sees it in their account menu, under **AI assistants**.
 3. Each person adds the address to their assistant, signs in with the Google account they use for Wayfinder, and chooses **Allow**. On Claude Team and Enterprise plans, an owner adds the address for the organization first. See the [user guide](user-guide/ai-assistants.md#connecting).
 
 You do not need to register the assistant anywhere or change the Google sign-in client. The assistant registers itself with your installation, and Google returns to the same address as for normal sign-in.

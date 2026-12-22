@@ -2,6 +2,7 @@ import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { api, AdminSetting, AdminSettings, AdminUser } from "../api";
 import { useSession } from "../auth/session";
 import Avatar from "../components/Avatar";
+import CopyBox from "../components/CopyBox";
 import Icon from "../components/Icon";
 import { PageHead, Seg } from "../components/ui";
 
@@ -180,8 +181,15 @@ export default function AdminPage() {
         ? <p className="small ok"><Icon name="check" size={14} /> Working with {data.llm.model}</p>
         : <p className="inline-error">Not working: {data.llm.problem}</p>;
     }
-    if (id === "assistants" && data?.info.mcp_url && byKey.get("mcp")?.value === "on") {
-      return <p className="small">People add this address to their assistant: <code>{data.info.mcp_url}</code></p>;
+    if (id === "assistants" && data?.info.mcp_url && values.mcp === "on") {
+      return (
+        <div className="admin-address">
+          <CopyBox label="Server address" value={data.info.mcp_url} />
+          <p className="small muted">{byKey.get("mcp")?.value === "on"
+            ? "People add this address to their assistant as a custom connector, then sign in."
+            : "The address works after you save the changes."}</p>
+        </div>
+      );
     }
     return null;
   };

@@ -44,4 +44,26 @@ test.describe.serial("Administration", () => {
     await page.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByRole("form", { name: "Settings" }).getByRole("alert")).toContainText(/number/i);
   });
+
+  test("ADM-04 the MCP server's address shows, ready to copy, while the server is on", async ({ page }) => {
+    await page.request.put("/api/admin/settings", { data: { values: { mcp: "off" } } });
+    await open(page, "/admin");
+    const section = page.getByRole("region", { name: "AI assistants" });
+    const choice = section.getByRole("tablist", { name: "MCP server" });
+    const address = section.getByLabel("Server address");
+    await expect(choice).toBeVisible();
+    await expect(address).toHaveCount(0);
+    await choice.getByRole("tab", { name: "On" }).click();
+    await expect(address).toHaveText(/^https?:\/\/.+\/mcp$/);
+    await expect(section).toContainText("The address works after you save the changes.");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("status")).toContainText("Changes saved");
+    await expect(section).toContainText("People add this address to their assistant");
+    await expect(section.getByRole("button", { name: "Copy" })).toBeVisible();
+    await page.reload();
+    await expect(address).toBeVisible();
+    await choice.getByRole("tab", { name: "Off" }).click();
+    await expect(address).toHaveCount(0);
+    await page.request.put("/api/admin/settings", { data: { values: { mcp: null } } });
+  });
 });
