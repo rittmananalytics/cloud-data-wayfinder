@@ -218,6 +218,18 @@ def test_off_until_an_administrator_turns_it_on(local):
     assert local.get("/api/me").json()["mcp_url"].endswith("/mcp")
 
 
+def test_the_address_works_with_a_slash_at_the_end(signed):
+    client, system, ann, _ = signed
+    sign_in(client, system, ann)
+    refused = client.post("/mcp/", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, headers=HEADERS)
+    assert refused.status_code == 401 and "resource_metadata=" in refused.headers["www-authenticate"]
+    assert client.get("/.well-known/oauth-protected-resource/mcp/").json()["resource"] == f"{BASE}/mcp"
+    _, _, r = connect(client)
+    ok = client.post("/mcp/", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                     headers={**HEADERS, **bearer(r.json()["access_token"])})
+    assert ok.status_code == 200
+
+
 def test_without_sign_in_only_this_computer_can_call(local):
     assert rpc(local, "tools/list", Origin="https://evil.example").status_code == 403
     assert rpc(local, "tools/list", Host="evil.example").status_code == 403

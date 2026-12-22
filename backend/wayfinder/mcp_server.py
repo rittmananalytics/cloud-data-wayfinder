@@ -821,4 +821,5 @@ class Endpoint:
         return None
 
 
-ROUTE = Route("/mcp", Endpoint(), methods=["GET", "POST", "DELETE"])
+# People paste the address with and without a slash at the end.
+ROUTES = [Route(path, Endpoint(), methods=["GET", "POST", "DELETE"]) for path in ("/mcp", "/mcp/")]

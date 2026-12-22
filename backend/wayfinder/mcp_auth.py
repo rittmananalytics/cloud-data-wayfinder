@@ -522,6 +522,7 @@ ROUTES = [
     Route("/.well-known/oauth-authorization-server", _open(server_metadata), methods=["GET"]),
     Route("/.well-known/oauth-protected-resource", _open(resource_metadata), methods=["GET"]),
     Route("/.well-known/oauth-protected-resource/mcp", _open(resource_metadata), methods=["GET"]),
+    Route("/.well-known/oauth-protected-resource/mcp/", _open(resource_metadata), methods=["GET"]),
 ]
 
 

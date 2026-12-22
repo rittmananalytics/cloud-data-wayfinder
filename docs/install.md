@@ -118,6 +118,7 @@ You do not need to register the assistant anywhere or change the Google sign-in 
 What to check:
 
 - **Assistants on the web must reach the address.** Wayfinder must answer requests from the internet over HTTPS. It cannot be behind Identity-Aware Proxy, a VPN or a Cloud Run service that is not public. If a firewall such as Cloud Armor limits who can connect, allow the assistant's addresses. Claude publishes its own [IP addresses](https://platform.claude.com/docs/en/api/ip-addresses).
+- **"Couldn't find an MCP server at this URL"** in Claude: check that the address ends in `/mcp`, and that **MCP server** is still on after you reload **Administration**. The switch does nothing until you choose **Save changes**. To test, run `curl -i https://<your address>/mcp`: `401` means the server is on, `404` means it is off.
 - **Use the address that the installer printed.** A service has more than one `run.app` address, and an assistant is refused at any other.
 - **If the consent screen is External and in Testing**, Google ends each person's access after 7 days. The assistant then asks them to sign in to Wayfinder again. The connection itself stays.
 
