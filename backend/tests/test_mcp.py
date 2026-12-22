@@ -88,7 +88,7 @@ def test_tools_are_listed_with_what_they_do(local):
     assert tools["remove_steps"]["annotations"]["destructiveHint"] is True
     assert tools["add_steps"]["annotations"]["destructiveHint"] is False
     assert "date_trunc" in tools["add_steps"]["description"]
-    assert not [n for n in tools if "delete" in n]
+    assert [n for n in tools if "delete" in n] == ["delete_flow"]
 
 
 def test_find_and_read_data(local):
@@ -447,3 +447,54 @@ def test_signing_in_again_on_another_copy_gives_new_google_access_here(signed):
     assert api.workspace_for(system.get_user(ann.id)) is first
     system.sign_in("ann@example.com", "Ann", "", "new access", [])
     assert api.workspace_for(system.get_user(ann.id)) is not first
+
+
+# Flows
+
+def _published(client, source, name):
+    call(client, "add_steps", data_set=source, steps=[{"kind": "case", "attribute": "city", "params": {"mode": "upper"}}])
+    return call(client, "publish_data_set", data_set=source, name=name)["data_sets"][0]["id"]
+
+
+def test_an_assistant_builds_runs_schedules_and_deletes_a_flow(local):
+    a = _published(local, RIDES, "flow_a")
+    b = _published(local, CITIES, "flow_b")
+    c = _published(local, a, "flow_c")
+    assert {w["data_set"] for w in call(local, "list_published_wrangles")["wrangles"]} == {a, b, c}
+    # c follows a because it reads it. b is told to wait for both.
+    f = call(local, "create_flow", name="Nightly", wrangles=[{"data_set": a}, {"data_set": c}])
+    assert {w["name"]: w["starts_after"] for w in f["wrangles"]} == {"flow_a": [], "flow_c": [a]}
+    f = call(local, "add_to_flow", flow=f["id"], wrangles=[{"data_set": b, "after": [a, c]}])
+    i = f["id"]
+    assert {w["name"]: w["starts_after"] for w in f["wrangles"]}["flow_b"] == [a, c]
+    assert f["url"].endswith(f"/flows/{i}")
+    assert "loop" in call(local, "set_flow_order", ok=False, flow=i, data_set=a, after=[b])
+    f = call(local, "set_flow_order", flow=i, data_set=c, after=[])
+    assert "flow_c reads" in f["notes"][0]
+    call(local, "set_flow_order", flow=i, data_set=c, after=[a])
+
+    ran = call(local, "run_flow", flow=i)
+    assert ran["runs"][0]["state"] == "succeeded", ran
+    assert [s["state"] for s in ran["runs"][0]["steps"]] == ["succeeded"] * 3
+    assert "not running" in call(local, "stop_flow", ok=False, flow=i)
+
+    s = call(local, "schedule_flow", flow=i, repeat="weekly", time_of_day="07:30", day="Friday", timezone="Europe/London")
+    assert s["schedule"]["summary"] == "Every Friday at 07:30 (Europe/London)"
+    assert "time zone" in call(local, "schedule_flow", ok=False, flow=i, repeat="daily", timezone="Mars/Base")
+    assert call(local, "schedule_flow", flow=i, repeat="off")["schedule"] is None
+
+    assert call(local, "update_flow", flow=i, name="Morning")["name"] == "Morning"
+    left = call(local, "remove_from_flow", flow=i, data_sets=[c])
+    assert {w["name"]: w["starts_after"] for w in left["wrangles"]} == {"flow_a": [], "flow_b": [a]}
+    listed = call(local, "list_flows")["flows"]
+    assert [x["name"] for x in listed] == ["Morning"] and listed[0]["last_run"]["state"] == "succeeded"
+    assert call(local, "delete_flow", flow=i) == {"deleted": "Morning"}
+    assert "no flow" in call(local, "get_flow", ok=False, flow=i)
+    assert call(local, "describe_data_set", data_set=a)["name"] == "flow_a"  # the data stays
+
+
+def test_a_flow_that_cannot_be_made_leaves_nothing(local):
+    a = _published(local, RIDES, "flow_a")
+    assert "Publish it first" in call(local, "create_flow", ok=False, name="Bad",
+                                      wrangles=[{"data_set": a}, {"data_set": CITIES}])
+    assert call(local, "list_flows")["flows"] == []

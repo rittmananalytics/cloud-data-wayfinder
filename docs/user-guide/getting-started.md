@@ -20,12 +20,13 @@ The dark bar at the top is on every page:
 | **?** | Opens this guide at the page for the screen you are on |
 | Person | Your name and role, **AI assistants** if they are turned on, and **Sign out** |
 
-## The four areas
+## The five areas
 
 1. **Library**: find a data set, see what it holds, and add new ones.
 2. **Analyze**: look at one data set column by column, draw charts, and find patterns.
 3. **Wrangle**: clean and reshape a data set, then publish the result as a new one.
 4. **Dashboards**: put charts, tables and maps on pages, and share them. The list of dashboards is a tab in the Library.
+5. **Flows**: run published wrangles in order, now or on a schedule. Also a tab in the Library.
 
 You can move between Analyze, Wrangle and a dashboard with the links at the top right of each page.
 
@@ -47,6 +48,7 @@ You can move between Analyze, Wrangle and a dashboard with the links at the top 
 | Filter | A condition that keeps some rows, such as "city is London" |
 | Step | One change to a data set in Wrangle, such as "Upper case city" |
 | Publish | Run the steps on the whole source table and save the result as a new data set |
+| Flow | Published wrangles that run in a set order to refresh their data sets |
 | Item | One chart, table, map or set of numbers on a dashboard |
 | Working dataset | A BigQuery dataset that Wayfinder creates for you (`wayfinder_work_…`) to hold samples, tables over files, and uploads |
 

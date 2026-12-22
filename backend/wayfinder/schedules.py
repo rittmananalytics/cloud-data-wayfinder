@@ -277,11 +277,14 @@ class CloudScheduler:
         return f"{self.parent}/jobs/wayfinder-refresh-{s['id']}"
 
     def save(self, s: dict[str, Any]) -> None:
+        self._save(self.name(s), f"refresh {s['target_table']}", cron(s), s["timezone"])
+
+    def _save(self, name: str, what: str, when: str, tz: str) -> None:
         job = {
-            "name": self.name(s),
-            "description": f"Cloud Data Wayfinder: refresh {s['target_table']}",
-            "schedule": cron(s),
-            "timeZone": s["timezone"] or "UTC",
+            "name": name,
+            "description": f"Cloud Data Wayfinder: {what}",
+            "schedule": when,
+            "timeZone": tz or "UTC",
             "attemptDeadline": "1800s",
             "httpTarget": {
                 "uri": f"{self.url}/api/schedules/tick",
@@ -296,7 +299,29 @@ class CloudScheduler:
             raise ScheduleError(f"Could not set up the Cloud Scheduler job: {_message(r)}")
 
     def delete(self, s: dict[str, Any]) -> None:
-        r = self.session.delete(f"{self.API}/{self.name(s)}")
+        self._delete(self.name(s))
+
+    # Flows: a job for each schedule, and one that carries on with flows that are running.
+
+    def save_flow(self, f: dict[str, Any]) -> None:
+        self._save(f"{self.parent}/jobs/wayfinder-flow-{f['id']}", f"run flow {f['id']}", cron(f), f["timezone"])
+
+    def delete_flow(self, f: dict[str, Any]) -> None:
+        self._delete(f"{self.parent}/jobs/wayfinder-flow-{f['id']}")
+
+    def carry_on(self) -> None:
+        """Call the tick now, so a flow keeps going when nobody has Wayfinder open."""
+        name = f"{self.parent}/jobs/wayfinder-flows"
+        r = self.session.post(f"{self.API}/{name}:run", json={})
+        if r.status_code == 404:
+            # A job needs a schedule. Once a year does no harm: with nothing running, the tick does nothing.
+            self._save(name, "carry on with running flows", "0 0 1 1 *", "UTC")
+            r = self.session.post(f"{self.API}/{name}:run", json={})
+        if r.status_code >= 400:
+            raise ScheduleError(f"Could not start the Cloud Scheduler job: {_message(r)}")
+
+    def _delete(self, name: str) -> None:
+        r = self.session.delete(f"{self.API}/{name}")
         if r.status_code >= 400 and r.status_code != 404:
             raise ScheduleError(f"Could not remove the Cloud Scheduler job: {_message(r)}")
 

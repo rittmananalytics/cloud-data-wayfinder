@@ -12,6 +12,7 @@ const EXAMPLES = [
   "Add the rides table from the london dataset and tell me what is in it",
   "Remove rows with no city, group the fares by month and publish the result as Monthly fares",
   "Make a dashboard from Monthly fares with a line chart by month and a table",
+  "Make a flow that refreshes Rides tidy, then Monthly fares, and run it every day at 6",
 ];
 
 /** How to use Wayfinder from Claude, ChatGPT and other assistants, and which ones are connected. */
@@ -52,7 +53,7 @@ export default function AssistantsPage() {
       <h1>AI assistants</h1>
       <section className="admin-section" aria-label="Connect an assistant">
         <h2>Connect an assistant</h2>
-        <p className="muted">Ask an assistant to add data, wrangle it, publish data sets and build dashboards in Wayfinder.
+        <p className="muted">Ask an assistant to add data, wrangle it, publish data sets, build dashboards and set up flows in Wayfinder.
           It works as you, with your access to data. It cannot delete data sets or dashboards.</p>
         <CopyBox label="Address" value={url} />
         {signIn ? (

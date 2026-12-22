@@ -1,6 +1,6 @@
 # AI assistants
 
-You can use Wayfinder from an AI assistant such as Claude or ChatGPT. Ask in plain words, and the assistant adds data, wrangles it, publishes data sets and builds dashboards in Wayfinder for you.
+You can use Wayfinder from an AI assistant such as Claude or ChatGPT. Ask in plain words, and the assistant adds data, wrangles it, publishes data sets, builds dashboards and sets up flows in Wayfinder for you.
 
 This uses the Model Context Protocol (MCP), a standard way for assistants to use other software. It is off until an administrator turns it on. See [Administration](administration.md#ai-assistants).
 
@@ -53,6 +53,7 @@ What the assistant reads, such as column names, values and rows, goes to the com
 - "Add the rides table from the london dataset and tell me what is in it"
 - "Remove rows with no city, group the fares by month and publish the result as Monthly fares"
 - "Make a dashboard from Monthly fares with a line chart by month and a table"
+- "Make a flow that refreshes Rides tidy, then Monthly fares, and run it every day at 6"
 
 The assistant sends you links, and what it makes is in Wayfinder for you to change.
 
@@ -63,9 +64,10 @@ The assistant sends you links, and what it makes is in Wayfinder for you to chan
 | Library | Search, describe a data set, read rows, work out totals and averages, browse BigQuery and Cloud Storage, add tables and files, change a description or tags |
 | Wrangle | List, suggest, try, add, change and remove steps, and see a column's values |
 | Publish | Publish a data set, and check how it is going |
+| Flows | List, read, create, change and delete flows, set the order, run, stop and check them, and put them on a schedule |
 | Dashboards | List, read, create and rename dashboards, add and link data, add pages, and add, change or remove items |
 
-It cannot delete data sets or dashboards, share or embed anything, or change settings.
+A flow holds only an order and a schedule, so deleting one deletes no data. An assistant cannot delete data sets or dashboards, share or embed anything, or change settings.
 
 ## Without Google sign-in
 

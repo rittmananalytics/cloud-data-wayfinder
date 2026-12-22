@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { api, Dataset, formatCount, Project, SearchResult } from "../api";
+import { api, Dataset, FlowSummary, formatCount, Project, SearchResult } from "../api";
 import { useSession } from "../auth/session";
 import AskBar from "../library/AskBar";
 import AddDataDialog from "../library/AddDataDialog";
@@ -10,6 +10,8 @@ import QuickLook from "../library/QuickLook";
 import FilterPanel, { Filters } from "../library/FilterPanel";
 import NewDashboardDialog from "../dashboards/NewDashboardDialog";
 import DashboardList from "../dashboards/DashboardList";
+import FlowList from "../flows/FlowList";
+import NewFlowDialog from "../flows/NewFlowDialog";
 
 const FILTER_KEYS = ["q", "source_type", "origin", "tag", "has_dates", "has_geo", "min_rows", "max_rows", "min_attributes", "max_attributes", "sort"];
 const CARD_MIN_WIDTH = 250;
@@ -136,13 +138,15 @@ export default function LibraryPage() {
   const [adding, setAdding] = useState(params.has("add"));
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [newProject, setNewProject] = useState(false);
+  const [flows, setFlows] = useState<FlowSummary[] | null>(null);
+  const [newFlow, setNewFlow] = useState(false);
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const tab = pathname === "/dashboards" ? "dashboards" : "datasets";
+  const tab = pathname === "/dashboards" ? "dashboards" : pathname === "/flows" ? "flows" : "datasets";
   const [columns, setColumns] = useState(4);
   const mainRef = useRef<HTMLElement>(null);
   const showAll = params.get("view") === "all";
@@ -168,8 +172,13 @@ export default function LibraryPage() {
   }, []);
   useEffect(loadProjects, [loadProjects]);
 
-  function setTab(t: "dashboards" | "datasets") {
-    navigate(t === "dashboards" ? "/dashboards" : "/");
+  const loadFlows = useCallback(() => {
+    api.flows().then(setFlows).catch((e) => setError(String(e.message ?? e)));
+  }, []);
+  useEffect(loadFlows, [loadFlows]);
+
+  function setTab(t: "dashboards" | "flows" | "datasets") {
+    navigate(t === "datasets" ? "/" : `/${t}`);
     setSelected(null);
   }
 
@@ -293,9 +302,16 @@ export default function LibraryPage() {
           <button className={`catalog-tab${tab === "dashboards" ? " active" : ""}`} onClick={() => setTab("dashboards")}>
             Dashboards <span className="big">{projects?.length ?? "…"}</span>
           </button>
+          <button className={`catalog-tab${tab === "flows" ? " active" : ""}`} onClick={() => setTab("flows")}>
+            Flows <span className="big">{flows?.length ?? "…"}</span>
+          </button>
           {tab === "dashboards" ? (
             <button className="btn primary add" onClick={() => setNewProject(true)}>
               <Icon name="plus" size={14} /> Dashboard
+            </button>
+          ) : tab === "flows" ? (
+            <button className="btn primary add" onClick={() => setNewFlow(true)}>
+              <Icon name="plus" size={14} /> Flow
             </button>
           ) : (
             <button className="btn primary add" onClick={() => setAdding(true)}>
@@ -331,6 +347,7 @@ export default function LibraryPage() {
           </div>
         )}
         {tab === "dashboards" && <DashboardList projects={shownProjects} columns={columns} onChanged={loadProjects} onNew={() => setNewProject(true)} />}
+        {tab === "flows" && <FlowList flows={flows} columns={columns} onChanged={loadFlows} onNew={() => setNewFlow(true)} />}
         {tab === "datasets" && <>
         {llm && <AskBar initial={filters.q && filters.q.trim().includes(" ") ? filters.q : undefined} />}
 
@@ -402,6 +419,7 @@ export default function LibraryPage() {
         {(!overview || picking) && grid("Data sets", "all", items)}
         </>}
       </section>
+      {newFlow && <NewFlowDialog onClose={() => setNewFlow(false)} />}
       {newProject && <NewDashboardDialog onClose={() => setNewProject(false)} />}
       {preview && <PreviewModal ds={preview} onClose={() => setPreview(null)} />}
       {adding && <AddDataDialog onClose={() => setAdding(false)} onAdded={load} />}

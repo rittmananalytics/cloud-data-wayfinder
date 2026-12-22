@@ -1,5 +1,24 @@
 # Cloud Data Wayfinder release notes
 
+## v2.2 (2026-12-22)
+
+### New
+
+- **Flows.** Run published wrangles in order: one after another, several together, or one that waits for the rest. A new **Flows** tab in the Library lists them. Each flow has a diagram from its source tables to the data sets it writes, **Run now**, **Stop**, a schedule (hourly, daily or weekly), and a history of runs. See [Flows](user-guide/flows.md).
+- **Flows for AI assistants.** The MCP server has 12 new tools to list, read, create, change, delete, run, stop and schedule flows.
+
+### Fixed
+
+- With Google sign-in on, versions 2.0 and 2.1 had two faults with scheduled refreshes. A refresh failed if its owner had used Wayfinder since the server started. If it ran before they did, they got errors on every page until the server restarted. Both now work.
+
+### After upgrading
+
+Run `deploy/install.sh` again with the same options. The new database tables are made when the server first starts.
+
+An assistant that is already connected may need to disconnect and connect again to see the new tools.
+
+**Tests.** Playwright: 109 criteria.
+
 ## v2.1 (2026-12-22)
 
 The screens go back to the version 1 layout. The version 2 names and features stay.

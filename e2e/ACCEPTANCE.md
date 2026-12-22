@@ -123,6 +123,17 @@ Seed data: `wayfinder_e2e.rides` (1,200 rides in 5 cities), `wayfinder_e2e.citie
 | SHR-04 | Filtered rows download as CSV | `08-share.spec.ts` |
 | SHR-05 | Filtered rows export to a new BigQuery table | `08-share.spec.ts` |
 
+## Flows
+
+| ID | Criterion | Test file |
+|---|---|---|
+| FLW-01 | The Flows tab makes a flow and adds published wrangles, in the order of their data | `21-flows.spec.ts` |
+| FLW-02 | A wrangle can wait for others, by a line or by ticking them | `21-flows.spec.ts` |
+| FLW-03 | Run now runs the wrangles in order and records the run | `21-flows.spec.ts` |
+| FLW-04 | A flow can run on a schedule | `21-flows.spec.ts` |
+| FLW-05 | The diagram shows which wrangle failed and why, and which were skipped | `21-flows.spec.ts` |
+| FLW-06 | A flow can be renamed, described, changed and deleted | `21-flows.spec.ts` |
+
 ## Embedding
 
 | ID | Criterion | Test file |

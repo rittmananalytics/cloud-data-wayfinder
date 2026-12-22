@@ -3,15 +3,7 @@ import { Link } from "react-router-dom";
 import { api, Project, SharedProject } from "../api";
 import { useSession } from "../auth/session";
 import Icon from "../components/Icon";
-
-function ago(iso: string): string {
-  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins} min ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 48) return `${hours} h ago`;
-  return new Date(iso).toLocaleDateString();
-}
+import { ago } from "../components/dates";
 
 export default function DashboardList({ projects, onChanged, onNew, columns }: {
   projects: Project[] | null; onChanged: () => void; onNew: () => void;

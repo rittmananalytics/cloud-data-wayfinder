@@ -354,13 +354,69 @@ export interface RefreshSchedule {
   summary: string;
 }
 
-export interface ScheduleIn {
-  table: string;
+export interface ScheduleTimes {
   frequency: "hourly" | "daily" | "weekly";
   hour: number;
   minute: number;
   weekday: number;
   timezone: string;
+}
+
+export interface ScheduleIn extends ScheduleTimes {
+  table: string;
+}
+
+export type FlowStepState = "waiting" | "starting" | "running" | "succeeded" | "failed" | "skipped";
+
+export interface FlowRun {
+  id: number;
+  state: "running" | "succeeded" | "failed" | "stopped";
+  started_by: "person" | "schedule";
+  stopping: boolean;
+  error: string;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface FlowRunDetail extends FlowRun {
+  steps: { table: string; name: string; after: string[]; state: FlowStepState; error: string; started_at: string | null; finished_at: string | null }[];
+}
+
+export type FlowSchedule = ScheduleTimes & { next_run_at: string; summary: string };
+
+/** A flow in the list. */
+export interface FlowSummary {
+  id: number;
+  name: string;
+  description: string;
+  steps: number;
+  schedule: FlowSchedule | null;
+  last_run: FlowRun | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** A published wrangle in a flow, known by the table it writes. */
+export interface FlowStep {
+  table: string;
+  name: string;
+  in_library: boolean;
+  data_set: string;
+  inputs: { table: string; name: string; step: boolean; source_type: string }[];
+  after: string[];
+  not_waited_for: string[];
+}
+
+export interface Flow extends Omit<FlowSummary, "steps"> {
+  steps: FlowStep[];
+  runs: FlowRunDetail[];
+  warning?: string;
+}
+
+export interface PublishedWrangle {
+  table: string;
+  name: string;
+  source: string;
 }
 
 export interface User {
@@ -825,6 +881,24 @@ export const api = {
     call<{ schedule: null }>(`/schedules?table=${enc(table)}`, { method: "DELETE" }),
   refreshNow: (table: string) =>
     call<TransformRun>(`/schedules/run-now`, { method: "POST", body: JSON.stringify({ table }) }),
+  flows: () => call<FlowSummary[]>(`/flows`),
+  publishedWrangles: () => call<PublishedWrangle[]>(`/flows/wrangles`),
+  flow: (id: number) => call<Flow>(`/flows/${id}`),
+  createFlow: (name: string, description: string) =>
+    call<Flow>(`/flows`, { method: "POST", body: JSON.stringify({ name, description }) }),
+  updateFlow: (id: number, patch: { name?: string; description?: string }) =>
+    call<Flow>(`/flows/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteFlow: (id: number) => call(`/flows/${id}`, { method: "DELETE" }),
+  addFlowSteps: (id: number, tables: string[]) =>
+    call<Flow>(`/flows/${id}/steps`, { method: "POST", body: JSON.stringify({ tables }) }),
+  removeFlowStep: (id: number, table: string) => call<Flow>(`/flows/${id}/steps?table=${enc(table)}`, { method: "DELETE" }),
+  setFlowOrder: (id: number, table: string, after: string[]) =>
+    call<Flow>(`/flows/${id}/after`, { method: "PUT", body: JSON.stringify({ table, after }) }),
+  scheduleFlow: (id: number, times: ScheduleTimes) =>
+    call<Flow>(`/flows/${id}/schedule`, { method: "PUT", body: JSON.stringify(times) }),
+  unscheduleFlow: (id: number) => call<Flow>(`/flows/${id}/schedule`, { method: "DELETE" }),
+  runFlow: (id: number) => call<Flow>(`/flows/${id}/run`, { method: "POST" }),
+  stopFlow: (id: number) => call<Flow>(`/flows/${id}/stop`, { method: "POST" }),
   records: (id: string, body: { columns: string[]; sort?: string | null; descending?: boolean; limit: number; offset: number }, refinements: Refinement[]) =>
     call<RecordsResult>(`/datasets/${enc(id)}/records`, { method: "POST", body: JSON.stringify({ ...body, refinements }) }),
   projects: () => call<Project[]>(`/projects`),

@@ -9,6 +9,7 @@ invocation for that one action.
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
@@ -89,6 +90,8 @@ class GoogleDataformRunner:
         # One workspace per user, so two users' runs do not overwrite each other's files.
         self.workspace = workspace
         self._ready = False
+        # A flow can start several runs at once. They share the workspace's files, so each writes and compiles alone.
+        self._files = threading.Lock()
 
     def _ensure(self) -> str:
         from google.api_core import exceptions
@@ -124,20 +127,21 @@ class GoogleDataformRunner:
 
     def start(self, path: str, contents: str, project: str, location: str,
               schema: str, name: str) -> str:
-        ws = self._ensure()
-        _step("write workflow_settings.yaml", lambda: self.client.write_file(request=self.df.WriteFileRequest(
-            workspace=ws, path="workflow_settings.yaml",
-            contents=workflow_settings(project, location, schema).encode())), retry_not_found=True)
-        _step(f"write {path}", lambda: self.client.write_file(request=self.df.WriteFileRequest(
-            workspace=ws, path=path, contents=contents.encode())), retry_not_found=True)
-        result = _step("compile", lambda: self.client.create_compilation_result(
-            parent=self.repo,
-            compilation_result=self.df.CompilationResult(
-                workspace=ws,
-                code_compilation_config=self.df.CodeCompilationConfig(
-                    default_database=project, default_location=location, default_schema=schema),
-            ),
-        ))
+        with self._files:
+            ws = self._ensure()
+            _step("write workflow_settings.yaml", lambda: self.client.write_file(request=self.df.WriteFileRequest(
+                workspace=ws, path="workflow_settings.yaml",
+                contents=workflow_settings(project, location, schema).encode())), retry_not_found=True)
+            _step(f"write {path}", lambda: self.client.write_file(request=self.df.WriteFileRequest(
+                workspace=ws, path=path, contents=contents.encode())), retry_not_found=True)
+            result = _step("compile", lambda: self.client.create_compilation_result(
+                parent=self.repo,
+                compilation_result=self.df.CompilationResult(
+                    workspace=ws,
+                    code_compilation_config=self.df.CodeCompilationConfig(
+                        default_database=project, default_location=location, default_schema=schema),
+                ),
+            ))
         if result.compilation_errors:
             errors = "; ".join(f"{e.path}: {e.message}" for e in result.compilation_errors)
             raise DataformError(f"Dataform could not compile the steps: {errors}")
