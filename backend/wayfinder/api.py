@@ -2106,5 +2106,5 @@ from . import mcp_auth, mcp_server  # noqa: E402
 
 app.include_router(embed_router)
 app.include_router(mcp_auth.router)
-app.router.routes.extend([*mcp_auth.ROUTES, mcp_server.ROUTE])
+app.router.routes.extend([*mcp_auth.ROUTES, *mcp_server.ROUTES])
 _mount_frontend()  # answers every other address, so it comes after the API

@@ -49,6 +49,7 @@ The page says whether the model is working, and what is missing if it is not.
 
 Off by default. **MCP server** lets people use Wayfinder from Claude, ChatGPT and other assistants. See [AI assistants](ai-assistants.md).
 
+- When it is on, the **Server address** shows under the setting, with a **Copy** button. People add this address to their assistant.
 - Each person connects their own assistant and signs in with their own Google account. The assistant has that person's access and no more.
 - Assistants on the web need Wayfinder to be reachable from the internet over HTTPS.
 - What an assistant reads goes to the company that runs it. Check that your data policy allows this.
