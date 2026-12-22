@@ -4,7 +4,7 @@ Open-source data discovery for BigQuery and Google Cloud Storage, inspired by da
 
 Cloud Data Wayfinder ("Wayfinder" for short) lets you find, analyze, prepare and present data held in BigQuery tables and views, and in CSV, JSON, Parquet, ORC, Avro and Iceberg files on Cloud Storage. It works fully without a language model.
 
-**Version 2.4.** A Wrangles tab, and a filter panel on Wrangles, Dashboards and Flows. See [docs/release-notes.md](docs/release-notes.md).
+**Version 2.5.** Skills for AI assistants, and tools for them to delete what they made. See [docs/release-notes.md](docs/release-notes.md).
 
 ![A dashboard, filtered to London rides](docs/images/dashboard.png)
 
@@ -81,7 +81,7 @@ All three are off until an administrator turns them on, on the Administration pa
 
 | Feature | What it does |
 |---|---|
-| [MCP Server](docs/user-guide/ai-assistants.md) | An MCP server at `/mcp`. Claude, ChatGPT and others can add data, wrangle it, publish data sets, build dashboards, and make, run and schedule flows when you ask in plain words. Each person signs in with Google, and the assistant has only that person's access. It runs inside your own installation: see [AI assistants](docs/install.md#ai-assistants) in the install guide |
+| [MCP Server](docs/user-guide/ai-assistants.md) | An MCP server at `/mcp`. Claude, ChatGPT and others can add data, wrangle it, publish data sets, build dashboards, make, run and schedule flows, and delete what they made, when you ask in plain words. The server also gives them [skills](docs/user-guide/ai-assistants.md#skills): guides for common and advanced tasks. Each person signs in with Google, and the assistant has only that person's access. It runs inside your own installation: see [AI assistants](docs/install.md#ai-assistants) in the install guide |
 | [Embedding](docs/user-guide/embedding.md) | Shows a dashboard, or one item from it, inside another web application. Access is by a key in the code, or by a token your server signs, which can also limit the rows |
 | [Language model](docs/user-guide/language-model.md) | Ask a question in search, suggest descriptions, and describe a wrangling step in words. Uses Claude, through the Claude API or Vertex AI |
 

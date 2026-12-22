@@ -1,6 +1,6 @@
 [project]
 name = "wayfinder"
-version = "2.4.0"
+version = "2.5.0"
 description = "Open-source data discovery for BigQuery and Google Cloud Storage"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.11"
@@ -13,7 +13,7 @@ dependencies = [
   "requests>=2.31",
   "cryptography>=42",
   "pyjwt>=2.8",               # signed embeds
-  "mcp>=2.4,<3",              # MCP server for AI assistants
+  "mcp[skills]>=2.4,<2.5",    # MCP server for AI assistants. Its skills part can change in 2.5
   "python-multipart>=0.0.9",  # file uploads
   "openpyxl>=3.1",            # Excel uploads
 ]
@@ -33,6 +33,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["wayfinder*"]
+
+[tool.setuptools.package-data]
+wayfinder = ["skills/**/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

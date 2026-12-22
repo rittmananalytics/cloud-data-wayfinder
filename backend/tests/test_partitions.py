@@ -191,5 +191,10 @@ def test_assistants_are_told_about_partitions(local):  # noqa: F811
     seen = call(local, "describe_data_set", data_set=RIDES)["partitions"]
     assert (seen["every"], seen["column"], seen["latest_only"]) == ("day", "partition_time", False)
     assert "latest_partition_only" in seen["note"]
+    # The choice can be undone, and the assistant is told how.
+    store.update_dataset(RIDES, latest_only=1)
+    assert "latest_partition_only to false" in call(local, "describe_data_set", data_set=RIDES)["partitions"]["note"]
+    call(local, "update_data_set", data_set=RIDES, latest_partition_only=False)
+    assert not store.get_dataset(RIDES)["latest_only"] and store.get_dataset(RIDES)["status"] == "ready"
     said = call(local, "update_data_set", ok=False, data_set=RIDES, latest_partition_only=True)
     assert "not partitioned by time" in str(said)

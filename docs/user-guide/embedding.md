@@ -25,6 +25,10 @@ Viewers see the data through **your** access, because they have not signed in. E
 
 An embed shows later changes to the dashboard. It never shows the SQL, other dashboards, or columns that are not on the dashboard. The **Embed** dialog lists each one and when it was last shown. The bin turns one off, everywhere, at once.
 
+With **Anyone with the code**, the address inside the code also opens as a page of its own. You can send it as a link to people who have no page to show it in.
+
+An [AI assistant](ai-assistants.md#skills) connected to Wayfinder can check what outsiders would see, make a version that is safe to show and take you through these steps.
+
 ## Signed tokens
 
 With **Signed by your server**, Wayfinder gives you code for the page and a signing secret. The secret shows once. Keep it on your server, and never put it in the page.

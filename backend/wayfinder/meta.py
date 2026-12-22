@@ -401,6 +401,12 @@ class MetaStore:
                           (target_table,))
         return dict(rows[0]) if rows else None
 
+    def forget_output(self, target_table: str) -> None:
+        """Remove what is known about a published table that no longer exists, and the steps saved on it."""
+        self._exec("DELETE FROM transform_runs WHERE target_table = ?", (target_table,))
+        self._exec("DELETE FROM transform_scripts WHERE dataset_id = ?", (target_table,))
+        self.delete_dataset(target_table)
+
     def list_runs(self, dataset_id: str) -> list[dict[str, Any]]:
         rows = self._exec("SELECT * FROM transform_runs WHERE dataset_id = ? ORDER BY id DESC",
                           (dataset_id,))

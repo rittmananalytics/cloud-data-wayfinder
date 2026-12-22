@@ -147,4 +147,6 @@ To remove several:
 
 ![Selecting data sets](../images/library-select.png)
 
-Removing a data set removes it from your Library only. Its BigQuery table or Cloud Storage files are not changed. The exception is a data set made from an uploaded file: its table exists only in your working data set, so it is deleted too.
+Removing a data set removes it from your Library only. Its BigQuery table or Cloud Storage files are not changed. The exception is a data set made from an uploaded file: its table exists only in your working data set, so it is deleted too. If the data set has a [refresh schedule](wrangle.md#refreshing-a-data-set), that ends.
+
+An [AI assistant](ai-assistants.md#deleting) can also delete a data set you published together with its BigQuery table.
