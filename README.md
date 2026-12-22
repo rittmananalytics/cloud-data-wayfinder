@@ -74,7 +74,7 @@ All three are off until an administrator turns them on, on the Administration pa
 
 | Feature | What it does |
 |---|---|
-| [AI assistants](docs/user-guide/ai-assistants.md) | An MCP server at `/mcp`. Claude, ChatGPT and others can add data, wrangle it, publish data sets and build dashboards when you ask in plain words. Each person signs in with Google, and the assistant has only that person's access. It runs inside your own installation: see [AI assistants](docs/install.md#ai-assistants) in the install guide |
+| [MCP Server](docs/user-guide/ai-assistants.md) | An MCP server at `/mcp`. Claude, ChatGPT and others can add data, wrangle it, publish data sets and build dashboards when you ask in plain words. Each person signs in with Google, and the assistant has only that person's access. It runs inside your own installation: see [AI assistants](docs/install.md#ai-assistants) in the install guide |
 | [Embedding](docs/user-guide/embedding.md) | Shows a dashboard, or one item from it, inside another web application. Access is by a key in the code, or by a token your server signs, which can also limit the rows |
 | [Language model](docs/user-guide/language-model.md) | Ask a question in search, suggest descriptions, and describe a wrangling step in words. Uses Claude, through the Claude API or Vertex AI |
 
